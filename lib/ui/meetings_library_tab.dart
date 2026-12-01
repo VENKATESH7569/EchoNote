@@ -1,0 +1,118 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
+
+import '../services/meeting_coordinator.dart';
+import 'meeting_detail_screen.dart';
+
+class MeetingsLibraryTab extends StatefulWidget {
+  const MeetingsLibraryTab({super.key, required this.coordinator});
+
+  final MeetingCoordinator coordinator;
+
+  @override
+  State<MeetingsLibraryTab> createState() => _MeetingsLibraryTabState();
+}
+
+class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.coordinator;
+    final filtered = c.meetings.where((m) {
+      if (_query.trim().isEmpty) return true;
+      final q = _query.toLowerCase();
+      return m.title.toLowerCase().contains(q) ||
+          m.folderName.toLowerCase().contains(q) ||
+          m.segments.any((s) => s.text.toLowerCase().contains(q));
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Search meetings, folders, or transcript text...',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Folder: ${c.meetingsRootPath}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: c.refreshMeetings,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      c.meetings.isEmpty
+                          ? 'No meetings saved yet.\nEvery completed meeting creates a dedicated folder with 3 Markdown files.'
+                          : 'No meetings match "$_query".',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  itemCount: filtered.length,
+                  itemBuilder: (ctx, i) {
+                    final m = filtered[i];
+                    final mins = (m.durationSeconds / 60).ceil();
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.folder_copy_outlined),
+                        ),
+                        title: Text(
+                          m.title,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          '${DateFormat('MMM d, yyyy • HH:mm').format(m.startedAt)} • ${mins}m • ${m.engineUsed}\nFolder: ${m.folderName}',
+                        ),
+                        isThreeLine: true,
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => MeetingDetailScreen(
+                                record: m,
+                                coordinator: c,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

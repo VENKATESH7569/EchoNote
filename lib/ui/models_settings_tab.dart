@@ -1,0 +1,299 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/meeting_models.dart';
+import '../services/meeting_coordinator.dart';
+import '../services/model_manager_service.dart';
+
+class ModelsSettingsTab extends StatefulWidget {
+  const ModelsSettingsTab({super.key, required this.coordinator});
+
+  final MeetingCoordinator coordinator;
+
+  @override
+  State<ModelsSettingsTab> createState() => _ModelsSettingsTabState();
+}
+
+class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
+  late TextEditingController _ollamaUrlCtrl;
+  late TextEditingController _geminiKeyCtrl;
+  late TextEditingController _groqKeyCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.coordinator.settings;
+    _ollamaUrlCtrl = TextEditingController(text: s.ollamaUrl);
+    _geminiKeyCtrl = TextEditingController(text: s.geminiApiKey);
+    _groqKeyCtrl = TextEditingController(text: s.groqApiKey);
+  }
+
+  @override
+  void dispose() {
+    _ollamaUrlCtrl.dispose();
+    _geminiKeyCtrl.dispose();
+    _groqKeyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.coordinator;
+    final s = c.settings;
+    final selectedSpec = ModelManagerService.presets[s.asrPreset]!;
+    final isPresetDownloaded = c.presetReadyMap[s.asrPreset] ?? false;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          '1. Free On-Device Speech-to-Text (Deep Learning)',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Runs 100% locally via Sherpa-ONNX + Silero VAD. Zero cloud fees or subscriptions.',
+                ),
+                const SizedBox(height: 12),
+                RadioGroup<AsrModelPreset>(
+                  groupValue: s.asrPreset,
+                  onChanged: (v) {
+                    if (v != null && !c.isDownloadingModel) {
+                      c.updateSettings(s.copyWith(asrPreset: v));
+                    }
+                  },
+                  child: Column(
+                    children: AsrModelPreset.values.map((preset) {
+                      final spec = ModelManagerService.presets[preset]!;
+                      final ready = c.presetReadyMap[preset] ?? false;
+                      return RadioListTile<AsrModelPreset>(
+                        value: preset,
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(spec.displayName)),
+                            Chip(
+                              label: Text(
+                                ready ? 'Installed' : spec.approxSizeLabel,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(spec.subtitle),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (c.isDownloadingModel) ...[
+                  LinearProgressIndicator(value: c.modelDownloadProgress),
+                  const SizedBox(height: 8),
+                ],
+                if (c.modelStatusMessage.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      c.modelStatusMessage,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                FilledButton.icon(
+                  onPressed:
+                      c.isDownloadingModel ? null : c.downloadSelectedModel,
+                  icon: Icon(
+                    isPresetDownloaded ? Icons.refresh : Icons.download_rounded,
+                  ),
+                  label: Text(
+                    isPresetDownloaded
+                        ? 'Re-download ${selectedSpec.displayName}'
+                        : 'Download Free Speech Model (${selectedSpec.approxSizeLabel})',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          '2. Free AI Summarization & Action-Item Engine',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<LlmBackendMode>(
+                  initialValue: s.llmBackend,
+                  decoration: const InputDecoration(
+                    labelText: 'AI Summarizer Mode',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: LlmBackendMode.auto,
+                      child: Text('Auto (Local Ollama -> Free API -> Offline ML)'),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.ollama,
+                      child: Text('Ollama (100% Free Local LLM)'),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.offlineMlOnly,
+                      child: Text('Offline ML/NLP Only (TF-IDF + TextRank)'),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.geminiFree,
+                      child: Text('Google Gemini (Free API Key)'),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.groqFree,
+                      child: Text('Groq Llama 3.3 (Free API Key)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      c.updateSettings(s.copyWith(llmBackend: v));
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _ollamaUrlCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Ollama URL (Desktop localhost or LAN IP)',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: 'Detect Ollama models',
+                      icon: const Icon(Icons.sync),
+                      onPressed: () async {
+                        await c.updateSettings(
+                          s.copyWith(ollamaUrl: _ollamaUrlCtrl.text.trim()),
+                        );
+                        await c.refreshOllamaModels();
+                      },
+                    ),
+                  ),
+                  onSubmitted: (v) async {
+                    await c.updateSettings(s.copyWith(ollamaUrl: v.trim()));
+                    await c.refreshOllamaModels();
+                  },
+                ),
+                const SizedBox(height: 10),
+                if (c.ollamaModels.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: c.ollamaModels.contains(s.ollamaModel)
+                        ? s.ollamaModel
+                        : c.ollamaModels.first,
+                    decoration: const InputDecoration(
+                      labelText: 'Detected Ollama Model',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: c.ollamaModels
+                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        c.updateSettings(s.copyWith(ollamaModel: v));
+                      }
+                    },
+                  )
+                else
+                  Text(
+                    'Ollama not running on ${_ollamaUrlCtrl.text} — EchoNote automatically uses its built-in Offline ML/NLP summarizer (or your optional free API key below).',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _geminiKeyCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Optional Free Gemini API Key',
+                    hintText: 'aistudio.google.com free key (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(geminiApiKey: v.trim())),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _groqKeyCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Optional Free Groq API Key',
+                    hintText: 'console.groq.com free key (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(groqApiKey: v.trim())),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          '3. Background & Folder Storage',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Save Audio Backup (meeting_audio.wav)'),
+                subtitle: const Text(
+                  'Also keep a 16kHz WAV file inside each meeting folder',
+                ),
+                value: s.saveAudioBackup,
+                onChanged: (v) =>
+                    c.updateSettings(s.copyWith(saveAudioBackup: v)),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                title: const Text('Hide to System Tray on Close (Windows)'),
+                subtitle: const Text(
+                  'Closing the window keeps EchoNote listening in the background tray',
+                ),
+                value: s.hideToTrayOnClose,
+                onChanged: (v) =>
+                    c.updateSettings(s.copyWith(hideToTrayOnClose: v)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Meetings Output Root Folder'),
+                subtitle: Text(c.meetingsRootPath),
+                trailing: OutlinedButton(
+                  onPressed: () async {
+                    final uri = await FilePicker.pickDirectory();
+                    if (uri != null && uri.scheme == 'file') {
+                      await c.updateSettings(
+                        s.copyWith(customMeetingsRoot: uri.toFilePath()),
+                      );
+                    }
+                  },
+                  child: const Text('Change'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

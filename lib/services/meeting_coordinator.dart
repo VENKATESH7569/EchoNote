@@ -1,0 +1,614 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/meeting_models.dart';
+import 'asr_service.dart';
+import 'audio_platform_service.dart';
+import 'llm_service.dart';
+import 'meeting_storage_service.dart';
+import 'model_manager_service.dart';
+
+class MeetingCoordinator extends ChangeNotifier {
+  MeetingCoordinator({
+    AudioPlatformService? platform,
+    ModelManagerService? modelManager,
+    AsrService? asr,
+    LlmService? llm,
+    MeetingStorageService? storage,
+  })  : _platform = platform ?? AudioPlatformService(),
+        _modelManager = modelManager ?? ModelManagerService(),
+        _asr = asr ?? AsrService(),
+        _llm = llm ?? LlmService(),
+        _storage = storage ?? MeetingStorageService();
+
+  static const String _prefsKey = 'echonote_settings_v1';
+
+  final AudioPlatformService _platform;
+  final ModelManagerService _modelManager;
+  final AsrService _asr;
+  final LlmService _llm;
+  final MeetingStorageService _storage;
+
+  EchoNoteSettings _settings = EchoNoteSettings();
+  PlatformCapabilities _capabilities = const PlatformCapabilities(
+    platform: 'unknown',
+    supportsSystemLoopback: false,
+    supportsTray: false,
+    supportsBackgroundService: true,
+  );
+
+  ListenerStatus _status = ListenerStatus.idle;
+  double _currentRms = 0.0;
+  DateTime? _sessionStart;
+  Directory? _draftFolder;
+  IOSink? _wavSink;
+  int _wavBytesWritten = 0;
+
+  final List<TranscriptSegment> _liveSegments = [];
+  List<MeetingRecord> _meetings = [];
+  List<String> _ollamaModels = [];
+  Map<AsrModelPreset, bool> _presetReadyMap = {};
+
+  bool _isDownloadingModel = false;
+  double _modelDownloadProgress = 0.0;
+  String _modelStatusMessage = '';
+  String _statusBanner = '';
+  String _meetingsRootPath = '';
+
+  StreamSubscription<NativeAudioChunk>? _audioSub;
+  StreamSubscription<String>? _eventSub;
+  Timer? _durationTimer;
+  Future<void> _chunkQueue = Future.value();
+
+  // Auto-detect state
+  int _autoSpeechFrames = 0;
+  DateTime? _lastSpeechTime;
+
+  EchoNoteSettings get settings => _settings;
+  PlatformCapabilities get capabilities => _capabilities;
+  ListenerStatus get status => _status;
+  double get currentRms => _currentRms;
+  DateTime? get sessionStart => _sessionStart;
+  List<TranscriptSegment> get liveSegments => List.unmodifiable(_liveSegments);
+  List<MeetingRecord> get meetings => List.unmodifiable(_meetings);
+  List<String> get ollamaModels => List.unmodifiable(_ollamaModels);
+  Map<AsrModelPreset, bool> get presetReadyMap => Map.unmodifiable(_presetReadyMap);
+  bool get isDownloadingModel => _isDownloadingModel;
+  double get modelDownloadProgress => _modelDownloadProgress;
+  String get modelStatusMessage => _modelStatusMessage;
+  String get statusBanner => _statusBanner;
+  String get meetingsRootPath => _meetingsRootPath;
+  bool get isAsrLoaded => _asr.isReady;
+
+  Duration get elapsedDuration => _sessionStart == null
+      ? Duration.zero
+      : DateTime.now().difference(_sessionStart!);
+
+  Future<void> initialize() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_prefsKey);
+    if (saved != null && saved.isNotEmpty) {
+      try {
+        _settings = EchoNoteSettings.fromJsonString(saved);
+      } catch (_) {}
+    }
+
+    _capabilities = await _platform.getCapabilities();
+    await _platform.setHideOnClose(_settings.hideToTrayOnClose);
+
+    final rootDir = await _storage.resolveMeetingsRoot(
+      customRoot: _settings.customMeetingsRoot,
+    );
+    _meetingsRootPath = rootDir.path;
+
+    _eventSub = _platform.controlEvents.listen(_handleNativeControlEvent);
+
+    await refreshModelsStatus();
+    await loadSavedAsrModelIfAvailable();
+    await refreshOllamaModels();
+    await refreshMeetings();
+    notifyListeners();
+  }
+
+  Future<void> updateSettings(EchoNoteSettings updated) async {
+    final rootChanged = updated.customMeetingsRoot != _settings.customMeetingsRoot;
+    final presetChanged = updated.asrPreset != _settings.asrPreset;
+    _settings = updated;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKey, _settings.toJsonString());
+    await _platform.setHideOnClose(_settings.hideToTrayOnClose);
+
+    if (rootChanged) {
+      final rootDir = await _storage.resolveMeetingsRoot(
+        customRoot: _settings.customMeetingsRoot,
+      );
+      _meetingsRootPath = rootDir.path;
+      await refreshMeetings();
+    }
+    if (presetChanged) {
+      await loadSavedAsrModelIfAvailable();
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshModelsStatus() async {
+    final map = <AsrModelPreset, bool>{};
+    for (final preset in AsrModelPreset.values) {
+      map[preset] = await _modelManager.isPresetReady(preset);
+    }
+    _presetReadyMap = map;
+    notifyListeners();
+  }
+
+  Future<void> loadSavedAsrModelIfAvailable() async {
+    final resolved = await _modelManager.resolveModelPaths(_settings.asrPreset);
+    if (resolved == null) {
+      _modelStatusMessage =
+          'Offline speech model not downloaded yet. Tap "Download Free Speech Model" in AI & Models.';
+      notifyListeners();
+      return;
+    }
+    try {
+      _modelStatusMessage = 'Loading offline speech model...';
+      notifyListeners();
+      await _asr.loadModels(resolved);
+      final spec = ModelManagerService.presets[_settings.asrPreset]!;
+      _modelStatusMessage = '${spec.displayName} loaded & ready offline';
+    } catch (e) {
+      _modelStatusMessage = 'Speech model load error: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> downloadSelectedModel() async {
+    if (_isDownloadingModel) return;
+    _isDownloadingModel = true;
+    _modelDownloadProgress = 0.0;
+    _modelStatusMessage = 'Starting free model download...';
+    notifyListeners();
+
+    try {
+      await _modelManager.downloadPreset(
+        _settings.asrPreset,
+        onProgress: (p, msg) {
+          _modelDownloadProgress = p;
+          _modelStatusMessage = msg;
+          notifyListeners();
+        },
+      );
+      await refreshModelsStatus();
+      await loadSavedAsrModelIfAvailable();
+    } catch (e) {
+      _modelStatusMessage = 'Download failed: $e';
+    } finally {
+      _isDownloadingModel = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshOllamaModels() async {
+    _ollamaModels = await _llm.fetchOllamaModels(_settings.ollamaUrl);
+    if (_ollamaModels.isNotEmpty &&
+        !_ollamaModels.contains(_settings.ollamaModel)) {
+      await updateSettings(_settings.copyWith(ollamaModel: _ollamaModels.first));
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshMeetings() async {
+    _meetings = await _storage.loadAllMeetings(
+      customRoot: _settings.customMeetingsRoot,
+    );
+    notifyListeners();
+  }
+
+  Future<void> startListening({bool standbyAutoDetect = false}) async {
+    if (_status == ListenerStatus.listening ||
+        _status == ListenerStatus.standbyAutoDetect) {
+      return;
+    }
+
+    final granted = await _platform.ensurePermissions();
+    if (!granted) {
+      _statusBanner = 'Microphone permission is required to listen to meetings.';
+      notifyListeners();
+      return;
+    }
+
+    if (!_asr.isReady) {
+      await loadSavedAsrModelIfAvailable();
+      if (!_asr.isReady) {
+        _statusBanner =
+            'Audio capture started! Download the free speech model in "AI & Models" for live offline transcription.';
+      }
+    } else {
+      _statusBanner = '';
+    }
+
+    _liveSegments.clear();
+    _autoSpeechFrames = 0;
+    _lastSpeechTime = null;
+
+    if (standbyAutoDetect) {
+      _status = ListenerStatus.standbyAutoDetect;
+      _sessionStart = null;
+      _draftFolder = null;
+    } else {
+      await _beginActiveSession();
+    }
+
+    _audioSub?.cancel();
+    _audioSub = _platform.audioChunks.listen(_onAudioChunk);
+
+    final ok = await _platform.startCapture(
+      captureMic: _settings.captureMic,
+      captureSystem: _settings.captureSystemAudio,
+    );
+    if (!ok) {
+      _status = ListenerStatus.idle;
+      _statusBanner = 'Unable to start native audio capture.';
+      await _audioSub?.cancel();
+      _audioSub = null;
+    } else {
+      _durationTimer?.cancel();
+      _durationTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => notifyListeners(),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> _beginActiveSession() async {
+    final now = DateTime.now();
+    _sessionStart = now;
+    _status = ListenerStatus.listening;
+    _draftFolder = await _storage.createDraftFolder(
+      now,
+      customRoot: _settings.customMeetingsRoot,
+    );
+
+    if (_settings.saveAudioBackup && _draftFolder != null) {
+      final wavFile = File(
+        '${_draftFolder!.path}${Platform.pathSeparator}meeting_audio.wav',
+      );
+      _wavSink = wavFile.openWrite();
+      _wavBytesWritten = 0;
+      _wavSink!.add(_buildWavHeader(0)); // placeholder header
+    }
+    notifyListeners();
+  }
+
+  void _onAudioChunk(NativeAudioChunk chunk) {
+    _currentRms = chunk.rms;
+    notifyListeners();
+
+    _chunkQueue = _chunkQueue.then((_) async {
+      if (_status == ListenerStatus.standbyAutoDetect) {
+        if (chunk.rms >= 0.018) {
+          _autoSpeechFrames++;
+          if (_autoSpeechFrames >= 8) {
+            // ~1.6s of sustained meeting audio detected in background
+            await _beginActiveSession();
+            _lastSpeechTime = DateTime.now();
+            _statusBanner = 'Meeting audio detected — recording notes automatically.';
+          }
+        } else {
+          _autoSpeechFrames = (_autoSpeechFrames - 1).clamp(0, 8);
+        }
+      }
+
+      if (_status != ListenerStatus.listening) return;
+
+      if (_wavSink != null && chunk.pcm16.isNotEmpty) {
+        _wavSink!.add(chunk.pcm16);
+        _wavBytesWritten += chunk.pcm16.length;
+      }
+
+      if (chunk.rms >= 0.014) {
+        _lastSpeechTime = DateTime.now();
+      }
+
+      if (_asr.isReady && chunk.pcm16.isNotEmpty) {
+        final recognized = await _asr.processAudioChunk(
+          source: chunk.source,
+          pcm16Bytes: chunk.pcm16,
+        );
+        if (recognized.isNotEmpty) {
+          _lastSpeechTime = DateTime.now();
+          for (final seg in recognized) {
+            _liveSegments.add(
+              TranscriptSegment(
+                timestamp: DateTime.now(),
+                source: seg.source,
+                text: seg.text,
+              ),
+            );
+          }
+          if (_draftFolder != null) {
+            await _storage.writeIncrementalNotes(
+              _draftFolder!,
+              startedAt: _sessionStart ?? DateTime.now(),
+              segments: _liveSegments,
+            );
+          }
+          notifyListeners();
+        }
+      }
+
+      // Auto-finalize if running in auto-detect mode and meeting has gone silent for 90s
+      if (_settings.autoDetectMeetings &&
+          _lastSpeechTime != null &&
+          DateTime.now().difference(_lastSpeechTime!).inSeconds >= 90 &&
+          _liveSegments.isNotEmpty) {
+        await stopAndGenerateNotes(restartStandbyAfter: true);
+      }
+    });
+  }
+
+  Future<void> togglePause() async {
+    if (_status == ListenerStatus.listening) {
+      await _platform.pauseCapture();
+      _status = ListenerStatus.paused;
+    } else if (_status == ListenerStatus.paused) {
+      await _platform.resumeCapture();
+      _status = ListenerStatus.listening;
+    }
+    notifyListeners();
+  }
+
+  Future<MeetingRecord?> stopAndGenerateNotes({
+    bool restartStandbyAfter = false,
+  }) async {
+    if (_status == ListenerStatus.idle ||
+        _status == ListenerStatus.processingNotes) {
+      return null;
+    }
+
+    final wasStandbyOnly = _status == ListenerStatus.standbyAutoDetect;
+    _status = ListenerStatus.processingNotes;
+    _durationTimer?.cancel();
+    _durationTimer = null;
+    notifyListeners();
+
+    await _platform.stopCapture();
+    await _audioSub?.cancel();
+    _audioSub = null;
+    await _chunkQueue;
+
+    if (wasStandbyOnly || _sessionStart == null) {
+      _status = ListenerStatus.idle;
+      _currentRms = 0.0;
+      notifyListeners();
+      return null;
+    }
+
+    if (_asr.isReady) {
+      final remaining = await _asr.flushAll();
+      for (final seg in remaining) {
+        _liveSegments.add(
+          TranscriptSegment(
+            timestamp: DateTime.now(),
+            source: seg.source,
+            text: seg.text,
+          ),
+        );
+      }
+    }
+
+    String? wavPath;
+    if (_wavSink != null) {
+      await _wavSink!.flush();
+      await _wavSink!.close();
+      _wavSink = null;
+      if (_draftFolder != null) {
+        final f = File(
+          '${_draftFolder!.path}${Platform.pathSeparator}meeting_audio.wav',
+        );
+        if (await f.exists()) {
+          final raf = await f.open(mode: FileMode.writeOnlyAppend);
+          await raf.setPosition(0);
+          await raf.writeFrom(_buildWavHeader(_wavBytesWritten));
+          await raf.close();
+          wavPath = f.path;
+        }
+      }
+    }
+
+    final startedAt = _sessionStart ?? DateTime.now();
+    final endedAt = DateTime.now();
+    final segmentsCopy = List<TranscriptSegment>.from(_liveSegments);
+
+    final analysis = await _llm.analyzeMeeting(segmentsCopy, _settings);
+    final record = await _storage.saveFinalMeeting(
+      draftFolder: _draftFolder,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      segments: segmentsCopy,
+      analysis: analysis,
+      audioWavPath: wavPath,
+      customRoot: _settings.customMeetingsRoot,
+    );
+
+    _draftFolder = null;
+    _sessionStart = null;
+    _currentRms = 0.0;
+    _status = ListenerStatus.idle;
+    _statusBanner = 'Saved 3 meeting files into "${record.folderName}"';
+
+    await refreshMeetings();
+    notifyListeners();
+
+    if (restartStandbyAfter && _settings.autoDetectMeetings) {
+      await startListening(standbyAutoDetect: true);
+    }
+    return record;
+  }
+
+  /// Imports an existing .wav meeting recording and creates the 3-file folder.
+  Future<MeetingRecord> importWavRecording(String wavPath) async {
+    if (!_asr.isReady) {
+      await loadSavedAsrModelIfAvailable();
+    }
+    if (!_asr.isReady) {
+      throw StateError(
+        'Please download the free speech model in "AI & Models" first.',
+      );
+    }
+
+    _status = ListenerStatus.processingNotes;
+    _statusBanner = 'Transcribing audio file offline...';
+    notifyListeners();
+
+    try {
+      final recognized = await _asr.transcribeWavFile(
+        wavPath,
+        onProgress: (p) {
+          _statusBanner =
+              'Transcribing audio file offline (${(p * 100).toStringAsFixed(0)}%)...';
+          notifyListeners();
+        },
+      );
+      final now = DateTime.now();
+      final segments = recognized
+          .map((r) => TranscriptSegment(timestamp: now, source: 'file', text: r.text))
+          .toList();
+
+      _statusBanner = 'Summarizing & extracting action items...';
+      notifyListeners();
+
+      final analysis = await _llm.analyzeMeeting(segments, _settings);
+      final record = await _storage.saveFinalMeeting(
+        draftFolder: null,
+        startedAt: now,
+        endedAt: DateTime.now(),
+        segments: segments,
+        analysis: analysis,
+        customRoot: _settings.customMeetingsRoot,
+      );
+      _statusBanner = 'Saved 3 files in "${record.folderName}"';
+      await refreshMeetings();
+      return record;
+    } finally {
+      _status = ListenerStatus.idle;
+      notifyListeners();
+    }
+  }
+
+  /// Processes a pasted or manual transcript directly into the 3-file folder.
+  Future<MeetingRecord> createFromTranscriptText(String rawText) async {
+    _status = ListenerStatus.processingNotes;
+    _statusBanner = 'Analyzing transcript & generating 3 meeting files...';
+    notifyListeners();
+
+    try {
+      final now = DateTime.now();
+      final lines = rawText
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      final segments = lines
+          .map((l) => TranscriptSegment(timestamp: now, source: 'file', text: l))
+          .toList();
+
+      final analysis = await _llm.analyzeMeeting(segments, _settings);
+      final record = await _storage.saveFinalMeeting(
+        draftFolder: null,
+        startedAt: now,
+        endedAt: DateTime.now(),
+        segments: segments,
+        analysis: analysis,
+        customRoot: _settings.customMeetingsRoot,
+      );
+      _statusBanner = 'Saved 3 files in "${record.folderName}"';
+      await refreshMeetings();
+      return record;
+    } finally {
+      _status = ListenerStatus.idle;
+      notifyListeners();
+    }
+  }
+
+  Future<MeetingRecord> resummarizeMeeting(MeetingRecord existing) async {
+    final analysis = await _llm.analyzeMeeting(existing.segments, _settings);
+    final updated = await _storage.updateSummaryFiles(
+      existing: existing,
+      analysis: analysis,
+    );
+    await refreshMeetings();
+    return updated;
+  }
+
+  Future<void> deleteMeeting(MeetingRecord record) async {
+    await _storage.deleteMeeting(record);
+    await refreshMeetings();
+  }
+
+  Future<void> moveToBackground() => _platform.moveToBackground();
+
+  Future<void> openMeetingFolder(String path) => _platform.openFolder(path);
+
+  void _handleNativeControlEvent(String evt) {
+    if (evt == 'tray_start') {
+      startListening(standbyAutoDetect: _settings.autoDetectMeetings);
+    } else if (evt == 'tray_stop' || evt == 'stopped') {
+      if (_status == ListenerStatus.listening ||
+          _status == ListenerStatus.paused ||
+          _status == ListenerStatus.standbyAutoDetect) {
+        stopAndGenerateNotes();
+      }
+    } else if (evt == 'paused') {
+      if (_status == ListenerStatus.listening) {
+        _status = ListenerStatus.paused;
+        notifyListeners();
+      }
+    } else if (evt == 'resumed') {
+      if (_status == ListenerStatus.paused) {
+        _status = ListenerStatus.listening;
+        notifyListeners();
+      }
+    } else if (evt.isNotEmpty && evt != 'started') {
+      _statusBanner = evt;
+      notifyListeners();
+    }
+  }
+
+  Uint8List _buildWavHeader(int dataLength) {
+    final bd = ByteData(44);
+    void writeStr(int offset, String s) {
+      for (var i = 0; i < s.length; i++) {
+        bd.setUint8(offset + i, s.codeUnitAt(i));
+      }
+    }
+
+    writeStr(0, 'RIFF');
+    bd.setUint32(4, 36 + dataLength, Endian.little);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    bd.setUint32(16, 16, Endian.little);
+    bd.setUint16(20, 1, Endian.little); // PCM
+    bd.setUint16(22, 1, Endian.little); // mono
+    bd.setUint32(24, 16000, Endian.little);
+    bd.setUint32(28, 32000, Endian.little); // byteRate
+    bd.setUint16(32, 2, Endian.little); // blockAlign
+    bd.setUint16(34, 16, Endian.little); // bitsPerSample
+    writeStr(36, 'data');
+    bd.setUint32(40, dataLength, Endian.little);
+    return bd.buffer.asUint8List();
+  }
+
+  @override
+  void dispose() {
+    _durationTimer?.cancel();
+    _audioSub?.cancel();
+    _eventSub?.cancel();
+    _wavSink?.close();
+    _asr.dispose();
+    super.dispose();
+  }
+}

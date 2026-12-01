@@ -1,0 +1,65 @@
+name: Build EchoNote (Windows + Android)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build-android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-Android-APKs
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Verify VC++ CRT DLLs and zip portable Windows app
+        shell: pwsh
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          if (-not (Test-Path "$releaseDir/vcruntime140.dll")) {
+            $vsCrt = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Microsoft Visual Studio" -Filter "vcruntime140.dll" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match 'x64\\Microsoft\.VC\d+\.CRT\\' -and $_.FullName -notmatch 'onecore' } |
+              Select-Object -First 1
+            if ($vsCrt) { Copy-Item "$($vsCrt.DirectoryName)\*.dll" $releaseDir -Force }
+          }
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath "EchoNote-Windows-x64-Portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-Windows-x64
+          path: EchoNote-Windows-x64-Portable.zip
