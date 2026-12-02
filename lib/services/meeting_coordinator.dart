@@ -41,8 +41,11 @@ class MeetingCoordinator extends ChangeNotifier {
   );
 
   ListenerStatus _status = ListenerStatus.idle;
+  ListenerStatus _statusBeforePause = ListenerStatus.listening;
   double _currentRms = 0.0;
   DateTime? _sessionStart;
+  DateTime? _activeSegmentStart;
+  Duration _accumulatedElapsed = Duration.zero;
   Directory? _draftFolder;
   IOSink? _wavSink;
   int _wavBytesWritten = 0;
@@ -94,9 +97,14 @@ class MeetingCoordinator extends ChangeNotifier {
   String get meetingsRootPath => _meetingsRootPath;
   bool get isAsrLoaded => _asr.isReady;
 
-  Duration get elapsedDuration => _sessionStart == null
-      ? Duration.zero
-      : DateTime.now().difference(_sessionStart!);
+  Duration get elapsedDuration {
+    if (_sessionStart == null) return Duration.zero;
+    if (_status == ListenerStatus.paused || _activeSegmentStart == null) {
+      return _accumulatedElapsed;
+    }
+    return _accumulatedElapsed +
+        DateTime.now().difference(_activeSegmentStart!);
+  }
 
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
@@ -308,6 +316,8 @@ class MeetingCoordinator extends ChangeNotifier {
   Future<void> _beginActiveSession() async {
     final now = DateTime.now();
     _sessionStart = now;
+    _activeSegmentStart = now;
+    _accumulatedElapsed = Duration.zero;
     _status = ListenerStatus.listening;
     _draftFolder = await _storage.createDraftFolder(
       now,
@@ -393,12 +403,25 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> togglePause() async {
-    if (_status == ListenerStatus.listening) {
+    if (_status == ListenerStatus.listening ||
+        _status == ListenerStatus.standbyAutoDetect) {
+      _statusBeforePause = _status;
+      if (_activeSegmentStart != null) {
+        _accumulatedElapsed +=
+            DateTime.now().difference(_activeSegmentStart!);
+        _activeSegmentStart = null;
+      }
+      _currentRms = 0.0;
       await _platform.pauseCapture();
       _status = ListenerStatus.paused;
+      _statusBanner = 'Meeting listener paused. Press Resume when ready.';
     } else if (_status == ListenerStatus.paused) {
       await _platform.resumeCapture();
-      _status = ListenerStatus.listening;
+      _status = _statusBeforePause;
+      if (_status == ListenerStatus.listening) {
+        _activeSegmentStart = DateTime.now();
+      }
+      _statusBanner = 'Resumed listening to meeting.';
     }
     notifyListeners();
   }
@@ -478,6 +501,8 @@ class MeetingCoordinator extends ChangeNotifier {
 
     _draftFolder = null;
     _sessionStart = null;
+    _activeSegmentStart = null;
+    _accumulatedElapsed = Duration.zero;
     _currentRms = 0.0;
     _status = ListenerStatus.idle;
     _statusBanner = 'Saved 3 meeting files into "${record.folderName}"';
@@ -604,14 +629,27 @@ class MeetingCoordinator extends ChangeNotifier {
           _status == ListenerStatus.standbyAutoDetect) {
         stopAndGenerateNotes();
       }
+    } else if (evt == 'tray_toggle_pause') {
+      togglePause();
     } else if (evt == 'paused') {
-      if (_status == ListenerStatus.listening) {
+      if (_status == ListenerStatus.listening ||
+          _status == ListenerStatus.standbyAutoDetect) {
+        _statusBeforePause = _status;
+        if (_activeSegmentStart != null) {
+          _accumulatedElapsed +=
+              DateTime.now().difference(_activeSegmentStart!);
+          _activeSegmentStart = null;
+        }
+        _currentRms = 0.0;
         _status = ListenerStatus.paused;
         notifyListeners();
       }
     } else if (evt == 'resumed') {
       if (_status == ListenerStatus.paused) {
-        _status = ListenerStatus.listening;
+        _status = _statusBeforePause;
+        if (_status == ListenerStatus.listening) {
+          _activeSegmentStart = DateTime.now();
+        }
         notifyListeners();
       }
     } else if (evt.isNotEmpty && evt != 'started') {

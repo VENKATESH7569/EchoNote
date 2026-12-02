@@ -2,11 +2,70 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:echonote/models/meeting_models.dart';
+import 'package:echonote/services/audio_platform_service.dart';
 import 'package:echonote/services/llm_service.dart';
+import 'package:echonote/services/meeting_coordinator.dart';
 import 'package:echonote/services/meeting_storage_service.dart';
 import 'package:echonote/services/model_manager_service.dart';
 import 'package:echonote/services/nlp_summarizer_service.dart';
+import 'package:echonote/ui/live_listener_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeAudioPlatform extends AudioPlatformService {
+  bool paused = false;
+  bool capturing = false;
+
+  @override
+  Stream<NativeAudioChunk> get audioChunks => const Stream.empty();
+
+  @override
+  Future<bool> ensurePermissions() async => true;
+
+  @override
+  Future<void> setHideOnClose(bool enabled) async {}
+
+  @override
+  Future<bool> startCapture({
+    required bool captureMic,
+    required bool captureSystem,
+  }) async {
+    capturing = true;
+    paused = false;
+    return true;
+  }
+
+  @override
+  Future<void> pauseCapture() async {
+    paused = true;
+  }
+
+  @override
+  Future<void> resumeCapture() async {
+    paused = false;
+  }
+
+  @override
+  Future<void> stopCapture() async {
+    capturing = false;
+    paused = false;
+  }
+}
+
+class _FakeModelManager extends ModelManagerService {
+  _FakeModelManager(this.root);
+  final Directory root;
+
+  @override
+  Future<Directory> getModelsRoot() async => root;
+
+  @override
+  Future<ResolvedAsrModelPaths?> resolveModelPaths(
+    AsrModelPreset preset,
+  ) async =>
+      null;
+}
 
 void main() {
   group('NlpSummarizerService', () {
@@ -227,6 +286,85 @@ void main() {
           await tempDir.delete(recursive: true);
         }
       }
+    });
+  });
+
+  group('Pause & Resume UI and Coordinator', () {
+    testWidgets('shows Pause Listening and switches to Resume Listening on tap',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final tempRoot = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('echonote_ui_'),
+      );
+      final fakePlatform = _FakeAudioPlatform();
+      final coordinator = (await tester.runAsync(() async {
+        final c = MeetingCoordinator(
+          platform: fakePlatform,
+          modelManager: _FakeModelManager(tempRoot!),
+        );
+        await c.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tempRoot.path,
+            llmBackend: LlmBackendMode.offlineMlOnly,
+            saveAudioBackup: false,
+          ),
+        );
+        return c;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: coordinator,
+              builder: (_, _) => LiveListenerTab(
+                coordinator: coordinator,
+                onNavigateToModels: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Start Meeting Listener'), findsOneWidget);
+      await tester.runAsync(() => coordinator.startListening());
+      await tester.pump();
+
+      expect(coordinator.status, ListenerStatus.listening);
+      expect(find.text('Pause Listening'), findsOneWidget);
+      expect(find.text('Stop & Save 3 Files'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Pause Listening'));
+      await tester.tap(find.text('Pause Listening'));
+      await tester.pump();
+
+      expect(coordinator.status, ListenerStatus.paused);
+      expect(fakePlatform.paused, isTrue);
+      expect(find.text('Resume Listening'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Resume Listening'));
+      await tester.tap(find.text('Resume Listening'));
+      await tester.pump();
+
+      expect(coordinator.status, ListenerStatus.listening);
+      expect(fakePlatform.paused, isFalse);
+      expect(find.text('Pause Listening'), findsOneWidget);
+
+      final rec = await tester.runAsync(() => coordinator.stopAndGenerateNotes());
+      expect(rec, isNotNull);
+      expect(coordinator.status, ListenerStatus.idle);
+
+      await tester.runAsync(() async {
+        coordinator.dispose();
+        if (await tempRoot!.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
     });
   });
 }

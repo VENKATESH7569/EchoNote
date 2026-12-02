@@ -264,7 +264,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       } else if (lparam == WM_RBUTTONUP) {
         if (tray_manager_) {
           tray_manager_->ShowContextMenu(
-              audio_capture_ && audio_capture_->IsRunning());
+              audio_capture_ && audio_capture_->IsRunning(),
+              audio_capture_ && audio_capture_->IsPaused());
         }
       }
       return 0;
@@ -279,6 +280,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                 (audio_capture_ && audio_capture_->IsRunning())
                     ? "tray_stop"
                     : "tray_start"));
+          }
+          return 0;
+        case TrayManagerWin::kCmdTogglePause:
+          if (event_sink_) {
+            event_sink_->Success(flutter::EncodableValue("tray_toggle_pause"));
           }
           return 0;
         case TrayManagerWin::kCmdExitApp:

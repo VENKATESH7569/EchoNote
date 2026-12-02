@@ -210,10 +210,11 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        status == ListenerStatus.listening ||
-                                status == ListenerStatus.paused
-                            ? 'Elapsed: $hh:$mm:$ss  •  ${c.liveSegments.length} utterances'
-                            : 'Captures meeting audio in background and writes 3 Markdown files',
+                        status == ListenerStatus.paused
+                            ? 'Paused at $hh:$mm:$ss  •  Tap Resume to continue this meeting'
+                            : status == ListenerStatus.listening
+                                ? 'Elapsed: $hh:$mm:$ss  •  ${c.liveSegments.length} utterances'
+                                : 'Captures meeting audio in background and writes 3 Markdown files',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -284,19 +285,25 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                     icon: const Icon(Icons.stop_rounded),
                     label: const Text('Stop & Save 3 Files'),
                   ),
-                  if (status == ListenerStatus.listening ||
-                      status == ListenerStatus.paused)
-                    OutlinedButton.icon(
-                      onPressed: c.togglePause,
-                      icon: Icon(
-                        status == ListenerStatus.paused
-                            ? Icons.play_arrow_rounded
-                            : Icons.pause_rounded,
-                      ),
-                      label: Text(
-                        status == ListenerStatus.paused ? 'Resume' : 'Pause',
-                      ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: status == ListenerStatus.paused
+                          ? Colors.green.shade600
+                          : Colors.amber.shade700,
+                      foregroundColor: Colors.white,
                     ),
+                    onPressed: c.togglePause,
+                    icon: Icon(
+                      status == ListenerStatus.paused
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                    ),
+                    label: Text(
+                      status == ListenerStatus.paused
+                          ? 'Resume Listening'
+                          : 'Pause Listening',
+                    ),
+                  ),
                   OutlinedButton.icon(
                     onPressed: c.moveToBackground,
                     icon: Icon(

@@ -11,7 +11,8 @@ class TrayManagerWin {
   static constexpr UINT kMsgTrayCallback = WM_APP + 105;
   static constexpr UINT kCmdShowWindow = 1001;
   static constexpr UINT kCmdToggleListen = 1002;
-  static constexpr UINT kCmdExitApp = 1003;
+  static constexpr UINT kCmdTogglePause = 1003;
+  static constexpr UINT kCmdExitApp = 1004;
 
   explicit TrayManagerWin(HWND hwnd);
   ~TrayManagerWin();
@@ -19,7 +20,7 @@ class TrayManagerWin {
   bool Initialize();
   void Destroy();
   void SetTooltip(const std::wstring& tooltip);
-  void ShowContextMenu(bool is_listening);
+  void ShowContextMenu(bool is_listening, bool is_paused);
 
  private:
   HWND hwnd_;

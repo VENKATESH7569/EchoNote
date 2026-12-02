@@ -39,7 +39,7 @@ void TrayManagerWin::SetTooltip(const std::wstring& tooltip) {
   ::Shell_NotifyIconW(NIM_MODIFY, &nid_);
 }
 
-void TrayManagerWin::ShowContextMenu(bool is_listening) {
+void TrayManagerWin::ShowContextMenu(bool is_listening, bool is_paused) {
   POINT pt;
   ::GetCursorPos(&pt);
   HMENU menu = ::CreatePopupMenu();
@@ -48,6 +48,10 @@ void TrayManagerWin::ShowContextMenu(bool is_listening) {
   ::AppendMenuW(menu, MF_STRING, kCmdShowWindow, L"Open EchoNote");
   ::AppendMenuW(menu, MF_STRING, kCmdToggleListen,
                 is_listening ? L"Stop & Save Meeting" : L"Start Listening");
+  if (is_listening) {
+    ::AppendMenuW(menu, MF_STRING, kCmdTogglePause,
+                  is_paused ? L"Resume Listening" : L"Pause Listening");
+  }
   ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(menu, MF_STRING, kCmdExitApp, L"Exit EchoNote");
 

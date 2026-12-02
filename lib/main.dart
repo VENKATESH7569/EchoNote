@@ -112,6 +112,26 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
                 ],
               ),
               actions: [
+                if (_coordinator.status == ListenerStatus.listening ||
+                    _coordinator.status == ListenerStatus.paused ||
+                    _coordinator.status == ListenerStatus.standbyAutoDetect)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilledButton.tonalIcon(
+                      onPressed: _coordinator.togglePause,
+                      icon: Icon(
+                        _coordinator.status == ListenerStatus.paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _coordinator.status == ListenerStatus.paused
+                            ? 'Resume'
+                            : 'Pause',
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(right: 14),
                   child: Chip(
