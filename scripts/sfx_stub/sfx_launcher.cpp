@@ -5,6 +5,12 @@
 
 #include "resource.h"
 
+#if defined(__has_include)
+#if __has_include("sfx_version.h")
+#include "sfx_version.h"
+#endif
+#endif
+
 #ifndef APP_RUNTIME_TAG
 #define APP_RUNTIME_TAG L"v1.0.0"
 #endif

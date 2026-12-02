@@ -17,9 +17,16 @@
   - **Optional Free Cloud APIs**: Optional user-supplied free keys for Google Gemini or Groq.
 
 ## Download & Run Directly (Windows + Android)
-Download the latest ready-to-run builds from [GitHub Releases](https://github.com/VENKATESH7569/EchoNote/releases/latest):
-- **Windows (Single-File Standalone `.exe`)**: Download `EchoNote-Windows-x64.exe` and double-click it — no zip extraction, no Visual Studio, and no external DLLs required.
-- **Android (`.apk`)**: Download `EchoNote-Android-arm64.apk` (recommended for modern phones) or `EchoNote-Android-universal.apk` and install on any Android 8.0+ phone.
+Download any version (`v1.0.0`, `v1.0.1`, `v2.0.0`, etc.) directly from the public [GitHub Releases](https://github.com/VENKATESH7569/EchoNote/releases) page:
+- **Windows (Single-File Standalone `.exe`)**: Download `EchoNote-<version>-Windows-x64.exe` and double-click it — no zip extraction, no Visual Studio, and no external DLLs required.
+- **Android (`.apk`)**: Download `EchoNote-<version>-Android-arm64.apk` (recommended for modern phones) or `EchoNote-<version>-Android-universal.apk` and install on any Android 8.0+ phone.
+
+### Publishing New Versions (`v1.0.x`, `v2.0.0`, etc.)
+Every version tag pushed to GitHub automatically builds and publishes a new public Release with versioned `.exe` and `.apk` downloads:
+```powershell
+git tag v1.0.2
+git push origin v1.0.2
+```
 
 ## Building & Running from Source
 
