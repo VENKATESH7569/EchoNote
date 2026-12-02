@@ -61,6 +61,9 @@ AudioCaptureWin::AudioCaptureWin(HWND notify_hwnd)
 AudioCaptureWin::~AudioCaptureWin() { Stop(); }
 
 bool AudioCaptureWin::Start(bool capture_mic, bool capture_system) {
+  if (!capture_mic && !capture_system) {
+    return false;
+  }
   if (running_.load()) {
     return true;
   }

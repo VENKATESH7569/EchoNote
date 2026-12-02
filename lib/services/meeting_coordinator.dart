@@ -154,6 +154,10 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setAudioCaptureMode(AudioCaptureMode mode) async {
+    await updateSettings(_settings.withAudioCaptureMode(mode));
+  }
+
   Future<void> refreshModelsStatus() async {
     final map = <AsrModelPreset, bool>{};
     for (final preset in AsrModelPreset.values) {
@@ -258,13 +262,23 @@ class MeetingCoordinator extends ChangeNotifier {
 
   Future<void> startListening({bool standbyAutoDetect = false}) async {
     if (_status == ListenerStatus.listening ||
+        _status == ListenerStatus.paused ||
         _status == ListenerStatus.standbyAutoDetect) {
       return;
     }
 
-    final granted = await _platform.ensurePermissions();
+    if (!_settings.captureMic && !_settings.captureSystemAudio) {
+      _statusBanner =
+          'Select an audio source first (System Audio Only, System + Mic, or Mic Only).';
+      notifyListeners();
+      return;
+    }
+
+    final granted = await _platform.ensurePermissions(
+      captureMic: _settings.captureMic,
+    );
     if (!granted) {
-      _statusBanner = 'Microphone permission is required to listen to meetings.';
+      _statusBanner = 'Microphone permission is required when Microphone capture is enabled.';
       notifyListeners();
       return;
     }
@@ -336,6 +350,16 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   void _onAudioChunk(NativeAudioChunk chunk) {
+    // Enforce strict source isolation so disabled mic/system never leaks into
+    // RMS level detection, WAV backup, or speech transcription.
+    if (chunk.source == 'mic' && !_settings.captureMic) return;
+    if (chunk.source == 'system' && !_settings.captureSystemAudio) return;
+    if (_status == ListenerStatus.paused ||
+        _status == ListenerStatus.idle ||
+        _status == ListenerStatus.processingNotes) {
+      return;
+    }
+
     _currentRms = chunk.rms;
     notifyListeners();
 

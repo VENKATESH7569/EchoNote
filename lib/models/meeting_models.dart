@@ -28,6 +28,12 @@ enum ListenerStatus {
   processingNotes,
 }
 
+enum AudioCaptureMode {
+  systemOnly,
+  systemAndMic,
+  micOnly,
+}
+
 class TranscriptSegment {
   TranscriptSegment({
     required this.timestamp,
@@ -201,6 +207,30 @@ class EchoNoteSettings {
   final String geminiModel;
   final String groqApiKey;
   final String groqModel;
+
+  AudioCaptureMode get audioCaptureMode {
+    if (captureSystemAudio && captureMic) {
+      return AudioCaptureMode.systemAndMic;
+    }
+    if (captureSystemAudio) {
+      return AudioCaptureMode.systemOnly;
+    }
+    if (captureMic) {
+      return AudioCaptureMode.micOnly;
+    }
+    return AudioCaptureMode.systemOnly;
+  }
+
+  EchoNoteSettings withAudioCaptureMode(AudioCaptureMode mode) {
+    switch (mode) {
+      case AudioCaptureMode.systemOnly:
+        return copyWith(captureMic: false, captureSystemAudio: true);
+      case AudioCaptureMode.systemAndMic:
+        return copyWith(captureMic: true, captureSystemAudio: true);
+      case AudioCaptureMode.micOnly:
+        return copyWith(captureMic: true, captureSystemAudio: false);
+    }
+  }
 
   EchoNoteSettings copyWith({
     bool? captureMic,

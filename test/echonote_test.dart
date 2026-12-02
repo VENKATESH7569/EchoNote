@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:echonote/models/meeting_models.dart';
@@ -16,12 +18,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeAudioPlatform extends AudioPlatformService {
   bool paused = false;
   bool capturing = false;
+  bool? lastPermissionMic;
+  bool? lastStartMic;
+  bool? lastStartSystem;
+  final StreamController<NativeAudioChunk> chunkController =
+      StreamController<NativeAudioChunk>.broadcast();
 
   @override
-  Stream<NativeAudioChunk> get audioChunks => const Stream.empty();
+  Stream<NativeAudioChunk> get audioChunks => chunkController.stream;
 
   @override
-  Future<bool> ensurePermissions() async => true;
+  Future<bool> ensurePermissions({bool captureMic = true}) async {
+    lastPermissionMic = captureMic;
+    return true;
+  }
 
   @override
   Future<void> setHideOnClose(bool enabled) async {}
@@ -33,7 +43,9 @@ class _FakeAudioPlatform extends AudioPlatformService {
   }) async {
     capturing = true;
     paused = false;
-    return true;
+    lastStartMic = captureMic;
+    lastStartSystem = captureSystem;
+    return captureMic || captureSystem;
   }
 
   @override
@@ -360,6 +372,106 @@ void main() {
       expect(coordinator.status, ListenerStatus.idle);
 
       await tester.runAsync(() async {
+        await fakePlatform.chunkController.close();
+        coordinator.dispose();
+        if (await tempRoot!.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
+    });
+
+    testWidgets(
+        'Audio Source selector supports System Only and strictly blocks mic/background audio',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final tempRoot = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('echonote_src_'),
+      );
+      final fakePlatform = _FakeAudioPlatform();
+      final coordinator = (await tester.runAsync(() async {
+        final c = MeetingCoordinator(
+          platform: fakePlatform,
+          modelManager: _FakeModelManager(tempRoot!),
+        );
+        await c.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tempRoot.path,
+            llmBackend: LlmBackendMode.offlineMlOnly,
+            saveAudioBackup: true,
+          ),
+        );
+        return c;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: coordinator,
+              builder: (_, _) => LiveListenerTab(
+                coordinator: coordinator,
+                onNavigateToModels: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(coordinator.settings.audioCaptureMode, AudioCaptureMode.systemAndMic);
+
+      await tester.ensureVisible(find.text('System Only'));
+      await tester.tap(find.text('System Only'));
+      await tester.pump();
+
+      expect(coordinator.settings.audioCaptureMode, AudioCaptureMode.systemOnly);
+      expect(coordinator.settings.captureMic, isFalse);
+      expect(coordinator.settings.captureSystemAudio, isTrue);
+
+      await tester.runAsync(() => coordinator.startListening());
+      await tester.pump();
+
+      expect(fakePlatform.lastPermissionMic, isFalse);
+      expect(fakePlatform.lastStartMic, isFalse);
+      expect(fakePlatform.lastStartSystem, isTrue);
+
+      // Emit a mic chunk while System Only is selected -> must be completely ignored!
+      await tester.runAsync(() async {
+        fakePlatform.chunkController.add(
+          NativeAudioChunk(
+            source: 'mic',
+            pcm16: Uint8List.fromList([10, 20, 30, 40]),
+            rms: 0.75,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(coordinator.currentRms, 0.0);
+
+      // Emit a system audio chunk -> accepted cleanly!
+      await tester.runAsync(() async {
+        fakePlatform.chunkController.add(
+          NativeAudioChunk(
+            source: 'system',
+            pcm16: Uint8List.fromList([50, 60, 70, 80]),
+            rms: 0.42,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(coordinator.currentRms, closeTo(0.42, 0.001));
+
+      final rec = await tester.runAsync(() => coordinator.stopAndGenerateNotes());
+      expect(rec, isNotNull);
+
+      await tester.runAsync(() async {
+        await fakePlatform.chunkController.close();
         coordinator.dispose();
         if (await tempRoot!.exists()) {
           await tempRoot.delete(recursive: true);

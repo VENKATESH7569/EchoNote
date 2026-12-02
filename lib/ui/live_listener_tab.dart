@@ -236,7 +236,52 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                 color: accent,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            Text(
+              'Audio Source',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<AudioCaptureMode>(
+              segments: const [
+                ButtonSegment<AudioCaptureMode>(
+                  value: AudioCaptureMode.systemOnly,
+                  icon: Icon(Icons.volume_up_outlined, size: 18),
+                  label: Text('System Only'),
+                ),
+                ButtonSegment<AudioCaptureMode>(
+                  value: AudioCaptureMode.systemAndMic,
+                  icon: Icon(Icons.record_voice_over_outlined, size: 18),
+                  label: Text('System + Mic'),
+                ),
+                ButtonSegment<AudioCaptureMode>(
+                  value: AudioCaptureMode.micOnly,
+                  icon: Icon(Icons.mic_none_outlined, size: 18),
+                  label: Text('Mic Only'),
+                ),
+              ],
+              selected: {c.settings.audioCaptureMode},
+              onSelectionChanged: isActive || status == ListenerStatus.processingNotes
+                  ? null
+                  : (selection) {
+                      if (selection.isNotEmpty) {
+                        c.setAudioCaptureMode(selection.first);
+                      }
+                    },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _audioModeHint(c.settings.audioCaptureMode),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: c.settings.audioCaptureMode == AudioCaptureMode.systemOnly
+                        ? Colors.teal.shade700
+                        : cs.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 16),
             Wrap(
               spacing: 10,
               runSpacing: 10,
@@ -326,37 +371,87 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     );
   }
 
+  static String _audioModeHint(AudioCaptureMode mode) {
+    switch (mode) {
+      case AudioCaptureMode.systemOnly:
+        return 'System audio only: microphone is OFF so your voice & room noise will NOT be recorded.';
+      case AudioCaptureMode.systemAndMic:
+        return 'System + Mic: records both meeting/system audio and your microphone voice.';
+      case AudioCaptureMode.micOnly:
+        return 'Mic only: records only your microphone (system playback audio is ignored).';
+    }
+  }
+
   Widget _buildSourceToggles(
     BuildContext context,
     MeetingCoordinator c,
     bool isActive,
   ) {
     final s = c.settings;
+    final current = s.audioCaptureMode;
+    final cs = Theme.of(context).colorScheme;
+
+    Widget buildModeTile({
+      required AudioCaptureMode mode,
+      required IconData icon,
+      required String title,
+      required String subtitle,
+    }) {
+      final selected = current == mode;
+      return ListTile(
+        enabled: !isActive,
+        selected: selected,
+        leading: Icon(
+          selected ? Icons.radio_button_checked : Icons.radio_button_off,
+          color: selected ? cs.primary : cs.onSurfaceVariant,
+        ),
+        trailing: Icon(icon, color: selected ? cs.primary : cs.onSurfaceVariant),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+          ),
+        ),
+        subtitle: Text(subtitle),
+        onTap: isActive ? null : () => c.setAudioCaptureMode(mode),
+      );
+    }
+
     return Card(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SwitchListTile(
-            secondary: const Icon(Icons.mic_outlined),
-            title: const Text('Capture Microphone (Your Voice)'),
-            subtitle: const Text('Records what you speak during the meeting'),
-            value: s.captureMic,
-            onChanged: isActive
-                ? null
-                : (v) => c.updateSettings(s.copyWith(captureMic: v)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              'Recording Source Options',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+          ),
+          buildModeTile(
+            mode: AudioCaptureMode.systemOnly,
+            icon: Icons.speaker_group_outlined,
+            title: 'Listen Only System Audio (No Mic / Room Noise)',
+            subtitle: Platform.isWindows
+                ? 'Records only Zoom, Teams, Meet & browser audio. Your mic & background noise are completely off.'
+                : 'Android 10+: records only app playback audio. Your phone mic & background noise are completely off.',
           ),
           const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.speaker_group_outlined),
-            title: const Text('Capture System / Meeting Audio'),
-            subtitle: Text(
-              Platform.isWindows
-                  ? 'WASAPI loopback: captures Zoom, Teams, Meet & browser audio'
-                  : 'Android 10+: captures playback from meeting apps (requires prompt)',
-            ),
-            value: s.captureSystemAudio,
-            onChanged: isActive
-                ? null
-                : (v) => c.updateSettings(s.copyWith(captureSystemAudio: v)),
+          buildModeTile(
+            mode: AudioCaptureMode.systemAndMic,
+            icon: Icons.record_voice_over_outlined,
+            title: 'Listen System Audio + User Microphone',
+            subtitle:
+                'Records both computer/meeting audio and your microphone voice together.',
+          ),
+          const Divider(height: 1),
+          buildModeTile(
+            mode: AudioCaptureMode.micOnly,
+            icon: Icons.mic_outlined,
+            title: 'Listen Only User Microphone',
+            subtitle: 'Records only your microphone voice (for in-person meetings).',
           ),
           const Divider(height: 1),
           SwitchListTile(

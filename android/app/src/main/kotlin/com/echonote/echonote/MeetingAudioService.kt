@@ -99,7 +99,10 @@ class MeetingAudioService : Service() {
                 @Suppress("DEPRECATION")
                 val projData: Intent? = intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
 
-                startForegroundCompat(hasProjection = (captureSystem && projCode == Activity.RESULT_OK && projData != null))
+                startForegroundCompat(
+                    captureMic = captureMic,
+                    hasProjection = (captureSystem && projCode == Activity.RESULT_OK && projData != null)
+                )
                 startCapture(captureMic, captureSystem, projCode, projData)
                 return START_STICKY
             }
@@ -107,12 +110,18 @@ class MeetingAudioService : Service() {
         return START_STICKY
     }
 
-    private fun startForegroundCompat(hasProjection: Boolean) {
+    private fun startForegroundCompat(captureMic: Boolean, hasProjection: Boolean) {
         val notification = buildNotification("Listening to meeting in background")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            var serviceTypes = 0
+            if (captureMic) {
+                serviceTypes = serviceTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
             if (hasProjection) {
                 serviceTypes = serviceTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            }
+            if (serviceTypes == 0) {
+                serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
             startForeground(NOTIFICATION_ID, notification, serviceTypes)
         } else {

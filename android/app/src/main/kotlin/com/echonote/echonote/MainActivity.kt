@@ -70,15 +70,23 @@ class MainActivity : FlutterActivity() {
                         val captureMic = args["captureMic"] as? Boolean ?: true
                         val captureSystem = args["captureSystem"] as? Boolean ?: false
 
+                        if (!captureMic && !captureSystem) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+
                         if (captureSystem && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                             pendingStartArgs = args
                             pendingStartResult = result
                             @Suppress("DEPRECATION")
                             startActivityForResult(mgr.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
-                        } else {
-                            launchService(captureMic, false, Activity.RESULT_CANCELED, null)
+                        } else if (captureMic) {
+                            launchService(true, false, Activity.RESULT_CANCELED, null)
                             result.success(true)
+                        } else {
+                            // System-only audio capture requires Android 10+ (API 29).
+                            result.success(false)
                         }
                     }
                     "stopCapture" -> {
@@ -161,7 +169,12 @@ class MainActivity : FlutterActivity() {
 
             val captureMic = args?.get("captureMic") as? Boolean ?: true
             val granted = (resultCode == Activity.RESULT_OK && data != null)
-            // Always fall back gracefully to mic-only if user declined screen/playback capture
+            if (!granted && !captureMic) {
+                // User chose System Audio Only and cancelled system playback permission.
+                res?.success(false)
+                return
+            }
+            // Fall back to mic-only when System + Mic was chosen and playback capture was declined.
             launchService(captureMic, granted, resultCode, data)
             res?.success(true)
         }

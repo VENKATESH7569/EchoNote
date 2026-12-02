@@ -59,10 +59,12 @@ class AudioPlatformService {
     return _cachedEventStream!;
   }
 
-  Future<bool> ensurePermissions() async {
+  Future<bool> ensurePermissions({bool captureMic = true}) async {
     if (!Platform.isAndroid) return true;
-    final mic = await Permission.microphone.request();
-    if (!mic.isGranted) return false;
+    if (captureMic) {
+      final mic = await Permission.microphone.request();
+      if (!mic.isGranted) return false;
+    }
     // Notification permission for foreground service banner on Android 13+
     await Permission.notification.request();
     return true;
