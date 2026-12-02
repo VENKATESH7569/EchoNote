@@ -27,6 +27,24 @@ class AsrModelSpec {
   final bool isMoonshine;
 }
 
+class LocalLlmSpec {
+  const LocalLlmSpec({
+    required this.preset,
+    required this.displayName,
+    required this.subtitle,
+    required this.approxSizeLabel,
+    required this.downloadUrl,
+    required this.fileName,
+  });
+
+  final LocalLlmPreset preset;
+  final String displayName;
+  final String subtitle;
+  final String approxSizeLabel;
+  final String downloadUrl;
+  final String fileName;
+}
+
 class ResolvedAsrModelPaths {
   const ResolvedAsrModelPaths({
     required this.vadModelPath,
@@ -61,7 +79,8 @@ class ModelManagerService {
     AsrModelPreset.moonshineTinyEn: AsrModelSpec(
       preset: AsrModelPreset.moonshineTinyEn,
       displayName: 'Moonshine Tiny EN (Quantized)',
-      subtitle: 'Fastest & lightest (~30 MB). Ideal for Android phones & laptops.',
+      subtitle:
+          'Fastest & lightest (~30 MB). Ideal for Android phones & laptops.',
       approxSizeLabel: '30 MB',
       archiveUrl:
           'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2',
@@ -90,9 +109,33 @@ class ModelManagerService {
     ),
   };
 
+  static const Map<LocalLlmPreset, LocalLlmSpec> llmPresets = {
+    LocalLlmPreset.qwen25HalfB: LocalLlmSpec(
+      preset: LocalLlmPreset.qwen25HalfB,
+      displayName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
+      subtitle:
+          'Lightweight on-device neural LLM (~470 MB). Writes summaries & key points in its own words offline on phones & PCs.',
+      approxSizeLabel: '470 MB',
+      downloadUrl:
+          'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+      fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    ),
+    LocalLlmPreset.qwen25OneHalfB: LocalLlmSpec(
+      preset: LocalLlmPreset.qwen25OneHalfB,
+      displayName: 'Qwen 2.5 1.5B Instruct (Q4_K_M)',
+      subtitle:
+          'Higher-quality reasoning & paraphrasing (~1.04 GB). Great for Windows PCs & 6GB+ RAM phones.',
+      approxSizeLabel: '1.04 GB',
+      downloadUrl:
+          'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
+      fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    ),
+  };
+
   Future<Directory> getModelsRoot() async {
     final support = await getApplicationSupportDirectory();
-    final dir = Directory('${support.path}${Platform.pathSeparator}echonote_models');
+    final dir =
+        Directory('${support.path}${Platform.pathSeparator}echonote_models');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -104,15 +147,35 @@ class ModelManagerService {
     return resolved != null;
   }
 
-  Future<ResolvedAsrModelPaths?> resolveModelPaths(AsrModelPreset preset) async {
+  Future<bool> isLlmPresetReady(LocalLlmPreset preset) async {
+    final path = await resolveLlmModelPath(preset);
+    return path != null;
+  }
+
+  Future<String?> resolveLlmModelPath(LocalLlmPreset preset) async {
     final root = await getModelsRoot();
-    final vadFile = File('${root.path}${Platform.pathSeparator}silero_vad.int8.onnx');
+    final spec = llmPresets[preset]!;
+    final file = File(
+      '${root.path}${Platform.pathSeparator}llm${Platform.pathSeparator}${spec.fileName}',
+    );
+    if (await file.exists() && await file.length() > 10 * 1024 * 1024) {
+      return file.path;
+    }
+    return null;
+  }
+
+  Future<ResolvedAsrModelPaths?> resolveModelPaths(
+      AsrModelPreset preset) async {
+    final root = await getModelsRoot();
+    final vadFile =
+        File('${root.path}${Platform.pathSeparator}silero_vad.int8.onnx');
     if (!await vadFile.exists() || await vadFile.length() < 50000) {
       return null;
     }
 
     final spec = presets[preset]!;
-    final modelDir = Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
+    final modelDir =
+        Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
     if (!await modelDir.exists()) return null;
 
     final allFiles = await modelDir
@@ -200,9 +263,11 @@ class ModelManagerService {
     final root = await getModelsRoot();
 
     // 1. Download Silero VAD if missing
-    final vadFile = File('${root.path}${Platform.pathSeparator}silero_vad.int8.onnx');
+    final vadFile =
+        File('${root.path}${Platform.pathSeparator}silero_vad.int8.onnx');
     if (!await vadFile.exists() || await vadFile.length() < 50000) {
-      onProgress(0.02, 'Downloading Silero VAD (Deep Learning speech detector)...');
+      onProgress(
+          0.02, 'Downloading Silero VAD (Deep Learning speech detector)...');
       await _downloadToFile(vadUrl, vadFile, (p) {
         onProgress(0.02 + p * 0.05, 'Downloading Silero VAD...');
       });
@@ -210,17 +275,23 @@ class ModelManagerService {
 
     // 2. Download ASR model archive
     final spec = presets[preset]!;
-    final modelDir = Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
+    final modelDir =
+        Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
     if (await modelDir.exists()) {
       await modelDir.delete(recursive: true);
     }
     await modelDir.create(recursive: true);
 
-    final tmpArchive = File('${root.path}${Platform.pathSeparator}${spec.folderName}.tar.bz2');
+    final tmpArchive =
+        File('${root.path}${Platform.pathSeparator}${spec.folderName}.tar.bz2');
     try {
-      onProgress(0.08, 'Downloading ${spec.displayName} (${spec.approxSizeLabel})...');
+      onProgress(0.08,
+          'Downloading ${spec.displayName} (${spec.approxSizeLabel})...');
       await _downloadToFile(spec.archiveUrl, tmpArchive, (p) {
-        onProgress(0.08 + p * 0.72, 'Downloading ${spec.displayName} (${(p * 100).toStringAsFixed(0)}%)...');
+        onProgress(
+          0.08 + p * 0.72,
+          'Downloading ${spec.displayName} (${(p * 100).toStringAsFixed(0)}%)...',
+        );
       });
 
       onProgress(0.82, 'Extracting neural model weights...');
@@ -229,6 +300,44 @@ class ModelManagerService {
     } finally {
       if (await tmpArchive.exists()) {
         await tmpArchive.delete();
+      }
+    }
+  }
+
+  Future<String> downloadLlmPreset(
+    LocalLlmPreset preset, {
+    required void Function(double progress, String status) onProgress,
+  }) async {
+    final root = await getModelsRoot();
+    final llmDir = Directory('${root.path}${Platform.pathSeparator}llm');
+    if (!await llmDir.exists()) {
+      await llmDir.create(recursive: true);
+    }
+
+    final spec = llmPresets[preset]!;
+    final finalFile =
+        File('${llmDir.path}${Platform.pathSeparator}${spec.fileName}');
+    final tmpFile =
+        File('${llmDir.path}${Platform.pathSeparator}${spec.fileName}.part');
+
+    try {
+      onProgress(0.02,
+          'Downloading ${spec.displayName} (${spec.approxSizeLabel})...');
+      await _downloadToFile(spec.downloadUrl, tmpFile, (p) {
+        onProgress(
+          0.02 + p * 0.96,
+          'Downloading ${spec.displayName} (${(p * 100).toStringAsFixed(0)}%)...',
+        );
+      });
+      if (await finalFile.exists()) {
+        await finalFile.delete();
+      }
+      await tmpFile.rename(finalFile.path);
+      onProgress(1.0, '${spec.displayName} ready offline!');
+      return finalFile.path;
+    } finally {
+      if (await tmpFile.exists()) {
+        await tmpFile.delete();
       }
     }
   }

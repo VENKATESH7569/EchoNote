@@ -51,10 +51,14 @@ class MeetingCoordinator extends ChangeNotifier {
   List<MeetingRecord> _meetings = [];
   List<String> _ollamaModels = [];
   Map<AsrModelPreset, bool> _presetReadyMap = {};
+  Map<LocalLlmPreset, bool> _llmPresetReadyMap = {};
 
   bool _isDownloadingModel = false;
   double _modelDownloadProgress = 0.0;
   String _modelStatusMessage = '';
+  bool _isDownloadingLlm = false;
+  double _llmDownloadProgress = 0.0;
+  String _llmStatusMessage = '';
   String _statusBanner = '';
   String _meetingsRootPath = '';
 
@@ -76,9 +80,16 @@ class MeetingCoordinator extends ChangeNotifier {
   List<MeetingRecord> get meetings => List.unmodifiable(_meetings);
   List<String> get ollamaModels => List.unmodifiable(_ollamaModels);
   Map<AsrModelPreset, bool> get presetReadyMap => Map.unmodifiable(_presetReadyMap);
+  Map<LocalLlmPreset, bool> get llmPresetReadyMap =>
+      Map.unmodifiable(_llmPresetReadyMap);
   bool get isDownloadingModel => _isDownloadingModel;
   double get modelDownloadProgress => _modelDownloadProgress;
   String get modelStatusMessage => _modelStatusMessage;
+  bool get isDownloadingLlm => _isDownloadingLlm;
+  double get llmDownloadProgress => _llmDownloadProgress;
+  String get llmStatusMessage => _llmStatusMessage;
+  bool get isLocalLlmReady =>
+      _llmPresetReadyMap.values.any((installed) => installed);
   String get statusBanner => _statusBanner;
   String get meetingsRootPath => _meetingsRootPath;
   bool get isAsrLoaded => _asr.isReady;
@@ -141,6 +152,12 @@ class MeetingCoordinator extends ChangeNotifier {
       map[preset] = await _modelManager.isPresetReady(preset);
     }
     _presetReadyMap = map;
+
+    final llmMap = <LocalLlmPreset, bool>{};
+    for (final preset in LocalLlmPreset.values) {
+      llmMap[preset] = await _modelManager.isLlmPresetReady(preset);
+    }
+    _llmPresetReadyMap = llmMap;
     notifyListeners();
   }
 
@@ -186,6 +203,31 @@ class MeetingCoordinator extends ChangeNotifier {
       _modelStatusMessage = 'Download failed: $e';
     } finally {
       _isDownloadingModel = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> downloadSelectedLlmModel() async {
+    if (_isDownloadingLlm) return;
+    _isDownloadingLlm = true;
+    _llmDownloadProgress = 0.0;
+    _llmStatusMessage = 'Starting free local LLM download...';
+    notifyListeners();
+
+    try {
+      await _modelManager.downloadLlmPreset(
+        _settings.localLlmPreset,
+        onProgress: (p, msg) {
+          _llmDownloadProgress = p;
+          _llmStatusMessage = msg;
+          notifyListeners();
+        },
+      );
+      await refreshModelsStatus();
+    } catch (e) {
+      _llmStatusMessage = 'LLM download failed: $e';
+    } finally {
+      _isDownloadingLlm = false;
       notifyListeners();
     }
   }
@@ -609,6 +651,7 @@ class MeetingCoordinator extends ChangeNotifier {
     _eventSub?.cancel();
     _wavSink?.close();
     _asr.dispose();
+    _llm.dispose();
     super.dispose();
   }
 }

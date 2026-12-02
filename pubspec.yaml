@@ -45,6 +45,7 @@ dependencies:
   intl: ^0.20.3
   archive: ^4.7.1
   flutter_markdown_plus: ^1.0.12
+  llamadart: ^0.24.0
 
 dev_dependencies:
   flutter_test:

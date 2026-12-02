@@ -42,6 +42,8 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
     final s = c.settings;
     final selectedSpec = ModelManagerService.presets[s.asrPreset]!;
     final isPresetDownloaded = c.presetReadyMap[s.asrPreset] ?? false;
+    final selectedLlmSpec = ModelManagerService.llmPresets[s.localLlmPreset]!;
+    final isLlmDownloaded = c.llmPresetReadyMap[s.localLlmPreset] ?? false;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -124,7 +126,84 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          '2. Free AI Summarization & Action-Item Engine',
+          '2. Free On-Device AI Summarizer LLM (Writes in Own Words)',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Runs a real GGUF neural LLM directly on your device (Windows & Android) with zero API keys. Reads the full meeting and writes original summaries & action points in its own words.',
+                ),
+                const SizedBox(height: 12),
+                RadioGroup<LocalLlmPreset>(
+                  groupValue: s.localLlmPreset,
+                  onChanged: (v) {
+                    if (v != null && !c.isDownloadingLlm) {
+                      c.updateSettings(s.copyWith(localLlmPreset: v));
+                    }
+                  },
+                  child: Column(
+                    children: LocalLlmPreset.values.map((preset) {
+                      final spec = ModelManagerService.llmPresets[preset]!;
+                      final ready = c.llmPresetReadyMap[preset] ?? false;
+                      return RadioListTile<LocalLlmPreset>(
+                        value: preset,
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(spec.displayName)),
+                            Chip(
+                              label: Text(
+                                ready ? 'Installed' : spec.approxSizeLabel,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(spec.subtitle),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (c.isDownloadingLlm) ...[
+                  LinearProgressIndicator(value: c.llmDownloadProgress),
+                  const SizedBox(height: 8),
+                ],
+                if (c.llmStatusMessage.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      c.llmStatusMessage,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                FilledButton.icon(
+                  onPressed:
+                      c.isDownloadingLlm ? null : c.downloadSelectedLlmModel,
+                  icon: Icon(
+                    isLlmDownloaded ? Icons.refresh : Icons.download_rounded,
+                  ),
+                  label: Text(
+                    isLlmDownloaded
+                        ? 'Re-download ${selectedLlmSpec.displayName}'
+                        : 'Download Free Summarizer LLM (${selectedLlmSpec.approxSizeLabel})',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          '3. AI Summarization Backend Priority',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -145,7 +224,13 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   items: const [
                     DropdownMenuItem(
                       value: LlmBackendMode.auto,
-                      child: Text('Auto (Local Ollama -> Free API -> Offline ML)'),
+                      child: Text(
+                        'Auto (Ollama -> On-Device LLM -> Free API -> Offline ML)',
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.onDeviceLlm,
+                      child: Text('On-Device Neural LLM (Qwen 2.5 GGUF)'),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.ollama,
@@ -153,7 +238,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.offlineMlOnly,
-                      child: Text('Offline ML/NLP Only (TF-IDF + TextRank)'),
+                      child: Text('Offline ML/NLP Only (No LLM Download Needed)'),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.geminiFree,
@@ -246,7 +331,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          '3. Background & Folder Storage',
+          '4. Background & Folder Storage',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),

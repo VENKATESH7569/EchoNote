@@ -1,7 +1,8 @@
 import 'dart:convert';
 
 enum LlmBackendMode {
-  auto, // Ollama -> Optional Free API -> Built-in Offline ML/NLP
+  auto, // Ollama -> On-Device GGUF LLM -> Optional Free API -> Offline ML
+  onDeviceLlm,
   ollama,
   geminiFree,
   groqFree,
@@ -12,6 +13,11 @@ enum AsrModelPreset {
   whisperTinyEn,
   whisperBaseEn,
   moonshineTinyEn,
+}
+
+enum LocalLlmPreset {
+  qwen25HalfB,
+  qwen25OneHalfB,
 }
 
 enum ListenerStatus {
@@ -170,6 +176,7 @@ class EchoNoteSettings {
     this.hideToTrayOnClose = true,
     this.customMeetingsRoot = '',
     this.asrPreset = AsrModelPreset.moonshineTinyEn,
+    this.localLlmPreset = LocalLlmPreset.qwen25HalfB,
     this.llmBackend = LlmBackendMode.auto,
     this.ollamaUrl = 'http://localhost:11434',
     this.ollamaModel = 'llama3.2:latest',
@@ -186,6 +193,7 @@ class EchoNoteSettings {
   final bool hideToTrayOnClose;
   final String customMeetingsRoot;
   final AsrModelPreset asrPreset;
+  final LocalLlmPreset localLlmPreset;
   final LlmBackendMode llmBackend;
   final String ollamaUrl;
   final String ollamaModel;
@@ -202,6 +210,7 @@ class EchoNoteSettings {
     bool? hideToTrayOnClose,
     String? customMeetingsRoot,
     AsrModelPreset? asrPreset,
+    LocalLlmPreset? localLlmPreset,
     LlmBackendMode? llmBackend,
     String? ollamaUrl,
     String? ollamaModel,
@@ -218,6 +227,7 @@ class EchoNoteSettings {
       hideToTrayOnClose: hideToTrayOnClose ?? this.hideToTrayOnClose,
       customMeetingsRoot: customMeetingsRoot ?? this.customMeetingsRoot,
       asrPreset: asrPreset ?? this.asrPreset,
+      localLlmPreset: localLlmPreset ?? this.localLlmPreset,
       llmBackend: llmBackend ?? this.llmBackend,
       ollamaUrl: ollamaUrl ?? this.ollamaUrl,
       ollamaModel: ollamaModel ?? this.ollamaModel,
@@ -236,6 +246,7 @@ class EchoNoteSettings {
         'hideToTrayOnClose': hideToTrayOnClose,
         'customMeetingsRoot': customMeetingsRoot,
         'asrPreset': asrPreset.name,
+        'localLlmPreset': localLlmPreset.name,
         'llmBackend': llmBackend.name,
         'ollamaUrl': ollamaUrl,
         'ollamaModel': ollamaModel,
@@ -259,6 +270,10 @@ class EchoNoteSettings {
       asrPreset: AsrModelPreset.values.firstWhere(
         (e) => e.name == json['asrPreset'],
         orElse: () => AsrModelPreset.moonshineTinyEn,
+      ),
+      localLlmPreset: LocalLlmPreset.values.firstWhere(
+        (e) => e.name == json['localLlmPreset'],
+        orElse: () => LocalLlmPreset.qwen25HalfB,
       ),
       llmBackend: LlmBackendMode.values.firstWhere(
         (e) => e.name == json['llmBackend'],

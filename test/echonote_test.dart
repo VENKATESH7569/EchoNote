@@ -151,6 +151,56 @@ void main() {
       expect(result.engineUsed, contains('Offline ML'));
       expect(result.actionItems, isNotEmpty);
     });
+
+    test('splitTranscriptIntoChunks covers entire meeting without dropping middle', () {
+      final lines = List.generate(
+        80,
+        (i) => '[10:00:${(i % 60).toString().padLeft(2, "0")}] Speaker: Point number $i about roadmap and milestones.',
+      );
+      final transcript = lines.join('\n');
+      final chunks = LlmService.splitTranscriptIntoChunks(
+        transcript,
+        maxChars: 1200,
+        overlapChars: 150,
+      );
+      expect(chunks.length, greaterThan(2));
+      final joined = chunks.join('\n');
+      expect(joined, contains('Point number 0'));
+      expect(joined, contains('Point number 40'));
+      expect(joined, contains('Point number 79'));
+    });
+
+    test('NlpSummarizerService strips filler and synthesizes summary across whole meeting', () {
+      final nlp = NlpSummarizerService();
+      final base = DateTime(2026, 12, 2, 10, 0);
+      final segments = [
+        TranscriptSegment(
+          timestamp: base,
+          source: 'system',
+          text: 'Um, yeah, so today we reviewed mobile onboarding performance and login latency.',
+        ),
+        TranscriptSegment(
+          timestamp: base.add(const Duration(minutes: 5)),
+          source: 'mic',
+          text: 'You know, basically our token refresh takes three seconds because of redundant database calls.',
+        ),
+        TranscriptSegment(
+          timestamp: base.add(const Duration(minutes: 10)),
+          source: 'system',
+          text: 'We decided to add Redis session caching for faster authentication.',
+        ),
+        TranscriptSegment(
+          timestamp: base.add(const Duration(minutes: 15)),
+          source: 'mic',
+          text: 'I will benchmark the Redis cache and share latency metrics by Friday.',
+        ),
+      ];
+      final res = nlp.analyze(segments);
+      expect(res.executiveSummary.toLowerCase(), contains('this meeting covered'));
+      expect(res.executiveSummary.toLowerCase(), isNot(contains('um,')));
+      expect(res.actionItems.first, contains('Owner: You'));
+      expect(res.actionItems.first, contains('by Friday'));
+    });
   });
 
   group('ModelManagerService isolate extraction', () {
