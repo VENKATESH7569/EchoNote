@@ -1,13 +1,53 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
+import 'models/meeting_models.dart';
+import 'services/llm_service.dart';
 import 'services/meeting_coordinator.dart';
+import 'services/meeting_storage_service.dart';
 import 'ui/live_listener_tab.dart';
 import 'ui/meetings_library_tab.dart';
 import 'ui/models_settings_tab.dart';
 
-void main() {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (args.length >= 2 && args[0] == '--summarize') {
+    await _runCliSummarize(args[1], args.length >= 3 ? args[2] : '');
+    exit(0);
+  }
   runApp(const EchoNoteApp());
+}
+
+Future<void> _runCliSummarize(String inputPath, String outRoot) async {
+  final raw = await File(inputPath).readAsString();
+  final now = DateTime.now();
+  final segments = raw
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .map((l) => TranscriptSegment(timestamp: now, source: 'file', text: l))
+      .toList();
+
+  final llm = LlmService();
+  try {
+    final analysis = await llm.analyzeMeeting(
+      segments,
+      EchoNoteSettings(llmBackend: LlmBackendMode.auto),
+    );
+    final storage = MeetingStorageService();
+    final record = await storage.saveFinalMeeting(
+      draftFolder: null,
+      startedAt: now,
+      endedAt: now.add(const Duration(minutes: 15)),
+      segments: segments,
+      analysis: analysis,
+      customRoot: outRoot,
+    );
+    stderr.writeln('CLI_SUMMARIZE_OK: ${record.folderPath} | ${record.engineUsed}');
+  } finally {
+    await llm.dispose();
+  }
 }
 
 class EchoNoteApp extends StatefulWidget {

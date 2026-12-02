@@ -46,7 +46,7 @@ void main() {
       expect(res.folderSlug.contains(' '), isFalse);
       expect(res.executiveSummary, isNotEmpty);
       expect(
-        res.decisionsMade.any((d) => d.toLowerCase().contains('agreed')),
+        res.decisionsMade.any((d) => d.toLowerCase().contains('pgbouncer')),
         isTrue,
       );
       expect(
@@ -196,7 +196,7 @@ void main() {
         ),
       ];
       final res = nlp.analyze(segments);
-      expect(res.executiveSummary.toLowerCase(), contains('this meeting covered'));
+      expect(res.executiveSummary.toLowerCase(), contains('this session focused on'));
       expect(res.executiveSummary.toLowerCase(), isNot(contains('um,')));
       expect(res.actionItems.first, contains('Owner: You'));
       expect(res.actionItems.first, contains('by Friday'));
