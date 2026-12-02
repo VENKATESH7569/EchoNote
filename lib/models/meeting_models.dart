@@ -10,8 +10,12 @@ enum LlmBackendMode {
 }
 
 enum AsrModelPreset {
-  whisperTinyEn,
+  parakeetTdtV2,
+  parakeetTdtV3,
+  whisperTurbo,
+  moonshineBaseEn,
   whisperBaseEn,
+  whisperTinyEn,
   moonshineTinyEn,
 }
 
@@ -181,7 +185,8 @@ class EchoNoteSettings {
     this.saveAudioBackup = false,
     this.hideToTrayOnClose = true,
     this.customMeetingsRoot = '',
-    this.asrPreset = AsrModelPreset.moonshineTinyEn,
+    this.asrPreset = AsrModelPreset.parakeetTdtV2,
+    this.useGroqSttBoost = false,
     this.localLlmPreset = LocalLlmPreset.qwen25HalfB,
     this.llmBackend = LlmBackendMode.auto,
     this.ollamaUrl = 'http://localhost:11434',
@@ -199,6 +204,7 @@ class EchoNoteSettings {
   final bool hideToTrayOnClose;
   final String customMeetingsRoot;
   final AsrModelPreset asrPreset;
+  final bool useGroqSttBoost;
   final LocalLlmPreset localLlmPreset;
   final LlmBackendMode llmBackend;
   final String ollamaUrl;
@@ -240,6 +246,7 @@ class EchoNoteSettings {
     bool? hideToTrayOnClose,
     String? customMeetingsRoot,
     AsrModelPreset? asrPreset,
+    bool? useGroqSttBoost,
     LocalLlmPreset? localLlmPreset,
     LlmBackendMode? llmBackend,
     String? ollamaUrl,
@@ -257,6 +264,7 @@ class EchoNoteSettings {
       hideToTrayOnClose: hideToTrayOnClose ?? this.hideToTrayOnClose,
       customMeetingsRoot: customMeetingsRoot ?? this.customMeetingsRoot,
       asrPreset: asrPreset ?? this.asrPreset,
+      useGroqSttBoost: useGroqSttBoost ?? this.useGroqSttBoost,
       localLlmPreset: localLlmPreset ?? this.localLlmPreset,
       llmBackend: llmBackend ?? this.llmBackend,
       ollamaUrl: ollamaUrl ?? this.ollamaUrl,
@@ -276,6 +284,7 @@ class EchoNoteSettings {
         'hideToTrayOnClose': hideToTrayOnClose,
         'customMeetingsRoot': customMeetingsRoot,
         'asrPreset': asrPreset.name,
+        'useGroqSttBoost': useGroqSttBoost,
         'localLlmPreset': localLlmPreset.name,
         'llmBackend': llmBackend.name,
         'ollamaUrl': ollamaUrl,
@@ -299,8 +308,9 @@ class EchoNoteSettings {
       customMeetingsRoot: json['customMeetingsRoot'] as String? ?? '',
       asrPreset: AsrModelPreset.values.firstWhere(
         (e) => e.name == json['asrPreset'],
-        orElse: () => AsrModelPreset.moonshineTinyEn,
+        orElse: () => AsrModelPreset.parakeetTdtV2,
       ),
+      useGroqSttBoost: json['useGroqSttBoost'] as bool? ?? false,
       localLlmPreset: LocalLlmPreset.values.firstWhere(
         (e) => e.name == json['localLlmPreset'],
         orElse: () => LocalLlmPreset.qwen25HalfB,

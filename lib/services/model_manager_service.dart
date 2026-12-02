@@ -7,6 +7,12 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
 
+enum AsrModelFamily {
+  parakeetTransducer,
+  moonshine,
+  whisper,
+}
+
 class AsrModelSpec {
   const AsrModelSpec({
     required this.preset,
@@ -15,7 +21,8 @@ class AsrModelSpec {
     required this.approxSizeLabel,
     required this.archiveUrl,
     required this.folderName,
-    required this.isMoonshine,
+    required this.family,
+    this.whisperLanguage = 'en',
   });
 
   final AsrModelPreset preset;
@@ -24,7 +31,8 @@ class AsrModelSpec {
   final String approxSizeLabel;
   final String archiveUrl;
   final String folderName;
-  final bool isMoonshine;
+  final AsrModelFamily family;
+  final String whisperLanguage;
 }
 
 class LocalLlmSpec {
@@ -48,10 +56,14 @@ class LocalLlmSpec {
 class ResolvedAsrModelPaths {
   const ResolvedAsrModelPaths({
     required this.vadModelPath,
-    required this.isMoonshine,
+    required this.family,
     required this.tokensPath,
     this.whisperEncoderPath = '',
     this.whisperDecoderPath = '',
+    this.whisperLanguage = 'en',
+    this.transducerEncoderPath = '',
+    this.transducerDecoderPath = '',
+    this.transducerJoinerPath = '',
     this.moonshinePreprocessor = '',
     this.moonshineEncoder = '',
     this.moonshineUncachedDecoder = '',
@@ -60,10 +72,14 @@ class ResolvedAsrModelPaths {
   });
 
   final String vadModelPath;
-  final bool isMoonshine;
+  final AsrModelFamily family;
   final String tokensPath;
   final String whisperEncoderPath;
   final String whisperDecoderPath;
+  final String whisperLanguage;
+  final String transducerEncoderPath;
+  final String transducerDecoderPath;
+  final String transducerJoinerPath;
   final String moonshinePreprocessor;
   final String moonshineEncoder;
   final String moonshineUncachedDecoder;
@@ -76,36 +92,81 @@ class ModelManagerService {
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.int8.onnx';
 
   static const Map<AsrModelPreset, AsrModelSpec> presets = {
-    AsrModelPreset.moonshineTinyEn: AsrModelSpec(
-      preset: AsrModelPreset.moonshineTinyEn,
-      displayName: 'Moonshine Tiny EN (Quantized)',
+    AsrModelPreset.parakeetTdtV2: AsrModelSpec(
+      preset: AsrModelPreset.parakeetTdtV2,
+      displayName: 'NVIDIA Parakeet TDT 0.6B v2 (Top Accuracy)',
       subtitle:
-          'Fastest & lightest (~30 MB). Ideal for Android phones & laptops.',
-      approxSizeLabel: '30 MB',
+          '#1 Free Offline English model (~6.9% WER, native punctuation & capitalization). Recommended for meetings.',
+      approxSizeLabel: '460 MB',
       archiveUrl:
-          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2',
-      folderName: 'moonshine_tiny_en',
-      isMoonshine: true,
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2',
+      folderName: 'parakeet_tdt_06b_v2',
+      family: AsrModelFamily.parakeetTransducer,
     ),
-    AsrModelPreset.whisperTinyEn: AsrModelSpec(
-      preset: AsrModelPreset.whisperTinyEn,
-      displayName: 'OpenAI Whisper Tiny EN',
-      subtitle: 'Balanced accuracy & speed (~118 MB). Runs 100% offline.',
-      approxSizeLabel: '118 MB',
+    AsrModelPreset.parakeetTdtV3: AsrModelSpec(
+      preset: AsrModelPreset.parakeetTdtV3,
+      displayName: 'NVIDIA Parakeet TDT 0.6B v3 (25 Languages)',
+      subtitle:
+          'Top multilingual European + English model (~7.0% WER) with native punctuation.',
+      approxSizeLabel: '465 MB',
       archiveUrl:
-          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2',
-      folderName: 'whisper_tiny_en',
-      isMoonshine: false,
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2',
+      folderName: 'parakeet_tdt_06b_v3',
+      family: AsrModelFamily.parakeetTransducer,
+    ),
+    AsrModelPreset.whisperTurbo: AsrModelSpec(
+      preset: AsrModelPreset.whisperTurbo,
+      displayName: 'OpenAI Whisper Large-v3-Turbo',
+      subtitle:
+          'High-accuracy 100+ language model (~538 MB) for Hindi, Telugu, accents & multilingual calls.',
+      approxSizeLabel: '538 MB',
+      archiveUrl:
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-turbo.tar.bz2',
+      folderName: 'whisper_large_v3_turbo',
+      family: AsrModelFamily.whisper,
+      whisperLanguage: '',
+    ),
+    AsrModelPreset.moonshineBaseEn: AsrModelSpec(
+      preset: AsrModelPreset.moonshineBaseEn,
+      displayName: 'Moonshine v2 Base EN (Fast & Light)',
+      subtitle:
+          'Much higher accuracy than Tiny while staying fast & lightweight (~106 MB) for Android phones.',
+      approxSizeLabel: '106 MB',
+      archiveUrl:
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2',
+      folderName: 'moonshine_base_en',
+      family: AsrModelFamily.moonshine,
     ),
     AsrModelPreset.whisperBaseEn: AsrModelSpec(
       preset: AsrModelPreset.whisperBaseEn,
       displayName: 'OpenAI Whisper Base EN',
-      subtitle: 'Higher accuracy for multi-speaker meetings (~208 MB).',
-      approxSizeLabel: '208 MB',
+      subtitle: 'Compact Whisper model (~199 MB). Runs 100% offline.',
+      approxSizeLabel: '199 MB',
       archiveUrl:
           'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2',
       folderName: 'whisper_base_en',
-      isMoonshine: false,
+      family: AsrModelFamily.whisper,
+    ),
+    AsrModelPreset.whisperTinyEn: AsrModelSpec(
+      preset: AsrModelPreset.whisperTinyEn,
+      displayName: 'OpenAI Whisper Tiny EN',
+      subtitle: 'Small & fast fallback (~113 MB). Runs 100% offline.',
+      approxSizeLabel: '113 MB',
+      archiveUrl:
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2',
+      folderName: 'whisper_tiny_en',
+      family: AsrModelFamily.whisper,
+    ),
+    AsrModelPreset.moonshineTinyEn: AsrModelSpec(
+      preset: AsrModelPreset.moonshineTinyEn,
+      displayName: 'Moonshine v2 Tiny EN (Ultra-Light)',
+      subtitle:
+          'Smallest & fastest (~29 MB). Use only on very low-RAM phones.',
+      approxSizeLabel: '29 MB',
+      archiveUrl:
+          'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2',
+      folderName: 'moonshine_tiny_en',
+      family: AsrModelFamily.moonshine,
     ),
   };
 
@@ -195,64 +256,82 @@ class ModelManagerService {
     final tokens = findMatch((n) => n.endsWith('tokens.txt'));
     if (tokens.isEmpty) return null;
 
-    if (spec.isMoonshine) {
-      final merged = findMatch(
-        (n) => n.endsWith('.onnx') && n.contains('merged'),
+    bool isWeightFile(String n) => n.endsWith('.onnx') || n.endsWith('.ort');
+    String findPreferredWeight(String part) {
+      final int8 = findMatch(
+        (n) => (n.endsWith('.int8.onnx') || n.endsWith('.int8.ort')) && n.contains(part),
       );
-      final encoder = findMatch(
-        (n) =>
-            n.endsWith('.onnx') &&
-            (n.contains('encoder') || n.contains('encode')) &&
-            !n.contains('decoder'),
-      );
-      final preprocess = findMatch(
-        (n) => n.endsWith('.onnx') && n.contains('preprocess'),
-      );
-      final uncached = findMatch(
-        (n) => n.endsWith('.onnx') && n.contains('uncached'),
-      );
-      final cached = findMatch(
-        (n) =>
-            n.endsWith('.onnx') &&
-            n.contains('cached') &&
-            !n.contains('uncached'),
-      );
+      if (int8.isNotEmpty) return int8;
+      return findMatch((n) => isWeightFile(n) && n.contains(part));
+    }
 
-      if (encoder.isEmpty) return null;
-      if (merged.isEmpty && (uncached.isEmpty || cached.isEmpty)) return null;
+    switch (spec.family) {
+      case AsrModelFamily.parakeetTransducer:
+        final encoder = findPreferredWeight('encoder');
+        final decoder = findPreferredWeight('decoder');
+        final joiner = findPreferredWeight('joiner');
+        if (encoder.isEmpty || decoder.isEmpty || joiner.isEmpty) return null;
 
-      return ResolvedAsrModelPaths(
-        vadModelPath: vadFile.path,
-        isMoonshine: true,
-        tokensPath: tokens,
-        moonshinePreprocessor: preprocess,
-        moonshineEncoder: encoder,
-        moonshineUncachedDecoder: uncached,
-        moonshineCachedDecoder: cached,
-        moonshineMergedDecoder: merged,
-      );
-    } else {
-      final encoder = findMatch(
-            (n) => n.endsWith('.int8.onnx') && n.contains('encoder'),
-          ).isNotEmpty
-          ? findMatch((n) => n.endsWith('.int8.onnx') && n.contains('encoder'))
-          : findMatch((n) => n.endsWith('.onnx') && n.contains('encoder'));
+        return ResolvedAsrModelPaths(
+          vadModelPath: vadFile.path,
+          family: AsrModelFamily.parakeetTransducer,
+          tokensPath: tokens,
+          transducerEncoderPath: encoder,
+          transducerDecoderPath: decoder,
+          transducerJoinerPath: joiner,
+        );
 
-      final decoder = findMatch(
-            (n) => n.endsWith('.int8.onnx') && n.contains('decoder'),
-          ).isNotEmpty
-          ? findMatch((n) => n.endsWith('.int8.onnx') && n.contains('decoder'))
-          : findMatch((n) => n.endsWith('.onnx') && n.contains('decoder'));
+      case AsrModelFamily.moonshine:
+        final merged = findMatch(
+          (n) => isWeightFile(n) && n.contains('merged'),
+        );
+        final encoder = findMatch(
+          (n) =>
+              isWeightFile(n) &&
+              (n.contains('encoder') || n.contains('encode')) &&
+              !n.contains('decoder'),
+        );
+        final preprocess = findMatch(
+          (n) => isWeightFile(n) && n.contains('preprocess'),
+        );
+        final uncached = findMatch(
+          (n) => isWeightFile(n) && n.contains('uncached'),
+        );
+        final cached = findMatch(
+          (n) =>
+              isWeightFile(n) &&
+              n.contains('cached') &&
+              !n.contains('uncached'),
+        );
 
-      if (encoder.isEmpty || decoder.isEmpty) return null;
+        if (encoder.isEmpty) return null;
+        if (merged.isEmpty && (uncached.isEmpty || cached.isEmpty)) return null;
 
-      return ResolvedAsrModelPaths(
-        vadModelPath: vadFile.path,
-        isMoonshine: false,
-        tokensPath: tokens,
-        whisperEncoderPath: encoder,
-        whisperDecoderPath: decoder,
-      );
+        return ResolvedAsrModelPaths(
+          vadModelPath: vadFile.path,
+          family: AsrModelFamily.moonshine,
+          tokensPath: tokens,
+          moonshinePreprocessor: preprocess,
+          moonshineEncoder: encoder,
+          moonshineUncachedDecoder: uncached,
+          moonshineCachedDecoder: cached,
+          moonshineMergedDecoder: merged,
+        );
+
+      case AsrModelFamily.whisper:
+        final encoder = findPreferredWeight('encoder');
+        final decoder = findPreferredWeight('decoder');
+
+        if (encoder.isEmpty || decoder.isEmpty) return null;
+
+        return ResolvedAsrModelPaths(
+          vadModelPath: vadFile.path,
+          family: AsrModelFamily.whisper,
+          tokensPath: tokens,
+          whisperEncoderPath: encoder,
+          whisperDecoderPath: decoder,
+          whisperLanguage: spec.whisperLanguage,
+        );
     }
   }
 
@@ -297,6 +376,11 @@ class ModelManagerService {
       onProgress(0.82, 'Extracting neural model weights...');
       await _extractTarBz2InIsolate(tmpArchive.path, modelDir.path);
       onProgress(1.0, '${spec.displayName} ready offline!');
+    } catch (e) {
+      if (await modelDir.exists()) {
+        await modelDir.delete(recursive: true);
+      }
+      rethrow;
     } finally {
       if (await tmpArchive.exists()) {
         await tmpArchive.delete();

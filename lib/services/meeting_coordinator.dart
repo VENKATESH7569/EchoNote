@@ -393,6 +393,8 @@ class MeetingCoordinator extends ChangeNotifier {
         final recognized = await _asr.processAudioChunk(
           source: chunk.source,
           pcm16Bytes: chunk.pcm16,
+          groqApiKey: _settings.groqApiKey,
+          useGroqBoost: _settings.useGroqSttBoost,
         );
         if (recognized.isNotEmpty) {
           _lastSpeechTime = DateTime.now();
@@ -477,7 +479,10 @@ class MeetingCoordinator extends ChangeNotifier {
     }
 
     if (_asr.isReady) {
-      final remaining = await _asr.flushAll();
+      final remaining = await _asr.flushAll(
+        groqApiKey: _settings.groqApiKey,
+        useGroqBoost: _settings.useGroqSttBoost,
+      );
       for (final seg in remaining) {
         _liveSegments.add(
           TranscriptSegment(
@@ -558,9 +563,11 @@ class MeetingCoordinator extends ChangeNotifier {
     try {
       final recognized = await _asr.transcribeWavFile(
         wavPath,
+        groqApiKey: _settings.groqApiKey,
+        useGroqBoost: _settings.useGroqSttBoost,
         onProgress: (p) {
           _statusBanner =
-              'Transcribing audio file offline (${(p * 100).toStringAsFixed(0)}%)...';
+              'Transcribing audio file (${(p * 100).toStringAsFixed(0)}%)...';
           notifyListeners();
         },
       );

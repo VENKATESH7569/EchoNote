@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:echonote/models/meeting_models.dart';
+import 'package:echonote/services/asr_service.dart';
 import 'package:echonote/services/audio_platform_service.dart';
 import 'package:echonote/services/llm_service.dart';
 import 'package:echonote/services/meeting_coordinator.dart';
@@ -63,6 +64,14 @@ class _FakeAudioPlatform extends AudioPlatformService {
     capturing = false;
     paused = false;
   }
+}
+
+class _DirModelManager extends ModelManagerService {
+  _DirModelManager(this.root);
+  final Directory root;
+
+  @override
+  Future<Directory> getModelsRoot() async => root;
 }
 
 class _FakeModelManager extends ModelManagerService {
@@ -477,6 +486,79 @@ void main() {
           await tempRoot.delete(recursive: true);
         }
       });
+    });
+  });
+
+  group('Top Free ASR Presets & Audio Preprocessing', () {
+    test('defaults to Parakeet TDT 0.6B v2 and includes Whisper Turbo + Moonshine Base', () {
+      expect(EchoNoteSettings().asrPreset, AsrModelPreset.parakeetTdtV2);
+      expect(
+        ModelManagerService.presets[AsrModelPreset.parakeetTdtV2]!.family,
+        AsrModelFamily.parakeetTransducer,
+      );
+      expect(
+        ModelManagerService.presets[AsrModelPreset.parakeetTdtV3]!.family,
+        AsrModelFamily.parakeetTransducer,
+      );
+      expect(
+        ModelManagerService.presets[AsrModelPreset.whisperTurbo]!.family,
+        AsrModelFamily.whisper,
+      );
+      expect(
+        ModelManagerService.presets[AsrModelPreset.moonshineBaseEn]!.family,
+        AsrModelFamily.moonshine,
+      );
+    });
+
+    test('resolveModelPaths handles both .ort Moonshine v2 files and Parakeet transducer files', () async {
+      final root = await Directory.systemTemp.createTemp('echonote_resolve_');
+      try {
+        await File('${root.path}${Platform.pathSeparator}silero_vad.int8.onnx')
+            .writeAsBytes(List<int>.filled(60000, 1));
+
+        final moonDir = Directory(
+          '${root.path}${Platform.pathSeparator}moonshine_tiny_en${Platform.pathSeparator}sub',
+        );
+        await moonDir.create(recursive: true);
+        await File('${moonDir.path}${Platform.pathSeparator}tokens.txt').writeAsString('a 0');
+        await File('${moonDir.path}${Platform.pathSeparator}encoder_model.ort').writeAsBytes([1]);
+        await File('${moonDir.path}${Platform.pathSeparator}decoder_model_merged.ort').writeAsBytes([1]);
+
+        final pDir = Directory(
+          '${root.path}${Platform.pathSeparator}parakeet_tdt_06b_v2${Platform.pathSeparator}sub',
+        );
+        await pDir.create(recursive: true);
+        await File('${pDir.path}${Platform.pathSeparator}tokens.txt').writeAsString('a 0');
+        await File('${pDir.path}${Platform.pathSeparator}encoder.int8.onnx').writeAsBytes([1]);
+        await File('${pDir.path}${Platform.pathSeparator}decoder.int8.onnx').writeAsBytes([1]);
+        await File('${pDir.path}${Platform.pathSeparator}joiner.int8.onnx').writeAsBytes([1]);
+
+        final mm = _DirModelManager(root);
+        final resolvedMoon = await mm.resolveModelPaths(AsrModelPreset.moonshineTinyEn);
+        expect(resolvedMoon, isNotNull);
+        expect(resolvedMoon!.moonshineEncoder, endsWith('encoder_model.ort'));
+        expect(resolvedMoon.moonshineMergedDecoder, endsWith('decoder_model_merged.ort'));
+
+        final resolvedParakeet = await mm.resolveModelPaths(AsrModelPreset.parakeetTdtV2);
+        expect(resolvedParakeet, isNotNull);
+        expect(resolvedParakeet!.family, AsrModelFamily.parakeetTransducer);
+        expect(resolvedParakeet.transducerEncoderPath, endsWith('encoder.int8.onnx'));
+        expect(resolvedParakeet.transducerJoinerPath, endsWith('joiner.int8.onnx'));
+      } finally {
+        if (await root.exists()) {
+          await root.delete(recursive: true);
+        }
+      }
+    });
+
+    test('prepareSpeechForAsr pads 150ms silence boundaries and safely boosts quiet audio', () {
+      final raw = Float32List.fromList([0.05, -0.05, 0.1, -0.1]);
+      final prepared = AsrService.prepareSpeechForAsr(raw);
+      expect(prepared.length, raw.length + 4800);
+      expect(prepared.first, 0.0);
+      expect(prepared.last, 0.0);
+      // 0.1 peak -> scaled up by 6.0x (capped at 6x) -> 0.6
+      expect(prepared[2402], closeTo(0.6, 0.001));
     });
   });
 }

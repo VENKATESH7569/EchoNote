@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
+import '../services/model_manager_service.dart';
 import 'meeting_detail_screen.dart';
 
 class LiveListenerTab extends StatefulWidget {
@@ -57,6 +58,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     final isActive = status == ListenerStatus.listening ||
         status == ListenerStatus.paused ||
         status == ListenerStatus.standbyAutoDetect;
+    final selectedAsrSpec = ModelManagerService.presets[c.settings.asrPreset]!;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -75,7 +77,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'One-Time Setup: Download Free Offline Speech Model',
+                          'One-Time Setup: Download Top Free Speech Model',
                           style: Theme.of(context)
                               .textTheme
                               .titleSmall
@@ -88,7 +90,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                   Text(
                     c.isDownloadingModel
                         ? c.modelStatusMessage
-                        : 'Download the free 30 MB Moonshine speech model once so meetings transcribe offline.',
+                        : 'Selected: ${selectedAsrSpec.displayName} (${selectedAsrSpec.approxSizeLabel}). Download once for accurate offline transcription.',
                   ),
                   if (c.isDownloadingModel) ...[
                     const SizedBox(height: 10),
@@ -104,7 +106,9 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                             ? null
                             : c.downloadSelectedModel,
                         icon: const Icon(Icons.download_rounded),
-                        label: const Text('Download Speech Model (30 MB)'),
+                        label: Text(
+                          'Download Free Speech Model (${selectedAsrSpec.approxSizeLabel})',
+                        ),
                       ),
                       OutlinedButton(
                         onPressed: widget.onNavigateToModels,

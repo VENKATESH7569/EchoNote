@@ -57,27 +57,27 @@ class NlpSummarizerService {
   );
 
   static final RegExp _metaChatterRegex = RegExp(
-    r"^(?:good morning|good afternoon|good evening|thanks for joining|let['’]s kick off|moving to the|next item:|quick check on|before we wrap up|let['’]s reconvene|huge win\.|exactly\.|got it\b)",
+    r"^(?:good morning|good afternoon|good evening|thanks for joining|thank you everyone|let['’]?s begin|let us begin|let['’]?s kick off|moving to the|second topic|third topic|next item[:\s]|let us review|let us check|please note the|to recap our|quick check on|before we wrap up|let['’]?s reconvene|reach out on|huge win\.|exactly\.|got it\b)",
     caseSensitive: false,
   );
 
   static final RegExp _actionRegex = RegExp(
-    r"\b(i will|i['’]ll|i need to|i have to|we need to|we have to|we must|action item|todo|to-do|follow up|follow-up|make sure to|don['’]t forget to|do not forget to|assigned to|deadline|by monday|by tuesday|by wednesday|by thursday|by friday|by tomorrow|before the weekend|next week|end of day|eod)\b",
+    r"\b(i will|i['’]ll|i need to|i have to|we need to|we have to|we must|action item(?:\s+for\s+\w+)?|todo|to-do|follow up|follow-up|make sure to|remember to|don['’]t forget to|do not forget to|assigned to|deadline|verify that|by monday|by tuesday|by wednesday|by thursday|by friday|by tomorrow|before the weekend|next week|end of day|eod)\b",
     caseSensitive: false,
   );
 
   static final RegExp _decisionRegex = RegExp(
-    r"\b(decided|agreed|approved|confirmed|finalized|resolved|settled on|we'll go with|going with|chosen|selected|signed off|greenlit|concluded|aligned on)\b",
+    r"\b(decided|agreed|approved|confirmed|finalized|resolved|settled on|we'll go with|going with|chosen|selected|signed off|greenlit|concluded|aligned on|scheduled for|set .* as the default|keep .* available)\b",
     caseSensitive: false,
   );
 
   static final RegExp _riskRegex = RegExp(
-    r"\b(risk|blocker|blocked|high-severity|severity|bottleneck|exhaustion|drain|outage|jumped from|flagged|failing|failed|broken|delay|delayed|vulnerability|plain sharedpreferences|critical)\b",
+    r"\b(risk|blocker|blocked|high-severity|severity|bottleneck|exhaustion|drain|outage|latency|flagged|failing|failed|broken|delay|delayed|vulnerability|critical|concern|constraint|never open|enforces strict|dropped technical|utilization)\b",
     caseSensitive: false,
   );
 
   static final RegExp _highlightRegex = RegExp(
-    r"\b(important|key|priority|crucial|highlight|takeaway|main point|milestone|outcome|drops by|cut our|saved|milliseconds|percent|dollars)\b",
+    r"\b(important|key|priority|crucial|highlight|takeaway|main point|milestone|outcome|requires|enforces|must never|because|therefore|reduces|improves|drops|cut|saved|percent|milliseconds|megabyte|gigabytes?|kilohertz)\b",
     caseSensitive: false,
   );
 
@@ -118,13 +118,13 @@ class NlpSummarizerService {
     final selectedMmr = _selectDiverseSentences(
       activeSentences,
       ranks,
-      maxCount: min(10, max(4, (activeSentences.length * 0.4).ceil())),
+      maxCount: min(14, max(6, (activeSentences.length * 0.55).ceil())),
     );
 
     final decisions = <String>[];
     final actions = <String>[];
     final risks = <String>[];
-    final highlights = <String>[];
+    final scoredHighlights = <({double score, int pos, String text})>[];
 
     for (var i = 0; i < activeSentences.length; i++) {
       final s = activeSentences[i];
@@ -135,7 +135,6 @@ class NlpSummarizerService {
       final isAction =
           _actionRegex.hasMatch(s.raw) && s.tokens.length >= 3 && !isDecision;
       final isRisk = _riskRegex.hasMatch(s.raw);
-      final isHighlight = _highlightRegex.hasMatch(s.raw);
 
       if (isDecision) {
         decisions.add(_rewriteAsDecision(s.cleaned));
@@ -144,25 +143,40 @@ class NlpSummarizerService {
         actions.add(_rewriteAsActionItem(s));
       }
       if (isRisk) {
-        risks.add(_stripTrailingPeriod(contextual));
+        risks.add(_stripTrailingPeriod(_toThirdPersonPhrase(contextual)));
       }
-      if (isHighlight && !isAction && !isDecision) {
-        highlights.add(_rewriteAsTakeaway(contextual));
+
+      // Score factual / informational value for Important Highlights cleanly
+      final rankScore = i < ranks.length ? ranks[i] : 0.0;
+      final hScore = _scoreHighlightCandidate(
+        s: s,
+        textRank: rankScore,
+        isDecision: isDecision,
+        isAction: isAction,
+        isRisk: isRisk,
+      );
+      if (hScore > 0.5 && !isAction) {
+        scoredHighlights.add((
+          score: hScore,
+          pos: i,
+          text: _rewriteAsTakeaway(contextual),
+        ));
       }
     }
 
-    // Supplement important points with top diverse MMR points across all phases
-    for (final s in selectedMmr) {
-      if (highlights.length >= 8) break;
-      final isAction = _actionRegex.hasMatch(s.raw);
-      final isDecision = _decisionRegex.hasMatch(s.raw);
-      if (isAction || isDecision) continue;
-      final formatted = _rewriteAsTakeaway(s.cleaned);
-      if (!_isNearDuplicate(formatted, highlights) &&
-          !_isNearDuplicate(formatted, actions)) {
-        highlights.add(formatted);
+    // Select diverse high-signal highlights ordered chronologically (spanning whole meeting)
+    scoredHighlights.sort((a, b) => b.score.compareTo(a.score));
+    final pickedHighlights = <({int pos, String text})>[];
+    for (final cand in scoredHighlights) {
+      if (pickedHighlights.length >= 8) break;
+      final existing = pickedHighlights.map((e) => e.text).toList();
+      if (!_isNearDuplicate(cand.text, existing) &&
+          !_isNearDuplicate(cand.text, actions)) {
+        pickedHighlights.add((pos: cand.pos, text: cand.text));
       }
     }
+    pickedHighlights.sort((a, b) => a.pos.compareTo(b.pos));
+    final highlights = pickedHighlights.map((e) => e.text).toList();
 
     final dedupedDecisions = _dedupeNearDuplicates(decisions).take(8).toList();
     final dedupedActions = _dedupeNearDuplicates(actions).take(12).toList();
@@ -284,6 +298,32 @@ class NlpSummarizerService {
     return '$prevCore — $tail.';
   }
 
+  double _scoreHighlightCandidate({
+    required _IndexedSentence s,
+    required double textRank,
+    required bool isDecision,
+    required bool isAction,
+    required bool isRisk,
+  }) {
+    if (s.tokens.length < 4 || s.cleaned.length < 28) return 0.0;
+    if (RegExp(
+      r'^(?:let us|moving to|second topic|third topic|first item|next item|please note|to recap|good morning|thank you)',
+      caseSensitive: false,
+    ).hasMatch(s.cleaned)) {
+      return 0.0;
+    }
+
+    var score = textRank * 10.0;
+    if (_highlightRegex.hasMatch(s.raw)) score += 3.0;
+    if (RegExp(r'\b\d+(?:\.\d+)?\b').hasMatch(s.raw)) score += 2.2;
+    if (isRisk) score += 1.6;
+    if (isDecision) score += 1.2;
+    if (isAction) score -= 2.5;
+    if (s.cleaned.trim().endsWith('?')) score -= 2.0;
+    if (s.tokens.length >= 7) score += 1.0;
+    return score;
+  }
+
   String _synthesizeNarrativeSummary({
     required List<_IndexedSentence> sentences,
     required List<_IndexedSentence> selectedMmr,
@@ -292,97 +332,161 @@ class NlpSummarizerService {
     required List<String> actions,
     required List<String> risks,
   }) {
-    final buf = StringBuffer();
-    final topicLabels = topics.take(4).map(_titleCase).toList();
+    final p1 = StringBuffer();
+    final topicLabels = topics.take(5).map(_titleCase).toList();
     if (topicLabels.isNotEmpty) {
-      buf.write(
-        'This session focused on ${topicLabels.join(", ")} across ${sentences.length} substantive points. ',
+      p1.write(
+        'This session focused on ${topicLabels.join(", ")} across ${sentences.length} substantive discussion points. ',
       );
     } else {
-      buf.write(
-        'This session covered ${sentences.length} substantive discussion points. ',
+      p1.write(
+        'This session covered ${sentences.length} discussion points across the full meeting. ',
       );
     }
 
-    // Sample across 4 chronological quarters of the full meeting so no phase is skipped
+    // Build position lookup across activeSentences (0..N-1) so phases never drift due to skipped meta-chatter
+    final posBySentence = <int, int>{};
+    for (var i = 0; i < sentences.length; i++) {
+      posBySentence[sentences[i].index] = i;
+    }
+
+    const numPhases = 5;
     final total = max(1, sentences.length);
-    final quarterSize = max(1, (total / 4).ceil());
+    final phaseSize = max(1, (total / numPhases).ceil());
     final phasePoints = <_IndexedSentence>[];
-    for (var q = 0; q < 4; q++) {
-      final lo = q * quarterSize;
-      final hi = (q + 1) * quarterSize;
-      final candidate = selectedMmr
-          .where((s) =>
-              s.index >= lo &&
-              s.index < hi &&
-              !_actionRegex.hasMatch(s.raw))
-          .take(1)
-          .toList();
-      if (candidate.isNotEmpty) {
-        phasePoints.add(candidate.first);
+    final usedTexts = <String>[];
+
+    for (var q = 0; q < numPhases; q++) {
+      final lo = q * phaseSize;
+      final hi = (q + 1) * phaseSize;
+      final mmrInPhase = selectedMmr.where((s) {
+        final pos = posBySentence[s.index] ?? 0;
+        return pos >= lo && pos < hi;
+      }).toList();
+
+      final pool = mmrInPhase.isNotEmpty
+          ? mmrInPhase
+          : sentences.sublist(min(lo, sentences.length), min(hi, sentences.length));
+
+      var addedInPhase = 0;
+      for (final s in pool) {
+        if (addedInPhase >= 2) break;
+        final rewritten = _toThirdPersonPhrase(s.cleaned);
+        if (rewritten.isEmpty || _isNearDuplicate(rewritten, usedTexts)) continue;
+        usedTexts.add(rewritten);
+        phasePoints.add(s);
+        addedInPhase++;
       }
     }
 
     if (phasePoints.isEmpty) {
-      phasePoints.addAll(selectedMmr.take(4));
+      phasePoints.addAll(selectedMmr.take(6));
     }
 
+    final p2 = StringBuffer();
     if (phasePoints.isNotEmpty) {
-      final bodies = phasePoints
+      final mid = (phasePoints.length / 2).ceil();
+      final early = phasePoints
+          .sublist(0, mid)
           .map((s) => _toThirdPersonPhrase(s.cleaned))
-          .where((p) => p.isNotEmpty)
+          .where((t) => t.isNotEmpty)
           .toList();
-      if (bodies.isNotEmpty) {
-        buf.write('Across the meeting, key developments included: ');
-        buf.write(bodies.join(' '));
-        buf.write(' ');
+      final late = phasePoints
+          .sublist(mid)
+          .map((s) => _toThirdPersonPhrase(s.cleaned))
+          .where((t) => t.isNotEmpty)
+          .toList();
+
+      if (early.isNotEmpty) {
+        p2.write('The discussion opened with key updates and technical findings: ');
+        p2.write(early.join(' '));
+      }
+      if (late.isNotEmpty) {
+        if (p2.isNotEmpty) p2.write('\n\n');
+        p2.write('Later in the meeting, participants addressed next stages and alignment: ');
+        p2.write(late.join(' '));
       }
     }
 
+    final p3 = StringBuffer();
     if (decisions.isNotEmpty) {
-      buf.write(
-        'Participants aligned on ${decisions.length} ${decisions.length == 1 ? "decision" : "decisions"}',
+      p3.write(
+        'Overall, participants aligned on ${decisions.length} ${decisions.length == 1 ? "decision" : "decisions"}',
       );
       if (actions.isNotEmpty) {
-        buf.write(
+        p3.write(
           ' and assigned ${actions.length} follow-up ${actions.length == 1 ? "task" : "tasks"}',
         );
       }
-      buf.write('. ');
+      p3.write(' (including: ${decisions.take(2).join("; ")}). ');
     } else if (actions.isNotEmpty) {
-      buf.write(
+      p3.write(
         'The team identified ${actions.length} follow-up ${actions.length == 1 ? "task" : "tasks"}. ',
       );
     }
 
     if (risks.isNotEmpty) {
-      buf.write('Key risks highlighted: ${risks.first}.');
+      p3.write(
+        'Key risks and constraints noted: ${risks.take(2).join("; ")}.',
+      );
     }
 
-    return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final paragraphs = [
+      p1.toString().replaceAll(RegExp(r'\s+'), ' ').trim(),
+      if (p2.isNotEmpty) p2.toString().trim(),
+      if (p3.isNotEmpty) p3.toString().replaceAll(RegExp(r'\s+'), ' ').trim(),
+    ];
+    return paragraphs.join('\n\n');
   }
 
   String _toThirdPersonPhrase(String cleaned) {
     var s = cleaned.trim();
-    s = s.replaceFirst(
-      RegExp(r'^(?:Today we are|We are|We were)\s+', caseSensitive: false),
-      'Participants discussed ',
-    );
-    s = s.replaceFirst(
-      RegExp(r'^I think\s+', caseSensitive: false),
-      'It was noted that ',
-    );
-    s = s.replaceFirst(
-      RegExp(r"^(?:I will|I'll|I need to|I have to)\s+", caseSensitive: false),
-      'A team member will ',
-    );
-    s = s.replaceFirst(
-      RegExp(
-        r'^(?:Important takeaway|Key point|Note that)\s*:\s*',
-        caseSensitive: false,
-      ),
-      'A key finding was that ',
-    );
+    s = s
+        .replaceFirst(
+          RegExp(
+            r'^(?:First|Second|Third)\s+(?:item on the agenda|topic)\s*(?:is|:)\s*',
+            caseSensitive: false,
+          ),
+          'Participants discussed ',
+        )
+        .replaceFirst(
+          RegExp(r'^(?:Today we are|We are|We were)\s+', caseSensitive: false),
+          'Participants discussed ',
+        )
+        .replaceFirst(
+          RegExp(r'^I think\s+', caseSensitive: false),
+          'It was noted that ',
+        )
+        .replaceFirst(
+          RegExp(r"^(?:I will|I'll|I need to|I have to)\s+", caseSensitive: false),
+          'A team member will ',
+        )
+        .replaceFirst(
+          RegExp(r'^We\s+', caseSensitive: false),
+          'The team ',
+        )
+        .replaceFirst(
+          RegExp(r"^(?:Let us|Let’s|Let's)\s+", caseSensitive: false),
+          'Participants agreed to ',
+        )
+        .replaceFirst(
+          RegExp(r'^Remember that\s+', caseSensitive: false),
+          'It was emphasized that ',
+        )
+        .replaceFirst(
+          RegExp(
+            r'^Action item(?:\s+for\s+([a-zA-Z]+))?\s*[,:]\s*',
+            caseSensitive: false,
+          ),
+          'Next step assigned: ',
+        )
+        .replaceFirst(
+          RegExp(
+            r'^(?:Important takeaway|Key point|Note that)\s*:\s*',
+            caseSensitive: false,
+          ),
+          'A key finding was that ',
+        );
     if (s.isNotEmpty) {
       s = s[0].toUpperCase() + s.substring(1);
     }

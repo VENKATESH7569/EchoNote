@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'models/meeting_models.dart';
+import 'services/asr_service.dart';
 import 'services/llm_service.dart';
 import 'services/meeting_coordinator.dart';
 import 'services/meeting_storage_service.dart';
+import 'services/model_manager_service.dart';
 import 'ui/live_listener_tab.dart';
 import 'ui/meetings_library_tab.dart';
 import 'ui/models_settings_tab.dart';
@@ -16,7 +18,69 @@ Future<void> main(List<String> args) async {
     await _runCliSummarize(args[1], args.length >= 3 ? args[2] : '');
     exit(0);
   }
+  if (args.length >= 4 && args[0] == '--asr-bench') {
+    await _runCliAsrBench(
+      wavPath: args[1],
+      modelsRootPath: args[2],
+      presetName: args[3],
+      outReportPath: args.length >= 5 ? args[4] : '',
+    );
+    exit(0);
+  }
   runApp(const EchoNoteApp());
+}
+
+class _BenchModelManager extends ModelManagerService {
+  _BenchModelManager(this.root);
+  final Directory root;
+
+  @override
+  Future<Directory> getModelsRoot() async => root;
+}
+
+Future<void> _runCliAsrBench({
+  required String wavPath,
+  required String modelsRootPath,
+  required String presetName,
+  required String outReportPath,
+}) async {
+  final root = Directory(modelsRootPath);
+  await root.create(recursive: true);
+  final mgr = _BenchModelManager(root);
+  final preset = AsrModelPreset.values.firstWhere(
+    (p) => p.name == presetName,
+    orElse: () => AsrModelPreset.parakeetTdtV2,
+  );
+  if (!await mgr.isPresetReady(preset)) {
+    await mgr.downloadPreset(preset, onProgress: (_, _) {});
+  }
+  final resolved = await mgr.resolveModelPaths(preset);
+  if (resolved == null) {
+    throw StateError('Failed to resolve model paths for $presetName');
+  }
+  final asr = AsrService();
+  final swLoad = Stopwatch()..start();
+  await asr.loadModels(resolved);
+  swLoad.stop();
+
+  final swTx = Stopwatch()..start();
+  final segments = await asr.transcribeWavFile(wavPath);
+  swTx.stop();
+  asr.dispose();
+
+  final buf = StringBuffer()
+    ..writeln('PRESET=${preset.name}')
+    ..writeln('LOAD_MS=${swLoad.elapsedMilliseconds}')
+    ..writeln('TX_MS=${swTx.elapsedMilliseconds}')
+    ..writeln('SEGMENTS=${segments.length}')
+    ..writeln('TRANSCRIPT_START')
+    ..writeln(segments.map((s) => s.text).join(' '))
+    ..writeln('TRANSCRIPT_END');
+
+  if (outReportPath.isNotEmpty) {
+    await File(outReportPath).writeAsString(buf.toString());
+  }
+  stdout.write(buf.toString());
 }
 
 Future<void> _runCliSummarize(String inputPath, String outRoot) async {

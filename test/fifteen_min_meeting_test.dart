@@ -81,7 +81,17 @@ void main() {
       expect(fullMd, contains('Q4 platform upgrade'));
       expect(fullMd, contains('Acme Corp launch readiness'));
       expect(summaryMd, contains('Executive Summary'));
+      expect(mlAnalysis.executiveSummary.length, greaterThanOrEqualTo(450));
+      expect(mlAnalysis.executiveSummary, contains('\n\n'));
+      expect(mlAnalysis.executiveSummary.toLowerCase(), anyOf(contains('postgres'), contains('pgbouncer'), contains('latency')));
+      expect(mlAnalysis.executiveSummary.toLowerCase(), anyOf(contains('android'), contains('battery'), contains('wake')));
+      expect(mlAnalysis.executiveSummary.toLowerCase(), anyOf(contains('oauth'), contains('security'), contains('acme'), contains('budget'), contains('6,400')));
       expect(highlightsMd, contains('- [ ]'));
+      expect(mlAnalysis.importantPoints.length, greaterThanOrEqualTo(5));
+      for (final h in mlAnalysis.importantPoints) {
+        expect(h.toLowerCase(), isNot(contains('good morning')));
+        expect(h.toLowerCase(), isNot(contains('thanks for joining')));
+      }
       expect(mlAnalysis.actionItems.length, greaterThanOrEqualTo(5));
       expect(mlAnalysis.decisionsMade.length, greaterThanOrEqualTo(4));
       expect(mlAnalysis.risksAndBlockers.length, greaterThanOrEqualTo(3));

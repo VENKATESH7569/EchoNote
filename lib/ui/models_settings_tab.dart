@@ -325,6 +325,17 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   onChanged: (v) =>
                       c.updateSettings(s.copyWith(groqApiKey: v.trim())),
                 ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Boost Voice-to-Text with Groq Whisper Large-v3-Turbo'),
+                  subtitle: const Text(
+                    'Uses your free Groq key (up to 8 hrs/day free, auto-falls back offline if unreachable)',
+                  ),
+                  value: s.useGroqSttBoost,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(useGroqSttBoost: v)),
+                ),
               ],
             ),
           ),
