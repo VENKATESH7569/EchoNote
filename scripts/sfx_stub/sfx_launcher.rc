@@ -1,0 +1,4 @@
+#include "resource.h"
+
+IDI_SFX_ICON ICON "..\\..\\windows\\runner\\resources\\app_icon.ico"
+IDR_PAYLOAD_ZIP RCDATA "..\\..\\dist\\EchoNote-Windows-x64-Portable.zip"

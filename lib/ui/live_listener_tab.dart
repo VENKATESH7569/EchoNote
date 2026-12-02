@@ -64,15 +64,55 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
         if (!c.isAsrLoaded)
           Card(
             color: Theme.of(context).colorScheme.tertiaryContainer,
-            child: ListTile(
-              leading: const Icon(Icons.download_for_offline_outlined),
-              title: const Text('Offline Speech Model Not Downloaded'),
-              subtitle: const Text(
-                'Download a free on-device speech model (30 MB+) to transcribe meetings offline.',
-              ),
-              trailing: FilledButton(
-                onPressed: widget.onNavigateToModels,
-                child: const Text('Setup'),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.download_for_offline_outlined),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'One-Time Setup: Download Free Offline Speech Model',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    c.isDownloadingModel
+                        ? c.modelStatusMessage
+                        : 'Download the free 30 MB Moonshine speech model once so meetings transcribe offline.',
+                  ),
+                  if (c.isDownloadingModel) ...[
+                    const SizedBox(height: 10),
+                    LinearProgressIndicator(value: c.modelDownloadProgress),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: c.isDownloadingModel
+                            ? null
+                            : c.downloadSelectedModel,
+                        icon: const Icon(Icons.download_rounded),
+                        label: const Text('Download Speech Model (30 MB)'),
+                      ),
+                      OutlinedButton(
+                        onPressed: widget.onNavigateToModels,
+                        child: const Text('All AI & Model Options'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),

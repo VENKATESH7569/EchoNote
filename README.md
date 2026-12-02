@@ -16,6 +16,11 @@
   - **Built-in Offline ML/NLP Engine (Zero Setup)**: Pure-Dart **TF-IDF + TextRank + Action/Decision/Risk Classifier** always available out-of-the-box with no internet or external models required.
   - **Optional Free Cloud APIs**: Optional user-supplied free keys for Google Gemini or Groq.
 
+## Download & Run Directly (Windows + Android)
+Download the latest ready-to-run builds from [GitHub Releases](https://github.com/VENKATESH7569/EchoNote/releases/latest):
+- **Windows (Single-File Standalone `.exe`)**: Download `EchoNote-Windows-x64.exe` and double-click it — no zip extraction, no Visual Studio, and no external DLLs required.
+- **Android (`.apk`)**: Download `EchoNote-Android-arm64.apk` (recommended for modern phones) or `EchoNote-Android-universal.apk` and install on any Android 8.0+ phone.
+
 ## Building & Running from Source
 
 ### Prerequisites
@@ -28,6 +33,9 @@
 flutter pub get
 flutter analyze
 flutter test
+
+# Build single-file standalone Windows .exe (no DLLs needed on target PC)
+powershell -ExecutionPolicy Bypass -File scripts\build_windows_standalone_exe.ps1
 
 # Build portable Windows folder & zip (includes bundled VC++ runtime DLLs)
 powershell -ExecutionPolicy Bypass -File scripts\build_windows_portable.ps1

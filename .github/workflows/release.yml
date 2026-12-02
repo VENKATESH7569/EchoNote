@@ -1,0 +1,71 @@
+name: Release EchoNote (Public Downloads)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi
+      - run: flutter build apk --release
+      - name: Rename Android APKs
+        run: |
+          mkdir -p release-assets
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/EchoNote-Android-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/EchoNote-Android-universal.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-Android
+          path: release-assets/*.apk
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build portable ZIP and single-file standalone EXE
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts\build_windows_standalone_exe.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-Windows
+          path: |
+            dist/EchoNote-Windows-x64.exe
+            dist/EchoNote-Windows-x64-Portable.zip
+
+  publish-release:
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
+          name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/EchoNote-Windows/EchoNote-Windows-x64.exe
+            artifacts/EchoNote-Windows/EchoNote-Windows-x64-Portable.zip
+            artifacts/EchoNote-Android/EchoNote-Android-arm64.apk
+            artifacts/EchoNote-Android/EchoNote-Android-universal.apk
