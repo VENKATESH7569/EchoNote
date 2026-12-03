@@ -597,6 +597,64 @@ void main() {
       expect(a3.speakerLabel, 'Person 3');
     });
 
+    test('SpeakerDiarizer neural multi-exemplar + reclusterSegments merges duplicates and guards short turns', () {
+      final diarizer = SpeakerDiarizer();
+      final longTurn = synthVoice([200, 600, 1400], sec: 2.3);
+      final shortTurn = synthVoice([200, 600, 1400], sec: 1.0);
+
+      Float32List vec(double a, double b, double c) =>
+          Float32List.fromList([a, b, c, 0.0, 0.0, 0.0]);
+
+      // Speaker 1 anchors cleanly
+      final s1 = diarizer.identifyFromSamplesAndEmbedding(
+        longTurn,
+        neuralEmbedding: vec(0.98, 0.20, 0.0),
+      );
+      expect(s1.speakerId, 'spk_1');
+
+      // Short <1.9s variation NEVER creates duplicate Person 2
+      final shortSame = diarizer.identifyFromSamplesAndEmbedding(
+        shortTurn,
+        neuralEmbedding: vec(0.75, 0.45, 0.0),
+      );
+      expect(shortSame.speakerId, 'spk_1');
+
+      // Truly distinct Speaker 2 (>=1.9s clean) creates Person 2
+      final s2 = diarizer.identifyFromSamplesAndEmbedding(
+        longTurn,
+        neuralEmbedding: vec(0.05, 0.05, 0.99),
+      );
+      expect(s2.speakerId, 'spk_2');
+
+      // Early shifted sample of Speaker 1 (cos ~0.34 vs Turn 1) temporarily mints spk_3,
+      // then a bridge turn (cos ~0.75 to s1 AND ~0.87 to edge) joins spk_1 -> reclusterSegments merges spk_3 into spk_1!
+      final edge = diarizer.identifyFromSamplesAndEmbedding(
+        longTurn,
+        neuralEmbedding: vec(0.15, 0.98, 0.0),
+      );
+      expect(edge.speakerId, 'spk_3');
+
+      final bridge = diarizer.identifyFromSamplesAndEmbedding(
+        longTurn,
+        neuralEmbedding: vec(0.60, 0.80, 0.0),
+      );
+
+      final segs = [
+        TranscriptSegment(timestamp: DateTime(2026), source: 'system', text: 'turn 1', speakerId: s1.speakerId, speakerLabel: s1.speakerLabel),
+        TranscriptSegment(timestamp: DateTime(2026), source: 'system', text: 'short', speakerId: shortSame.speakerId, speakerLabel: shortSame.speakerLabel),
+        TranscriptSegment(timestamp: DateTime(2026), source: 'system', text: 'turn 2', speakerId: s2.speakerId, speakerLabel: s2.speakerLabel),
+        TranscriptSegment(timestamp: DateTime(2026), source: 'system', text: 'edge', speakerId: edge.speakerId, speakerLabel: edge.speakerLabel),
+        TranscriptSegment(timestamp: DateTime(2026), source: 'system', text: 'bridge', speakerId: bridge.speakerId, speakerLabel: bridge.speakerLabel),
+      ];
+      final profs = diarizer.reclusterSegments(segs);
+      expect(profs.length, 2);
+      expect(segs[0].speakerId, 'spk_1');
+      expect(segs[1].speakerId, 'spk_1');
+      expect(segs[2].speakerId, 'spk_2');
+      expect(segs[3].speakerId, 'spk_1');
+      expect(segs[4].speakerId, 'spk_1');
+    });
+
     test('MeetingStorageService applySpeakerUpdates renames speakers globally across 3 Markdown files', () async {
       final tmp = await Directory.systemTemp.createTemp('echonote_spk_dart_');
       try {

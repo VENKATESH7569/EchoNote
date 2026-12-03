@@ -10,8 +10,8 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 ## Key Features (Windows + Android — v1.0.2)
 
-- **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android)**:
-  - Automatically detects speakers by voice (`Person 1`, `Person 2`, ...) using **NVIDIA TitaNet-Small** embeddings on both Windows and Android.
+- **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android + macOS + iOS)**:
+  - Automatically detects speakers by voice (`Person 1`, `Person 2`, ...) using **NVIDIA NeMo TitaNet-Large** (`0.66% EER`) multi-exemplar clustering + post-meeting global agglomerative cluster merging (prevents same-speaker duplicate labels).
   - Post-meeting **Manage Speakers** prompt + per-segment speaker reassignment globally updates all 3 Markdown files (`01`, `02`, `03`) cleanly.
 - **NVIDIA Nemotron 4 Summarization & Key Points (Windows + Android)**:
   - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction on Windows (`llama.cpp`) & Android (`llamadart`), or plug in a free **NVIDIA NIM** API key (`build.nvidia.com`).

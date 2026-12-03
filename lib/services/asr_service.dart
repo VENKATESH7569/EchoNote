@@ -23,9 +23,9 @@ class VadRecognizedSegment {
 
   final String source;
   final String text;
-  final String speakerId;
-  final String speakerLabel;
-  final double confidence;
+  String speakerId;
+  String speakerLabel;
+  double confidence;
 }
 
 class _DecodeRequest {
@@ -247,9 +247,12 @@ class AsrService {
               text.isNotEmpty &&
               spkExtractor != null &&
               message.samples.length >= 3200) {
+            final cleanSpeech =
+                SpeakerDiarizer.prepareSpeechForEmbedding(message.samples)
+                    .trimmed;
             final spkStream = spkExtractor!.createStream();
             spkStream.acceptWaveform(
-              samples: message.samples,
+              samples: cleanSpeech,
               sampleRate: 16000,
             );
             spkStream.inputFinished();

@@ -265,7 +265,8 @@ class MeetingCoordinator extends ChangeNotifier {
     try {
       _modelStatusMessage = 'Loading offline speech & speaker ID models...';
       notifyListeners();
-      if (_settings.enableSpeakerDiarization && resolved.speakerModelPath.isEmpty) {
+      if (_settings.enableSpeakerDiarization &&
+          !resolved.speakerModelPath.toLowerCase().contains('titanet_large')) {
         try {
           await _modelManager.ensureSpeakerModel(
             onProgress: (p, msg) {
@@ -640,13 +641,20 @@ class MeetingCoordinator extends ChangeNotifier {
     final startedAt = _sessionStart ?? DateTime.now();
     final endedAt = DateTime.now();
     final segmentsCopy = List<TranscriptSegment>.from(_liveSegments);
+    final speakers = (isVideo || !diarize)
+        ? <String, SpeakerProfile>{}
+        : _asr.diarizer.reclusterSegments(segmentsCopy);
+    if (!isVideo && diarize) {
+      _liveSegments
+        ..clear()
+        ..addAll(segmentsCopy);
+    }
 
     final analysis = await _llm.analyzeMeeting(
       segmentsCopy,
       _settings,
       videoMode: isVideo,
     );
-    final speakers = isVideo ? <String, SpeakerProfile>{} : _asr.detectedSpeakers;
     final record = await _storage.saveFinalMeeting(
       draftFolder: _draftFolder,
       startedAt: startedAt,
@@ -734,7 +742,9 @@ class MeetingCoordinator extends ChangeNotifier {
         _settings,
         videoMode: isVideo,
       );
-      final speakers = isVideo ? <String, SpeakerProfile>{} : _asr.detectedSpeakers;
+      final speakers = isVideo
+          ? <String, SpeakerProfile>{}
+          : _asr.diarizer.reclusterSegments(segments);
       final record = await _storage.saveFinalMeeting(
         draftFolder: null,
         startedAt: now,

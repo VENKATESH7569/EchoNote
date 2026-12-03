@@ -132,7 +132,7 @@ class TranscriptSegment {
   final String text;
   String speakerId;
   String _explicitSpeakerLabel;
-  final double confidence;
+  double confidence;
   final String segmentId;
 
   String get speakerLabel {

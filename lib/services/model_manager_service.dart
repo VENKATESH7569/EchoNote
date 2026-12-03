@@ -93,8 +93,8 @@ class ModelManagerService {
   static const String vadUrl =
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.int8.onnx';
   static const String speakerModelUrl =
-      'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx';
-  static const String speakerModelFilename = 'nemo_en_titanet_small.onnx';
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx';
+  static const String speakerModelFilename = 'nemo_en_titanet_large.onnx';
 
   static const Map<AsrModelPreset, AsrModelSpec> presets = {
     AsrModelPreset.parakeetTdtV2: AsrModelSpec(
@@ -242,9 +242,15 @@ class ModelManagerService {
 
   Future<String> resolveSpeakerModelPath() async {
     final root = await getModelsRoot();
-    final f = File('${root.path}${Platform.pathSeparator}$speakerModelFilename');
-    if (await f.exists() && await f.length() > 1000000) {
-      return f.path;
+    for (final fname in const [
+      speakerModelFilename,
+      'nemo_en_titanet_small.onnx',
+      'wespeaker_en_voxceleb_resnet34_LM.onnx',
+    ]) {
+      final f = File('${root.path}${Platform.pathSeparator}$fname');
+      if (await f.exists() && await f.length() > 1000000) {
+        return f.path;
+      }
     }
     return '';
   }
@@ -252,17 +258,19 @@ class ModelManagerService {
   Future<String> ensureSpeakerModel({
     void Function(double progress, String status)? onProgress,
   }) async {
-    final existing = await resolveSpeakerModelPath();
-    if (existing.isNotEmpty) return existing;
     final root = await getModelsRoot();
-    final dest =
+    final preferred =
         File('${root.path}${Platform.pathSeparator}$speakerModelFilename');
+    if (await preferred.exists() && await preferred.length() > 1000000) {
+      return preferred.path;
+    }
+    final dest = preferred;
     final part =
         File('${root.path}${Platform.pathSeparator}$speakerModelFilename.part');
     try {
       onProgress?.call(
         0.04,
-        'Downloading NVIDIA TitaNet Speaker ID model (38 MB)...',
+        'Downloading NVIDIA NeMo TitaNet-Large Speaker ID model (97 MB)...',
       );
       await _downloadToFile(speakerModelUrl, part, (p) {
         onProgress?.call(

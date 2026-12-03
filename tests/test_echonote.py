@@ -732,6 +732,49 @@ def test_security_encryption_url_validation_and_tar_slip_protection(tmp_path: Pa
     assert ctrl.settings.groq_api_key == ""
 
 
+def test_diarizer_global_recluster_merges_edge_duplicates_and_guards_short_turns() -> None:
+    """Verifies TitaNet-Large multi-exemplar + recluster_session eliminates same-speaker duplicates."""
+    from echonote.diarizer import _SessionObs
+    from echonote.models import SpeakerProfile, speaker_color_for_index
+
+    d = SpeakerDiarizer()
+    # Simulate neural session observations directly
+    d._profiles = {
+        "spk_1": SpeakerProfile("spk_1", "Person 1", color_hex=speaker_color_for_index(1)),
+        "spk_2": SpeakerProfile("spk_2", "Person 2", color_hex=speaker_color_for_index(2)),
+        "spk_3": SpeakerProfile("spk_3", "Person 3", color_hex=speaker_color_for_index(3)),
+    }
+    e1 = np.array([0.96, 0.25, 0.0, 0.0], dtype=np.float32)
+    e1 /= np.linalg.norm(e1)
+    e1_edge = np.array([0.52, 0.85, 0.0, 0.0], dtype=np.float32)
+    e1_edge /= np.linalg.norm(e1_edge)
+    e2 = np.array([0.05, 0.02, 0.99, 0.0], dtype=np.float32)
+    e2 /= np.linalg.norm(e2)
+
+    from echonote.diarizer import _SpeakerCluster
+    d._clusters = [
+        _SpeakerCluster("spk_1", e1.copy(), [e1.copy()], 2),
+        _SpeakerCluster("spk_2", e2.copy(), [e2.copy()], 1),
+        _SpeakerCluster("spk_3", e1_edge.copy(), [e1_edge.copy()], 1),
+    ]
+    d._observations = [
+        _SessionObs(0, e1, int(2.4 * SAMPLE_RATE), 0.05, False, "spk_1"),
+        _SessionObs(1, e2, int(2.5 * SAMPLE_RATE), 0.05, False, "spk_2"),
+        _SessionObs(2, e1_edge, int(2.1 * SAMPLE_RATE), 0.05, False, "spk_3"),
+    ]
+    # Pretend neural extractor active for neural merge thresholds
+    d._extractor = object()  # type: ignore[assignment]
+    segs = [
+        TranscriptSegment(timestamp="2026-12-03T10:00:00", source="system", speaker_id="spk_1", speaker_label="Person 1", text="one"),
+        TranscriptSegment(timestamp="2026-12-03T10:00:05", source="system", speaker_id="spk_2", speaker_label="Person 2", text="two"),
+        TranscriptSegment(timestamp="2026-12-03T10:00:10", source="system", speaker_id="spk_3", speaker_label="Person 3", text="one edge"),
+    ]
+    merged_segs, profs = d.recluster_session(segs)
+    d._extractor = None
+    assert len(profs) == 2
+    assert [s.speaker_id for s in merged_segs] == ["spk_1", "spk_2", "spk_1"]
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

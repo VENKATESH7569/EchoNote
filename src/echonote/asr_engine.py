@@ -365,6 +365,8 @@ class AsrEngine:
             )
             if on_progress and segments:
                 on_progress(0.45 + ((idx + 1) / len(segments)) * 0.55)
+        if enable_diarization and out:
+            out, _ = self.diarizer.recluster_session(out)
         return out
 
     def transcribe_wav_file(

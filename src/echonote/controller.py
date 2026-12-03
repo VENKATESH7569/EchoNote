@@ -160,7 +160,7 @@ class EchoNoteController(QObject):
                 self._set_banner("Loading speech & voice-diarization models...")
                 if (
                     self.settings.enable_speaker_diarization
-                    and (not resolved.speaker_model or "titanet" not in resolved.speaker_model.lower())
+                    and (not resolved.speaker_model or "titanet_large" not in resolved.speaker_model.lower())
                 ):
                     try:
                         from dataclasses import replace
@@ -359,7 +359,11 @@ class EchoNoteController(QObject):
                     self.transcript_added.emit(seg)
 
             segs_copy = list(self.segments)
-            speakers = {} if is_video else self.asr.get_detected_speakers()
+            if (not is_video) and self.settings.enable_speaker_diarization and segs_copy:
+                segs_copy, speakers = self.asr.diarizer.recluster_session(segs_copy)
+                self.segments = list(segs_copy)
+            else:
+                speakers = {} if is_video else self.asr.get_detected_speakers()
             analysis = self.summarizer.analyze(segs_copy, self.settings, video_mode=is_video)
             record = self.storage.save_final_meeting(
                 draft_folder=self._draft_folder,
@@ -461,8 +465,11 @@ class EchoNoteController(QObject):
                     )
                     for r in res
                 ]
+                if diarize and segs:
+                    segs, speakers = self.asr.diarizer.recluster_session(segs)
+                else:
+                    speakers = {} if is_video else self.asr.get_detected_speakers()
                 self.segments = list(segs)
-                speakers = {} if is_video else self.asr.get_detected_speakers()
                 self._set_banner("Generating structured 3-file summary & highlights...")
                 analysis = self.summarizer.analyze(
                     segs, self.settings, title_hint=title_hint, video_mode=is_video
