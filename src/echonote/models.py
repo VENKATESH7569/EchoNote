@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from enum import Enum
+from pathlib import Path
+
+SPEAKER_PALETTE = [
+    "#818CF8",  # Indigo
+    "#34D399",  # Emerald
+    "#FBBF24",  # Amber
+    "#F472B6",  # Pink
+    "#38BDF8",  # Sky
+    "#A78BFA",  # Violet
+    "#FB7185",  # Rose
+    "#2DD4BF",  # Teal
+]
+UNCERTAIN_SPEAKER_ID = "spk_uncertain"
+UNCERTAIN_SPEAKER_COLOR = "#94A3B8"
+
+
+def speaker_color_for_index(index_1_based: int) -> str:
+    if index_1_based <= 0:
+        return UNCERTAIN_SPEAKER_COLOR
+    return SPEAKER_PALETTE[(index_1_based - 1) % len(SPEAKER_PALETTE)]
+
+
+class AudioCaptureMode(str, Enum):
+    SYSTEM_ONLY = "systemOnly"
+    SYSTEM_AND_MIC = "systemAndMic"
+    MIC_ONLY = "micOnly"
+
+
+class ListenerStatus(str, Enum):
+    IDLE = "idle"
+    STANDBY = "standby"
+    LISTENING = "listening"
+    PAUSED = "paused"
+    PROCESSING = "processing"
+
+
+class AsrPreset(str, Enum):
+    PARAKEET_TDT_V2 = "parakeetTdtV2"
+    PARAKEET_TDT_V3 = "parakeetTdtV3"
+    WHISPER_TURBO = "whisperTurbo"
+    MOONSHINE_BASE_EN = "moonshineBaseEn"
+    MOONSHINE_TINY_EN = "moonshineTinyEn"
+
+
+class LlmBackendMode(str, Enum):
+    AUTO = "auto"
+    OLLAMA = "ollama"
+    GEMINI_FREE = "geminiFree"
+    GROQ_FREE = "groqFree"
+    OFFLINE_ML = "offlineMlOnly"
+
+
+@dataclass
+class SpeakerProfile:
+    speaker_id: str
+    default_label: str
+    custom_name: str = ""
+    color_hex: str = "#818CF8"
+
+    @property
+    def display_name(self) -> str:
+        clean = self.custom_name.strip()
+        return clean if clean else self.default_label
+
+
+@dataclass
+class TranscriptSegment:
+    timestamp: str
+    source: str  # "mic" | "system" | "file"
+    text: str
+    speaker_id: str = "spk_1"
+    speaker_label: str = "Person 1"
+    confidence: float = 1.0
+    segment_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+
+    @property
+    def clock_str(self) -> str:
+        try:
+            dt = datetime.fromisoformat(self.timestamp)
+            return dt.strftime("%H:%M:%S")
+        except Exception:
+            return "00:00:00"
+
+
+@dataclass
+class MeetingAnalysis:
+    meeting_title: str
+    folder_slug: str
+    executive_summary: str
+    topics_discussed: list[str]
+    decisions_made: list[str]
+    important_points: list[str]
+    action_items: list[str]
+    risks_and_blockers: list[str]
+    engine_used: str
+
+
+@dataclass
+class MeetingRecord:
+    id: str
+    title: str
+    folder_path: str
+    folder_name: str
+    started_at: str
+    ended_at: str
+    duration_seconds: int
+    engine_used: str
+    segment_count: int
+    full_notes_path: str
+    summary_path: str
+    highlights_path: str
+    audio_wav_path: str | None = None
+    segments: list[TranscriptSegment] = field(default_factory=list)
+    speakers: dict[str, SpeakerProfile] = field(default_factory=dict)
+
+    def resolve_speaker_name(self, speaker_id: str, fallback: str = "") -> str:
+        prof = self.speakers.get(speaker_id)
+        if prof is not None:
+            return prof.display_name
+        return fallback or "Person 1"
+
+
+def default_data_root() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+    return base / "EchoNotePy"
+
+
+def default_meetings_root() -> Path:
+    docs = Path.home() / "Documents" / "EchoNote_Meetings"
+    docs.mkdir(parents=True, exist_ok=True)
+    return docs
+
+
+@dataclass
+class EchoNoteSettings:
+    capture_mode: AudioCaptureMode = AudioCaptureMode.SYSTEM_AND_MIC
+    auto_detect_meetings: bool = False
+    save_audio_backup: bool = False
+    hide_to_tray_on_close: bool = True
+    custom_meetings_root: str = ""
+    asr_preset: AsrPreset = AsrPreset.PARAKEET_TDT_V2
+    use_groq_stt_boost: bool = False
+    enable_speaker_diarization: bool = True
+    llm_backend: LlmBackendMode = LlmBackendMode.AUTO
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2:latest"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+
+    @property
+    def capture_mic(self) -> bool:
+        return self.capture_mode in (
+            AudioCaptureMode.SYSTEM_AND_MIC,
+            AudioCaptureMode.MIC_ONLY,
+        )
+
+    @property
+    def capture_system(self) -> bool:
+        return self.capture_mode in (
+            AudioCaptureMode.SYSTEM_ONLY,
+            AudioCaptureMode.SYSTEM_AND_MIC,
+        )
+
+    @classmethod
+    def config_path(cls) -> Path:
+        root = default_data_root()
+        root.mkdir(parents=True, exist_ok=True)
+        return root / "settings.json"
+
+    def save(self) -> None:
+        raw = asdict(self)
+        raw["capture_mode"] = self.capture_mode.value
+        raw["asr_preset"] = self.asr_preset.value
+        raw["llm_backend"] = self.llm_backend.value
+        self.config_path().write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls) -> EchoNoteSettings:
+        p = cls.config_path()
+        if not p.exists():
+            return cls()
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return cls(
+                capture_mode=AudioCaptureMode(
+                    data.get("capture_mode", AudioCaptureMode.SYSTEM_AND_MIC.value)
+                ),
+                auto_detect_meetings=bool(data.get("auto_detect_meetings", False)),
+                save_audio_backup=bool(data.get("save_audio_backup", False)),
+                hide_to_tray_on_close=bool(data.get("hide_to_tray_on_close", True)),
+                custom_meetings_root=str(data.get("custom_meetings_root", "")),
+                asr_preset=AsrPreset(
+                    data.get("asr_preset", AsrPreset.PARAKEET_TDT_V2.value)
+                ),
+                use_groq_stt_boost=bool(data.get("use_groq_stt_boost", False)),
+                enable_speaker_diarization=bool(
+                    data.get("enable_speaker_diarization", True)
+                ),
+                llm_backend=LlmBackendMode(
+                    data.get("llm_backend", LlmBackendMode.AUTO.value)
+                ),
+                ollama_url=str(data.get("ollama_url", "http://localhost:11434")),
+                ollama_model=str(data.get("ollama_model", "llama3.2:latest")),
+                gemini_api_key=str(data.get("gemini_api_key", "")),
+                gemini_model=str(data.get("gemini_model", "gemini-2.5-flash")),
+                groq_api_key=str(data.get("groq_api_key", "")),
+                groq_model=str(data.get("groq_model", "llama-3.3-70b-versatile")),
+            )
+        except Exception:
+            return cls()

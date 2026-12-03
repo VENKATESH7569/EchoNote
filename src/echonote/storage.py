@@ -1,0 +1,436 @@
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+from .models import (
+    UNCERTAIN_SPEAKER_COLOR,
+    UNCERTAIN_SPEAKER_ID,
+    EchoNoteSettings,
+    MeetingAnalysis,
+    MeetingRecord,
+    SpeakerProfile,
+    TranscriptSegment,
+    default_meetings_root,
+    speaker_color_for_index,
+)
+from .summarizer import SummarizerService
+
+FILE_FULL = "01_Full_Meeting_Notes.md"
+FILE_SUMMARY = "02_Meeting_Summary.md"
+FILE_HIGHLIGHTS = "03_Important_Points_And_Todos.md"
+FILE_META = "meeting_meta.json"
+
+
+def _fmt_duration(seconds: int) -> str:
+    h = seconds // 3600
+    m = (seconds % 3600) // 60
+    s = seconds % 60
+    return f"{h}h {m}m {s}s" if h > 0 else f"{m}m {s}s"
+
+
+def _replace_speaker_tokens(text: str, old_to_new: dict[str, str]) -> str:
+    if not old_to_new or not text:
+        return text
+    out = text
+    # Sort longest names first so "Person 10" precedes "Person 1"
+    for old_name, new_name in sorted(
+        old_to_new.items(), key=lambda kv: len(kv[0]), reverse=True
+    ):
+        if old_name and new_name and old_name != new_name:
+            out = re.sub(rf"\b{re.escape(old_name)}\b", new_name, out)
+    return out
+
+
+class MeetingStorage:
+    @staticmethod
+    def resolve_root(custom_root: str = "") -> Path:
+        if custom_root.strip():
+            p = Path(custom_root.strip())
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        return default_meetings_root()
+
+    def create_draft_folder(self, started_at: datetime, custom_root: str = "") -> Path:
+        root = self.resolve_root(custom_root)
+        draft = root / f"{started_at.strftime('%Y-%m-%d_%H-%M-%S')}_Active_Meeting"
+        draft.mkdir(parents=True, exist_ok=True)
+        return draft
+
+    def write_incremental_notes(
+        self, folder: Path, started_at: datetime, segments: list[TranscriptSegment]
+    ) -> None:
+        lines = [
+            "# Full Meeting Notes (Live Recording)",
+            "",
+            f"- **Date:** {started_at.strftime('%Y-%m-%d %H:%M')}",
+            f"- **Segments Captured:** {len(segments)}",
+            "",
+            "---",
+            "",
+            "## Chronological Transcript",
+            "",
+        ]
+        for seg in segments:
+            lines.append(f"- **[{seg.clock_str}] {seg.speaker_label}:** {seg.text}")
+        (folder / FILE_FULL).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def ensure_speaker_profiles(
+        segments: list[TranscriptSegment],
+        existing: dict[str, SpeakerProfile] | None = None,
+    ) -> dict[str, SpeakerProfile]:
+        profiles: dict[str, SpeakerProfile] = {}
+        if existing:
+            for sid, prof in existing.items():
+                profiles[sid] = SpeakerProfile(
+                    speaker_id=prof.speaker_id,
+                    default_label=prof.default_label,
+                    custom_name=prof.custom_name,
+                    color_hex=prof.color_hex,
+                )
+
+        next_idx = 1
+        for seg in segments:
+            sid = seg.speaker_id or "spk_1"
+            if sid not in profiles:
+                if sid == UNCERTAIN_SPEAKER_ID:
+                    profiles[sid] = SpeakerProfile(
+                        speaker_id=sid,
+                        default_label="Uncertain",
+                        color_hex=UNCERTAIN_SPEAKER_COLOR,
+                    )
+                else:
+                    num = next_idx
+                    m = re.search(r"(\d+)$", sid)
+                    if m:
+                        num = int(m.group(1))
+                    profiles[sid] = SpeakerProfile(
+                        speaker_id=sid,
+                        default_label=f"Person {num}",
+                        color_hex=speaker_color_for_index(num),
+                    )
+                    next_idx = max(next_idx + 1, num + 1)
+            seg.speaker_label = profiles[sid].display_name
+        return profiles
+
+    def save_final_meeting(
+        self,
+        *,
+        draft_folder: Path | None,
+        started_at: datetime,
+        ended_at: datetime,
+        segments: list[TranscriptSegment],
+        analysis: MeetingAnalysis,
+        speakers: dict[str, SpeakerProfile] | None = None,
+        audio_wav_path: str | None = None,
+        custom_root: str = "",
+    ) -> MeetingRecord:
+        root = self.resolve_root(custom_root)
+        resolved_speakers = self.ensure_speaker_profiles(segments, speakers)
+
+        if draft_folder and (draft_folder / FILE_META).exists():
+            # Preserve existing folder when updating an already finalized meeting
+            target_dir = draft_folder
+        else:
+            base_name = f"{started_at.strftime('%Y-%m-%d_%H-%M')}_{analysis.folder_slug}"
+            target_dir = root / base_name
+            idx = 2
+            while target_dir.exists() and (draft_folder is None or target_dir != draft_folder):
+                target_dir = root / f"{base_name}_{idx}"
+                idx += 1
+
+        if draft_folder and draft_folder.exists() and draft_folder != target_dir:
+            try:
+                draft_folder.rename(target_dir)
+            except OSError:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                for item in draft_folder.iterdir():
+                    if item.is_file():
+                        shutil.copy2(item, target_dir / item.name)
+                shutil.rmtree(draft_folder, ignore_errors=True)
+        else:
+            target_dir.mkdir(parents=True, exist_ok=True)
+
+        wav_final = target_dir / "meeting_audio.wav"
+        resolved_wav = str(wav_final) if wav_final.exists() else audio_wav_path
+
+        duration_s = max(0, int((ended_at - started_at).total_seconds()))
+        full_file = target_dir / FILE_FULL
+        summary_file = target_dir / FILE_SUMMARY
+        highlights_file = target_dir / FILE_HIGHLIGHTS
+
+        full_file.write_text(
+            self._build_full_md(
+                analysis.meeting_title,
+                started_at,
+                ended_at,
+                duration_s,
+                analysis.engine_used,
+                segments,
+                resolved_speakers,
+            ),
+            encoding="utf-8",
+        )
+        summary_file.write_text(
+            self._build_summary_md(analysis.meeting_title, started_at, duration_s, analysis),
+            encoding="utf-8",
+        )
+        highlights_file.write_text(
+            self._build_highlights_md(analysis.meeting_title, started_at, analysis),
+            encoding="utf-8",
+        )
+
+        record = MeetingRecord(
+            id=target_dir.name,
+            title=analysis.meeting_title,
+            folder_path=str(target_dir),
+            folder_name=target_dir.name,
+            started_at=started_at.isoformat(),
+            ended_at=ended_at.isoformat(),
+            duration_seconds=duration_s,
+            engine_used=analysis.engine_used,
+            segment_count=len(segments),
+            full_notes_path=str(full_file),
+            summary_path=str(summary_file),
+            highlights_path=str(highlights_file),
+            audio_wav_path=resolved_wav,
+            segments=segments,
+            speakers=resolved_speakers,
+        )
+        self._write_meta_and_analysis(target_dir, record, analysis)
+        return record
+
+    @staticmethod
+    def _write_meta_and_analysis(
+        target_dir: Path, record: MeetingRecord, analysis: MeetingAnalysis | None
+    ) -> None:
+        payload = asdict(record)
+        if analysis is not None:
+            payload["analysis"] = asdict(analysis)
+        (target_dir / FILE_META).write_text(
+            json.dumps(payload, indent=2), encoding="utf-8"
+        )
+
+    def apply_speaker_updates(
+        self,
+        record: MeetingRecord,
+        rename_map: dict[str, str],
+        segment_overrides: dict[str, str] | None = None,
+        summarizer: SummarizerService | None = None,
+        settings: EchoNoteSettings | None = None,
+        reanalyze: bool = False,
+    ) -> MeetingRecord:
+        """Globally applies speaker renames and segment speaker fixes across all meeting files."""
+        old_to_new: dict[str, str] = {}
+        updated_speakers = self.ensure_speaker_profiles(record.segments, record.speakers)
+
+        for sid, new_name in rename_map.items():
+            clean = new_name.strip()
+            prof = updated_speakers.get(sid)
+            if prof is None:
+                continue
+            prev_label = prof.display_name
+            prof.custom_name = clean
+            next_label = prof.display_name
+            if prev_label != next_label:
+                old_to_new[prev_label] = next_label
+            if prof.default_label != next_label:
+                old_to_new[prof.default_label] = next_label
+
+        # Ensure any newly overridden speaker IDs exist cleanly
+        if segment_overrides:
+            for seg in record.segments:
+                new_sid = segment_overrides.get(seg.segment_id)
+                if new_sid:
+                    seg.speaker_id = new_sid
+                    if new_sid not in updated_speakers:
+                        num = len([k for k in updated_speakers if k != UNCERTAIN_SPEAKER_ID]) + 1
+                        updated_speakers[new_sid] = SpeakerProfile(
+                            speaker_id=new_sid,
+                            default_label=f"Person {num}",
+                            color_hex=speaker_color_for_index(num),
+                        )
+
+        for seg in record.segments:
+            prof = updated_speakers.get(seg.speaker_id)
+            if prof is not None:
+                seg.speaker_label = prof.display_name
+
+        # Load persisted analysis or update in-place cleanly (or re-analyze if requested)
+        target_dir = Path(record.folder_path)
+        meta_path = target_dir / FILE_META
+        analysis: MeetingAnalysis | None = None
+
+        if reanalyze and summarizer is not None and settings is not None:
+            analysis = summarizer.analyze(record.segments, settings)
+        elif meta_path.exists():
+            try:
+                raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                raw_an = raw_meta.get("analysis")
+                if isinstance(raw_an, dict):
+                    analysis = MeetingAnalysis(**raw_an)
+            except Exception:
+                analysis = None
+
+        if analysis is None and summarizer is not None:
+            analysis = summarizer.analyze(record.segments, settings or EchoNoteSettings())
+
+        if analysis is not None:
+            analysis = MeetingAnalysis(
+                meeting_title=_replace_speaker_tokens(analysis.meeting_title, old_to_new),
+                folder_slug=analysis.folder_slug,
+                executive_summary=_replace_speaker_tokens(analysis.executive_summary, old_to_new),
+                topics_discussed=[_replace_speaker_tokens(t, old_to_new) for t in analysis.topics_discussed],
+                decisions_made=[_replace_speaker_tokens(d, old_to_new) for d in analysis.decisions_made],
+                important_points=[_replace_speaker_tokens(p, old_to_new) for p in analysis.important_points],
+                action_items=[_replace_speaker_tokens(a, old_to_new) for a in analysis.action_items],
+                risks_and_blockers=[_replace_speaker_tokens(r, old_to_new) for r in analysis.risks_and_blockers],
+                engine_used=analysis.engine_used,
+            )
+
+        started = datetime.fromisoformat(record.started_at)
+        ended = datetime.fromisoformat(record.ended_at)
+        return self.save_final_meeting(
+            draft_folder=target_dir,
+            started_at=started,
+            ended_at=ended,
+            segments=record.segments,
+            analysis=analysis
+            or MeetingAnalysis(
+                meeting_title=record.title,
+                folder_slug=record.folder_name,
+                executive_summary="",
+                topics_discussed=[],
+                decisions_made=[],
+                important_points=[],
+                action_items=[],
+                risks_and_blockers=[],
+                engine_used=record.engine_used,
+            ),
+            speakers=updated_speakers,
+            audio_wav_path=record.audio_wav_path,
+        )
+
+    @staticmethod
+    def export_combined_markdown(record: MeetingRecord, dest_path: Path) -> Path:
+        parts: list[str] = []
+        for p_str in (record.summary_path, record.highlights_path, record.full_notes_path):
+            p = Path(p_str)
+            if p.exists():
+                parts.append(p.read_text(encoding="utf-8").strip())
+        dest_path.write_text("\n\n---\n\n".join(parts) + "\n", encoding="utf-8")
+        return dest_path
+
+    def load_all(self, custom_root: str = "") -> list[MeetingRecord]:
+        root = self.resolve_root(custom_root)
+        records: list[MeetingRecord] = []
+        for d in root.iterdir():
+            meta = d / FILE_META
+            if d.is_dir() and meta.exists():
+                try:
+                    raw = json.loads(meta.read_text(encoding="utf-8"))
+                    raw.pop("analysis", None)
+                    raw_speakers = raw.pop("speakers", {}) or {}
+                    speakers = {
+                        k: SpeakerProfile(**v)
+                        for k, v in raw_speakers.items()
+                        if isinstance(v, dict)
+                    }
+                    segs = [TranscriptSegment(**s) for s in raw.pop("segments", [])]
+                    speakers = self.ensure_speaker_profiles(segs, speakers)
+                    records.append(MeetingRecord(**raw, segments=segs, speakers=speakers))
+                except Exception:
+                    pass
+        records.sort(key=lambda r: r.started_at, reverse=True)
+        return records
+
+    @staticmethod
+    def _build_full_md(
+        title: str,
+        started: datetime,
+        ended: datetime,
+        duration_s: int,
+        engine: str,
+        segments: list[TranscriptSegment],
+        speakers: dict[str, SpeakerProfile],
+    ) -> str:
+        spk_names = [
+            p.display_name
+            for k, p in speakers.items()
+            if k != UNCERTAIN_SPEAKER_ID
+        ]
+        lines = [
+            f"# {title} — Full Meeting Notes",
+            "",
+            f"- **Started:** {started.strftime('%Y-%m-%d %H:%M:%S')}",
+            f"- **Ended:** {ended.strftime('%Y-%m-%d %H:%M:%S')}",
+            f"- **Duration:** {_fmt_duration(duration_s)}",
+            f"- **AI Engine:** {engine}",
+            f"- **Speakers Detected:** {', '.join(spk_names) if spk_names else 'None'}",
+            f"- **Total Utterances:** {len(segments)}",
+            "",
+            "---",
+            "",
+            "## Complete Transcript",
+            "",
+        ]
+        if not segments:
+            lines.append("_No speech transcript was recorded._")
+        else:
+            for s in segments:
+                label = speakers[s.speaker_id].display_name if s.speaker_id in speakers else s.speaker_label
+                lines.append(f"- **[{s.clock_str}] {label}:** {s.text}")
+            lines.extend(["", "---", "", "## Continuous Notes", "", " ".join(s.text.strip() for s in segments)])
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _build_summary_md(
+        title: str, started: datetime, duration_s: int, analysis: MeetingAnalysis
+    ) -> str:
+        lines = [
+            f"# {title} — Meeting Summary",
+            "",
+            f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
+            f"- **Duration:** {_fmt_duration(duration_s)}",
+            f"- **Generated By:** {analysis.engine_used}",
+            "",
+            "## Executive Summary",
+            "",
+            analysis.executive_summary,
+            "",
+            "## Key Topics Discussed",
+            "",
+            *(f"- {t}" for t in analysis.topics_discussed),
+            "",
+            "## Decisions Made",
+            "",
+            *(f"- {d}" for d in analysis.decisions_made),
+        ]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _build_highlights_md(
+        title: str, started: datetime, analysis: MeetingAnalysis
+    ) -> str:
+        lines = [
+            f"# {title} — Important Points & Things To Do",
+            "",
+            f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
+            f"- **Generated By:** {analysis.engine_used}",
+            "",
+            "## Important Highlights",
+            "",
+            *(f"- **{p}**" for p in analysis.important_points),
+            "",
+            "## Things To Do (Action Items)",
+            "",
+            *(f"- [ ] {a}" for a in analysis.action_items),
+        ]
+        if analysis.risks_and_blockers:
+            lines.extend(["", "## Risks & Blockers", "", *(f"- {r}" for r in analysis.risks_and_blockers)])
+        return "\n".join(lines) + "\n"

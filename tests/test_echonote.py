@@ -1,0 +1,509 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import uuid
+import wave
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from echonote.asr_engine import AsrEngine
+from echonote.audio_capture import AudioChunk, read_wav_16k_mono
+from echonote.controller import EchoNoteController
+from echonote.diarizer import SAMPLE_RATE, SpeakerDiarizer
+from echonote.model_manager import AsrFamily, ModelManager, ResolvedAsrPaths
+from echonote.models import (
+    UNCERTAIN_SPEAKER_ID,
+    AudioCaptureMode,
+    EchoNoteSettings,
+    ListenerStatus,
+    LlmBackendMode,
+    TranscriptSegment,
+)
+from echonote.storage import MeetingStorage
+from echonote.summarizer import SummarizerService
+
+
+def _find_local_models() -> tuple[str, str, str]:
+    """Finds locally cached WeSpeaker, Silero VAD, and Parakeet models if present."""
+    candidates = [
+        Path(tempfile.gettempdir()) / "echonote_asr_bench_models",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "EchoNote",
+    ]
+    vad = ""
+    spk = ""
+    para_dir = ""
+    for root in candidates:
+        if not root.exists():
+            continue
+        if not vad and (root / "silero_vad.int8.onnx").exists():
+            vad = str(root / "silero_vad.int8.onnx")
+        if not spk and (root / "wespeaker_en_voxceleb_resnet34_LM.onnx").exists():
+            spk = str(root / "wespeaker_en_voxceleb_resnet34_LM.onnx")
+        if not para_dir and (root / "parakeet_tdt_06b_v2").exists():
+            matches = list((root / "parakeet_tdt_06b_v2").rglob("tokens.txt"))
+            if matches:
+                para_dir = str(matches[0].parent)
+    return spk, vad, para_dir
+
+
+def _synth_voice_tone(freqs: list[float], duration_s: float = 2.0, amp: float = 0.22) -> np.ndarray:
+    """Synthesizes harmonic speech-like multi-formant signal for deterministic offline tests."""
+    t = np.linspace(0.0, duration_s, int(SAMPLE_RATE * duration_s), endpoint=False, dtype=np.float32)
+    sig = np.zeros_like(t)
+    for idx, f in enumerate(freqs):
+        sig += (amp / (idx + 1.0)) * np.sin(2.0 * np.pi * f * t)
+    # Natural speech amplitude envelope (syllable-like modulation)
+    env = 0.55 + 0.45 * np.sin(2.0 * np.pi * 3.8 * t)
+    return (sig * env).astype(np.float32)
+
+
+def _synth_sapi_wav(voice_hint: str, text: str, out_wav: Path) -> bool:
+    """Uses Windows SAPI TTS to synthesize natural speech WAV when available."""
+    if sys.platform != "win32":
+        return False
+    ps = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        f"$v = ($s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Name -like '*{voice_hint}*' }} | Select-Object -First 1); "
+        "if ($null -eq $v) { exit 2 }; "
+        "$s.SelectVoice($v.VoiceInfo.Name); "
+        "$s.Rate = 0; "
+        f"$s.SetOutputToWaveFile('{str(out_wav).replace(chr(39), chr(39)*2)}'); "
+        f"$s.Speak('{text.replace(chr(39), chr(39)*2)}'); "
+        "$s.Dispose()"
+    )
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return proc.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000
+
+
+def _formant_shift(samples: np.ndarray, ratio: float) -> np.ndarray:
+    """Creates a distinct speaker timbre/pitch variant while preserving intelligible words."""
+    if len(samples) < 64:
+        return samples
+    # Resample to change pitch+formants cleanly, then normalize RMS
+    n_mid = max(64, int(len(samples) / ratio))
+    x_old = np.linspace(0.0, 1.0, len(samples), dtype=np.float32)
+    x_mid = np.linspace(0.0, 1.0, n_mid, dtype=np.float32)
+    shifted = np.interp(x_mid, x_old, samples).astype(np.float32)
+    peak = float(np.max(np.abs(shifted)))
+    if peak > 1e-4:
+        shifted *= 0.65 / peak
+    return shifted
+
+
+def _write_wav_16k(path: Path, samples: np.ndarray) -> None:
+    pcm16 = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(pcm16)
+
+
+def test_diarizer_single_and_multi_speaker_clustering_and_uncertainty() -> None:
+    """Covers single-speaker consistency, 5+ distinct speakers, background noise, and uncertain handling."""
+    diarizer = SpeakerDiarizer()
+
+    # 5 acoustically distinct speaker voiceprints (separated harmonic formant bands)
+    spks = [
+        _synth_voice_tone([115.0, 340.0, 820.0], 2.2),
+        _synth_voice_tone([245.0, 740.0, 1850.0], 2.2),
+        _synth_voice_tone([420.0, 1300.0, 2900.0], 2.2),
+        _synth_voice_tone([680.0, 2100.0, 4100.0], 2.2),
+        _synth_voice_tone([980.0, 3150.0, 5600.0], 2.2),
+    ]
+
+    # Single-speaker repeated utterances stay Person 1
+    a1 = diarizer.identify(spks[0])
+    a2 = diarizer.identify(spks[0] * 0.85)
+    assert a1.speaker_label == "Person 1"
+    assert a2.speaker_id == a1.speaker_id
+
+    # Introduce Speakers 2..5
+    assigned_ids = [a1.speaker_id]
+    for idx in range(1, 5):
+        res = diarizer.identify(spks[idx])
+        assigned_ids.append(res.speaker_id)
+        assert res.speaker_label == f"Person {idx + 1}"
+    assert len(set(assigned_ids)) == 5
+
+    # Re-appearance of Speaker 2 & Speaker 4 maps back consistently
+    again2 = diarizer.identify(spks[1] * 0.9)
+    again4 = diarizer.identify(spks[3] * 1.1)
+    assert again2.speaker_id == assigned_ids[1]
+    assert again4.speaker_id == assigned_ids[3]
+
+    # Brief / very low-RMS noisy overlap clip -> must NOT hallucinate a confident new Person 6
+    rng = np.random.default_rng(42)
+    overlap_noisy = 0.5 * spks[0][: int(0.65 * SAMPLE_RATE)] + 0.5 * spks[2][: int(0.65 * SAMPLE_RATE)]
+    overlap_noisy += rng.normal(0.0, 0.04, size=len(overlap_noisy)).astype(np.float32)
+    uncertain = diarizer.identify(overlap_noisy * 0.05)
+    assert uncertain.speaker_id == UNCERTAIN_SPEAKER_ID
+    assert uncertain.speaker_label == "Uncertain"
+    assert len([k for k in diarizer.get_profiles() if k != UNCERTAIN_SPEAKER_ID]) == 5
+
+
+def test_diarizer_splits_frequent_speaker_changes() -> None:
+    """Verifies split_on_speaker_changes separates two distinct voices in a continuous stream."""
+    diarizer = SpeakerDiarizer()
+    v1 = _synth_voice_tone([130.0, 410.0, 950.0], 2.4)
+    silence = np.zeros(int(0.25 * SAMPLE_RATE), dtype=np.float32)
+    v2 = _synth_voice_tone([560.0, 1750.0, 3900.0], 2.4)
+    combined = np.concatenate((v1, silence, v2))
+
+    parts = diarizer.split_on_speaker_changes(combined)
+    assert len(parts) >= 2
+    first = diarizer.identify(parts[0])
+    last = diarizer.identify(parts[-1])
+    assert first.speaker_id != last.speaker_id
+
+
+def test_real_neural_wespeaker_and_parakeet_scenarios(tmp_path: Path) -> None:
+    """Runs live WeSpeaker ResNet34-LM + Silero VAD + NVIDIA Parakeet TDT v2 on real spoken audio."""
+    spk_path, vad_path, para_dir = _find_local_models()
+    if not (spk_path and vad_path and para_dir):
+        pytest.skip("Local ONNX models not cached on runner; unit tests cover clustering.")
+
+    resolved = ResolvedAsrPaths(
+        vad_model=vad_path,
+        family=AsrFamily.PARAKEET_TRANSDUCER,
+        tokens=str(Path(para_dir) / "tokens.txt"),
+        encoder=str(Path(para_dir) / "encoder.int8.onnx"),
+        decoder=str(Path(para_dir) / "decoder.int8.onnx"),
+        joiner=str(Path(para_dir) / "joiner.int8.onnx"),
+        speaker_model=spk_path,
+    )
+    engine = AsrEngine()
+    engine.load_models(resolved)
+    assert engine.diarizer.has_neural_extractor
+
+    # Generate two distinct SAPI speakers (David + Zira), and derive 5 distinct voices total
+    david_wav = tmp_path / "david.wav"
+    zira_wav = tmp_path / "zira.wav"
+    if not (_synth_sapi_wav("David", "Good morning everyone, let us review the sprint metrics and release plan.", david_wav)
+            and _synth_sapi_wav("Zira", "I finished testing the dashboard and deployment workflow this afternoon.", zira_wav)):
+        pytest.skip("Windows SAPI David/Zira voices unavailable.")
+
+    d_samples = read_wav_16k_mono(str(david_wav))
+    z_samples = read_wav_16k_mono(str(zira_wav))
+    d2_wav = tmp_path / "david_2.wav"
+    _synth_sapi_wav("David", "Let us finalize the verification checklist before Friday morning.", d2_wav)
+    d2_samples = read_wav_16k_mono(str(d2_wav))
+
+    # 1) Single-speaker test (David speaking twice separated by pause) -> stays 1 speaker
+    gap = np.zeros(int(0.8 * SAMPLE_RATE), dtype=np.float32)
+    single_wav = tmp_path / "single.wav"
+    _write_wav_16k(single_wav, np.concatenate((d_samples, gap, d2_samples)))
+    single_res = engine.transcribe_wav_file(str(single_wav))
+    assert len(single_res) >= 1
+    non_uncertain_single = {r.speaker_id for r in single_res if r.speaker_id != UNCERTAIN_SPEAKER_ID}
+    assert len(non_uncertain_single) == 1
+    assert all(r.speaker_label != "Meeting Audio" for r in single_res)
+    assert any("sprint" in r.text.lower() or "metrics" in r.text.lower() for r in single_res)
+
+    # 2) Multi-speaker conversation (David -> Zira -> David) -> identifies 2 speakers and returns to Person 1
+    two_wav = tmp_path / "two_speakers.wav"
+    _write_wav_16k(two_wav, np.concatenate((d_samples, gap, z_samples, gap, d2_samples)))
+    two_res = engine.transcribe_wav_file(str(two_wav))
+    assert len(two_res) >= 3
+    ids = [r.speaker_id for r in two_res if r.speaker_id != UNCERTAIN_SPEAKER_ID]
+    assert len(set(ids)) == 2
+    assert ids[0] == ids[-1], f"Expected Person 1 to keep consistent label: {two_res}"
+    assert ids[1] != ids[0]
+
+    # 3) Background noise & overlapping speech test -> doesn't crash & doesn't explode fake speakers
+    rng = np.random.default_rng(7)
+    n_len = min(len(d_samples), len(z_samples))
+    overlap = 0.5 * d_samples[:n_len] + 0.5 * z_samples[:n_len]
+    noisy_david = d_samples + rng.normal(0.0, 0.035, size=len(d_samples)).astype(np.float32)
+    noisy_wav = tmp_path / "noisy_overlap.wav"
+    _write_wav_16k(noisy_wav, np.concatenate((d_samples, gap, noisy_david, gap, overlap * 0.25)))
+    noisy_res = engine.transcribe_wav_file(str(noisy_wav))
+    assert len(noisy_res) >= 2
+    assert len([k for k in engine.get_detected_speakers() if k != UNCERTAIN_SPEAKER_ID]) <= 2
+
+    # 4) Five-speaker neural test (David, Zira, + 3 distinct formant-shifted voices)
+    v3 = _formant_shift(d_samples, 0.78)   # deep baritone
+    v4 = _formant_shift(z_samples, 1.24)   # bright alto
+    v5 = _formant_shift(d2_samples, 1.62)  # distinct high voice
+    five_wav = tmp_path / "five_speakers.wav"
+    _write_wav_16k(five_wav, np.concatenate((d_samples, gap, z_samples, gap, v3, gap, v4, gap, v5)))
+    five_res = engine.transcribe_wav_file(str(five_wav))
+    distinct_five = {r.speaker_id for r in five_res if r.speaker_id != UNCERTAIN_SPEAKER_ID}
+    assert len(distinct_five) >= 4, f"Expected >=4 distinct neural speakers, got {distinct_five}"
+
+    # 5) Check previously saved 3-minute meeting WAV if available in scratch
+    scratch_3m = (
+        Path(
+            r"C:\Users\venka\.gemini\antigravity\brain\fa7299ae-30e4-482d-834a-c66f0bf0d130\scratch\meeting_3min.wav"
+        )
+    )
+    if scratch_3m.exists():
+        res_3m = engine.transcribe_wav_file(str(scratch_3m))
+        assert len(res_3m) >= 5
+        joined = " ".join(r.text.lower() for r in res_3m)
+        assert "echonote" in joined or "meeting" in joined or "dashboard" in joined
+
+
+def test_long_15min_meeting_post_rename_reassignment_persistence_and_export(tmp_path: Path) -> None:
+    """Validates 15-min meeting summarization, global Manage Speakers, Skip for Now, segment edits, reopening, and export."""
+    storage = MeetingStorage()
+    summarizer = SummarizerService()
+    settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
+
+    started = datetime(2026, 12, 3, 9, 0, 0)
+    ended = started + timedelta(minutes=15, seconds=20)
+    draft = storage.create_draft_folder(started, str(tmp_path))
+
+    # Build 120 realistic turns across 5 speakers over 15 minutes (~7.5s cadence)
+    scripted_turns = [
+        ("spk_1", "Person 1", "Good morning everyone, let's kick off our Q4 release readiness review."),
+        ("spk_2", "Person 2", "I completed the dashboard development and deployed the analytics charts."),
+        ("spk_3", "Person 3", "We need to verify data accuracy across the billing tables before Friday."),
+        ("spk_4", "Person 4", "I will take care of automated regression testing and load benchmarks."),
+        ("spk_5", "Person 5", "The CI pipeline risk is blocking our Windows installer signing step."),
+        ("spk_1", "Person 1", "Okay, we agreed to freeze schema changes by 5 PM tomorrow."),
+    ]
+    segments: list[TranscriptSegment] = []
+    for idx in range(120):
+        sid, slabel, txt = scripted_turns[idx % len(scripted_turns)]
+        segments.append(
+            TranscriptSegment(
+                timestamp=(started + timedelta(seconds=idx * 7)).isoformat(),
+                source="system",
+                speaker_id=sid,
+                speaker_label=slabel,
+                confidence=0.91,
+                text=txt,
+                segment_id=f"seg_{idx:03d}",
+            )
+        )
+
+    # Intentionally misassign one segment to Person 2 so we can test manual segment reassignment
+    segments[4].speaker_id = "spk_2"
+    segments[4].speaker_label = "Person 2"
+
+    analysis = summarizer.analyze(segments, settings)
+    assert len(analysis.executive_summary.split()) >= 25
+    assert analysis.important_points
+    assert any("Owner:" in item for item in analysis.action_items)
+
+    record = storage.save_final_meeting(
+        draft_folder=draft,
+        started_at=started,
+        ended_at=ended,
+        segments=segments,
+        analysis=analysis,
+        custom_root=str(tmp_path),
+    )
+
+    # Check Skip for Now behavior (preserve Person 1..5 defaults)
+    skipped_record = storage.apply_speaker_updates(
+        record=record,
+        rename_map={},
+        summarizer=summarizer,
+        settings=settings,
+        reanalyze=False,
+    )
+    assert skipped_record.speakers["spk_1"].display_name == "Person 1"
+
+    # Now apply Manage Speakers renames + per-segment override for seg_004 back to spk_5
+    rename_map = {
+        "spk_1": "Venkatesh",
+        "spk_2": "Rahul",
+        "spk_3": "Ganesh",
+        "spk_4": "Sanjana",
+        "spk_5": "",  # Left blank -> retains Person 5
+    }
+    updated = storage.apply_speaker_updates(
+        record=skipped_record,
+        rename_map=rename_map,
+        segment_overrides={"seg_004": "spk_5"},
+        summarizer=summarizer,
+        settings=settings,
+        reanalyze=True,
+    )
+
+    assert updated.speakers["spk_1"].display_name == "Venkatesh"
+    assert updated.speakers["spk_2"].display_name == "Rahul"
+    assert updated.speakers["spk_3"].display_name == "Ganesh"
+    assert updated.speakers["spk_4"].display_name == "Sanjana"
+    assert updated.speakers["spk_5"].display_name == "Person 5"
+
+    # Check segment override took effect and original spoken text remained untouched
+    seg4 = next(s for s in updated.segments if s.segment_id == "seg_004")
+    assert seg4.speaker_id == "spk_5"
+    assert seg4.speaker_label == "Person 5"
+    assert seg4.text == scripted_turns[4][2]
+
+    # Verify global updates across all 3 Markdown files
+    full_md = Path(updated.full_notes_path).read_text(encoding="utf-8")
+    summary_md = Path(updated.summary_path).read_text(encoding="utf-8")
+    highlights_md = Path(updated.highlights_path).read_text(encoding="utf-8")
+
+    assert "Venkatesh:" in full_md
+    assert "Rahul:" in full_md
+    assert "Ganesh:" in full_md
+    assert "Sanjana:" in full_md
+    assert "Person 1:" not in full_md
+    assert "Venkatesh" in summary_md or "Rahul" in summary_md
+    assert "Sanjana" in highlights_md or "Ganesh" in highlights_md
+
+    # Verify reopening persisted meeting from disk preserves custom names & segments
+    reopened = storage.load_all(str(tmp_path))
+    assert len(reopened) == 1
+    assert reopened[0].speakers["spk_1"].custom_name == "Venkatesh"
+    assert reopened[0].speakers["spk_5"].display_name == "Person 5"
+    assert next(s for s in reopened[0].segments if s.segment_id == "seg_004").speaker_id == "spk_5"
+
+    # Verify Combined Markdown Export reflects updated speaker attribution
+    export_file = tmp_path / "exported_notes.md"
+    storage.export_combined_markdown(reopened[0], export_file)
+    exported_txt = export_file.read_text(encoding="utf-8")
+    assert "Venkatesh:" in exported_txt
+    assert "## Executive Summary" in exported_txt
+    assert "## Things To Do (Action Items)" in exported_txt
+
+
+def test_controller_audio_source_isolation_pause_resume_and_ui_offscreen(tmp_path: Path, qapp) -> None:
+    """Verifies System-Only vs System+Mic audio filtering, Pause/Resume timing, and PySide6 offscreen UI."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    storage = MeetingStorage()
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        save_audio_backup=True,
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
+
+    # System-Only mode MUST drop mic chunks and keep system chunks
+    ctrl.set_capture_mode(AudioCaptureMode.SYSTEM_ONLY)
+    assert ctrl.settings.capture_mic is False
+    assert ctrl.settings.capture_system is True
+
+    ctrl.status = ListenerStatus.LISTENING
+    ctrl._begin_active_session()
+
+    mic_pcm = (np.ones(1600, dtype=np.int16) * 5000).tobytes()
+    sys_pcm = (np.ones(1600, dtype=np.int16) * 4000).tobytes()
+    ctrl._process_chunk(AudioChunk(source="mic", pcm16=mic_pcm, rms=0.35))
+    assert ctrl.current_rms == 0.0, "Mic chunk leaked into SYSTEM_ONLY mode!"
+
+    ctrl._process_chunk(AudioChunk(source="system", pcm16=sys_pcm, rms=0.25))
+    assert ctrl.current_rms == pytest.approx(0.25)
+
+    # Pause drops incoming chunks and freezes RMS
+    ctrl.toggle_pause()
+    assert ctrl.status == ListenerStatus.PAUSED
+    assert ctrl.current_rms == 0.0
+    ctrl._process_chunk(AudioChunk(source="system", pcm16=sys_pcm, rms=0.40))
+    assert ctrl.current_rms == 0.0
+
+    # Resume restores listening state
+    ctrl.toggle_pause()
+    assert ctrl.status == ListenerStatus.LISTENING
+
+    # Stop current listening session before switching capture mode (live mode intentionally locks capture source)
+    if ctrl._wav_writer is not None:
+        ctrl._wav_writer.close()
+        ctrl._wav_writer = None
+    ctrl.status = ListenerStatus.IDLE
+
+    # System + Mic mode accepts mic chunks again
+    ctrl.set_capture_mode(AudioCaptureMode.SYSTEM_AND_MIC)
+    ctrl.status = ListenerStatus.LISTENING
+    ctrl._begin_active_session()
+    ctrl._process_chunk(AudioChunk(source="mic", pcm16=mic_pcm, rms=0.33))
+    assert ctrl.current_rms == pytest.approx(0.33)
+
+    if ctrl._wav_writer is not None:
+        ctrl._wav_writer.close()
+        ctrl._wav_writer = None
+    ctrl.shutdown()
+
+
+def test_ui_main_window_and_manage_speakers_dialog_render(tmp_path: Path, qapp) -> None:
+    """Smoke-tests EchoNoteMainWindow, ListenerPage, LibraryPage, and ManageSpeakersDialog offscreen."""
+    from echonote.ui.main_window import EchoNoteMainWindow
+    from echonote.ui.speaker_widgets import ManageSpeakersDialog
+
+    storage = MeetingStorage()
+    summarizer = SummarizerService()
+    settings = EchoNoteSettings(custom_meetings_root=str(tmp_path))
+    started = datetime(2026, 12, 3, 10, 0, 0)
+    segs = [
+        TranscriptSegment(
+            timestamp=started.isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Person 1",
+            text="Let's confirm the deployment steps today.",
+        ),
+        TranscriptSegment(
+            timestamp=(started + timedelta(seconds=5)).isoformat(),
+            source="system",
+            speaker_id="spk_2",
+            speaker_label="Person 2",
+            text="CI and EXE verification checks passed.",
+        ),
+    ]
+    rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=started,
+        ended_at=started + timedelta(minutes=2),
+        segments=segs,
+        analysis=summarizer.analyze(segs, settings),
+        custom_root=str(tmp_path),
+    )
+
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = settings
+    # Prevent auto-model load threads or capture errors during smoke render
+    ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
+    win = EchoNoteMainWindow(ctrl)
+    win.show()
+    qapp.processEvents()
+
+    assert win.windowTitle().startswith("EchoNote")
+    assert len(win.library_page.doc_tabs.items) == 4
+
+    applied_maps: list[dict[str, str]] = []
+    dlg = ManageSpeakersDialog(rec, on_apply_cb=applied_maps.append, parent=win)
+    dlg.panel._inputs["spk_1"].setText("Venkatesh")
+    dlg.panel._inputs["spk_2"].setText("Rahul")
+    dlg.panel.btn_apply.click()
+    qapp.processEvents()
+
+    assert applied_maps == [{"spk_1": "Venkatesh", "spk_2": "Rahul"}]
+    win.quit_app()
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication(["echonote-test", "-platform", "offscreen"])
+    return app

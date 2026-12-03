@@ -2,6 +2,10 @@
 *.class
 *.log
 *.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+*.spec
 *.swp
 .DS_Store
 .atom/
@@ -19,7 +23,7 @@ migrate_working_dir/
 .idea/
 .vscode/
 
-# Flutter/Dart/Pub related
+# Flutter/Dart/Pub related (retained for Android build compatibility)
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/

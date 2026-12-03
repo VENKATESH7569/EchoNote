@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "echonote"
+version = "1.0.1"
+description = "Open-source Windows meeting assistant with offline neural ASR, automatic voice speaker diarization, post-meeting speaker renaming, and AI 3-file summarization"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "PySide6>=6.7.0",
+  "PySide6-Fluent-Widgets>=1.7.0",
+  "sherpa-onnx>=1.10.0",
+  "PyAudioWPatch>=0.2.12.6",
+  "numpy>=1.26.0",
+  "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pyinstaller>=6.6.0",
+]
+
+[project.scripts]
+echonote = "echonote.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

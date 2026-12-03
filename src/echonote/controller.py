@@ -1,0 +1,562 @@
+from __future__ import annotations
+
+import queue
+import shutil
+import threading
+import wave
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from .asr_engine import AsrEngine
+from .audio_capture import AudioChunk, WindowsAudioCapture
+from .model_manager import ASR_PRESETS, ModelManager
+from .models import (
+    AudioCaptureMode,
+    EchoNoteSettings,
+    ListenerStatus,
+    MeetingRecord,
+    SpeakerProfile,
+    TranscriptSegment,
+    speaker_color_for_index,
+)
+from .storage import MeetingStorage
+from .summarizer import SummarizerService
+
+
+class EchoNoteController(QObject):
+    """Thread-safe coordinator for audio capture, neural ASR, speaker diarization, and notes."""
+
+    state_changed = Signal()
+    rms_changed = Signal(float)
+    transcript_added = Signal(object)
+    status_banner_changed = Signal(str)
+    download_progress_changed = Signal(float, str)
+    meeting_saved = Signal(object)
+    speakers_review_requested = Signal(object)
+    meeting_updated = Signal(object)
+    library_updated = Signal(list)
+    error_occurred = Signal(str)
+
+    def __init__(
+        self,
+        model_manager: ModelManager | None = None,
+        storage: MeetingStorage | None = None,
+    ) -> None:
+        super().__init__()
+        self.settings = EchoNoteSettings.load()
+        self.model_manager = model_manager or ModelManager()
+        self.asr = AsrEngine()
+        self.summarizer = SummarizerService()
+        self.storage = storage or MeetingStorage()
+        self.capture = WindowsAudioCapture(
+            on_chunk=self._enqueue_chunk,
+            on_event=self._on_capture_event,
+        )
+
+        self.status = ListenerStatus.IDLE
+        self._status_before_pause = ListenerStatus.LISTENING
+        self.current_rms = 0.0
+        self.status_banner = ""
+        self.is_downloading = False
+        self.segments: list[TranscriptSegment] = []
+        self.meetings: list[MeetingRecord] = []
+
+        self._session_start: datetime | None = None
+        self._active_segment_start: datetime | None = None
+        self._accumulated_elapsed_s = 0.0
+        self._draft_folder: Path | None = None
+        self._wav_writer: wave.Wave_write | None = None
+        self._wav_path: Path | None = None
+
+        self._auto_speech_frames = 0
+        self._last_speech_time: datetime | None = None
+
+        self._chunk_queue: queue.Queue[AudioChunk | None] = queue.Queue(maxsize=128)
+        self._worker_stop = threading.Event()
+        self._worker = threading.Thread(
+            target=self._chunk_worker, daemon=True, name="EchoNote-AsrWorker"
+        )
+        self._worker.start()
+
+        self._ui_timer = QTimer(self)
+        self._ui_timer.setInterval(1000)
+        self._ui_timer.timeout.connect(lambda: self.state_changed.emit())
+
+    def initialize(self) -> None:
+        self.refresh_library()
+        self.load_saved_asr_async()
+
+    def elapsed_seconds(self) -> int:
+        if self._session_start is None:
+            return 0
+        if self.status == ListenerStatus.PAUSED or self._active_segment_start is None:
+            return int(self._accumulated_elapsed_s)
+        delta = (datetime.now() - self._active_segment_start).total_seconds()
+        return int(self._accumulated_elapsed_s + max(0.0, delta))
+
+    def live_speaker_profiles(self) -> dict[str, SpeakerProfile]:
+        return self.asr.get_detected_speakers()
+
+    def set_capture_mode(self, mode: AudioCaptureMode) -> None:
+        if self.status in (ListenerStatus.LISTENING, ListenerStatus.PAUSED, ListenerStatus.STANDBY):
+            return
+        self.settings.capture_mode = mode
+        self.settings.save()
+        self.state_changed.emit()
+
+    def update_settings(self, **kwargs: object) -> None:
+        preset_changed = "asr_preset" in kwargs and kwargs["asr_preset"] != self.settings.asr_preset
+        for k, v in kwargs.items():
+            setattr(self.settings, k, v)
+        self.settings.save()
+        if preset_changed:
+            self.load_saved_asr_async()
+        self.state_changed.emit()
+
+    def load_saved_asr_async(self) -> None:
+        def job() -> None:
+            resolved = self.model_manager.resolve_preset(self.settings.asr_preset)
+            if resolved is None:
+                self._set_banner(
+                    f"Download {ASR_PRESETS[self.settings.asr_preset].display_name} once for offline speech & speaker ID."
+                )
+                self.state_changed.emit()
+                return
+            try:
+                self._set_banner("Loading speech & voice-diarization models...")
+                self.asr.load_models(resolved)
+                spk_note = (
+                    "Neural Speaker ID active"
+                    if self.asr.diarizer.has_neural_extractor
+                    else "Acoustic Speaker ID active"
+                )
+                self._set_banner(
+                    f"{ASR_PRESETS[self.settings.asr_preset].display_name} ready  •  {spk_note}"
+                )
+            except Exception as exc:
+                self._set_banner(f"Model load error: {exc}")
+            self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def download_selected_model(self) -> None:
+        if self.is_downloading:
+            return
+        self.is_downloading = True
+        self.state_changed.emit()
+
+        def job() -> None:
+            try:
+                resolved = self.model_manager.download_preset(
+                    self.settings.asr_preset,
+                    on_progress=lambda p, msg: self.download_progress_changed.emit(p, msg),
+                    include_speaker_model=True,
+                )
+                self.asr.load_models(resolved)
+                self._set_banner(
+                    f"{ASR_PRESETS[self.settings.asr_preset].display_name} + Speaker Diarization ready offline!"
+                )
+            except Exception as exc:
+                self.error_occurred.emit(f"Download failed: {exc}")
+            finally:
+                self.is_downloading = False
+                self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def start_listening(self, standby: bool = False) -> None:
+        if self.status in (ListenerStatus.LISTENING, ListenerStatus.PAUSED, ListenerStatus.STANDBY):
+            return
+        if not self.asr.is_ready:
+            resolved = self.model_manager.resolve_preset(self.settings.asr_preset)
+            if resolved is not None:
+                self.asr.load_models(resolved)
+
+        self.asr.reset_diarization()
+        self.segments.clear()
+        self._auto_speech_frames = 0
+        self._last_speech_time = None
+
+        if standby:
+            self.status = ListenerStatus.STANDBY
+            self._session_start = None
+            self._active_segment_start = None
+            self._accumulated_elapsed_s = 0.0
+            self._draft_folder = None
+        else:
+            self._begin_active_session()
+
+        ok = self.capture.start(
+            capture_mic=self.settings.capture_mic,
+            capture_system=self.settings.capture_system,
+        )
+        if not ok:
+            self.status = ListenerStatus.IDLE
+            self._set_banner("Unable to start Windows audio capture device.")
+        else:
+            self._ui_timer.start()
+            mode_txt = (
+                "System Audio Only (Mic OFF)"
+                if self.settings.capture_mode == AudioCaptureMode.SYSTEM_ONLY
+                else "System + Mic"
+                if self.settings.capture_mode == AudioCaptureMode.SYSTEM_AND_MIC
+                else "Mic Only"
+            )
+            self._set_banner(f"Recording live — Source: {mode_txt}")
+        self.state_changed.emit()
+
+    def _begin_active_session(self) -> None:
+        now = datetime.now()
+        self._session_start = now
+        self._active_segment_start = now
+        self._accumulated_elapsed_s = 0.0
+        self.status = ListenerStatus.LISTENING
+        self._draft_folder = self.storage.create_draft_folder(
+            now, self.settings.custom_meetings_root
+        )
+        if self.settings.save_audio_backup and self._draft_folder is not None:
+            self._wav_path = self._draft_folder / "meeting_audio.wav"
+            wf = wave.open(str(self._wav_path), "wb")
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            self._wav_writer = wf
+
+    def toggle_pause(self) -> None:
+        if self.status in (ListenerStatus.LISTENING, ListenerStatus.STANDBY):
+            self._status_before_pause = self.status
+            if self._active_segment_start is not None:
+                self._accumulated_elapsed_s += (
+                    datetime.now() - self._active_segment_start
+                ).total_seconds()
+                self._active_segment_start = None
+            self.current_rms = 0.0
+            self.rms_changed.emit(0.0)
+            self.capture.set_paused(True)
+            self.status = ListenerStatus.PAUSED
+            self._set_banner("Meeting paused. Click Resume when ready.")
+        elif self.status == ListenerStatus.PAUSED:
+            self.capture.set_paused(False)
+            self.status = self._status_before_pause
+            if self.status == ListenerStatus.LISTENING:
+                self._active_segment_start = datetime.now()
+            self._set_banner("Resumed listening to meeting.")
+        self.state_changed.emit()
+
+    def stop_and_save_async(self) -> None:
+        if self.status in (ListenerStatus.IDLE, ListenerStatus.PROCESSING):
+            return
+        was_standby = self.status == ListenerStatus.STANDBY
+        self.status = ListenerStatus.PROCESSING
+        self._ui_timer.stop()
+        self._set_banner("Finalizing speaker labels, summary & 3 Markdown files...")
+        self.state_changed.emit()
+
+        def job() -> None:
+            self.capture.stop()
+            if self._wav_writer is not None:
+                try:
+                    self._wav_writer.close()
+                except Exception:
+                    pass
+                self._wav_writer = None
+
+            if was_standby or self._session_start is None:
+                self.status = ListenerStatus.IDLE
+                self.current_rms = 0.0
+                self.rms_changed.emit(0.0)
+                self._set_banner("Background standby stopped.")
+                self.state_changed.emit()
+                return
+
+            if self.asr.is_ready:
+                rem = self.asr.flush_all(
+                    groq_api_key=self.settings.groq_api_key,
+                    use_groq_boost=self.settings.use_groq_stt_boost,
+                    enable_diarization=self.settings.enable_speaker_diarization,
+                )
+                for r in rem:
+                    seg = TranscriptSegment(
+                        timestamp=datetime.now().isoformat(),
+                        source=r.source,
+                        speaker_id=r.speaker_id,
+                        speaker_label=r.speaker_label,
+                        confidence=r.confidence,
+                        text=r.text,
+                    )
+                    self.segments.append(seg)
+                    self.transcript_added.emit(seg)
+
+            segs_copy = list(self.segments)
+            speakers = self.asr.get_detected_speakers()
+            analysis = self.summarizer.analyze(segs_copy, self.settings)
+            record = self.storage.save_final_meeting(
+                draft_folder=self._draft_folder,
+                started_at=self._session_start,
+                ended_at=datetime.now(),
+                segments=segs_copy,
+                analysis=analysis,
+                speakers=speakers,
+                audio_wav_path=str(self._wav_path) if self._wav_path else None,
+                custom_root=self.settings.custom_meetings_root,
+            )
+
+            self._draft_folder = None
+            self._session_start = None
+            self._active_segment_start = None
+            self._accumulated_elapsed_s = 0.0
+            self._wav_path = None
+            self.current_rms = 0.0
+            self.rms_changed.emit(0.0)
+            self.status = ListenerStatus.IDLE
+            self._set_banner(f'Saved "{record.title}" ({len(record.speakers)} speakers)')
+            self.refresh_library()
+            self.meeting_saved.emit(record)
+            if record.speakers and record.segments:
+                self.speakers_review_requested.emit(record)
+            self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def import_wav_async(self, wav_path: str) -> None:
+        if self.status != ListenerStatus.IDLE:
+            return
+        self.status = ListenerStatus.PROCESSING
+        self._set_banner("Transcribing & diarizing WAV recording...")
+        self.state_changed.emit()
+
+        def job() -> None:
+            try:
+                if not self.asr.is_ready:
+                    resolved = self.model_manager.resolve_preset(self.settings.asr_preset)
+                    if resolved is None:
+                        raise RuntimeError("Download a speech model in AI & Models first.")
+                    self.asr.load_models(resolved)
+
+                res = self.asr.transcribe_wav_file(
+                    wav_path,
+                    on_progress=lambda p: self._set_banner(
+                        f"Transcribing & identifying speakers ({int(p * 100)}%)..."
+                    ),
+                    groq_api_key=self.settings.groq_api_key,
+                    use_groq_boost=self.settings.use_groq_stt_boost,
+                    enable_diarization=self.settings.enable_speaker_diarization,
+                )
+                now = datetime.now()
+                segs = [
+                    TranscriptSegment(
+                        timestamp=now.isoformat(),
+                        source="file",
+                        speaker_id=r.speaker_id,
+                        speaker_label=r.speaker_label,
+                        confidence=r.confidence,
+                        text=r.text,
+                    )
+                    for r in res
+                ]
+                self.segments = list(segs)
+                speakers = self.asr.get_detected_speakers()
+                self._set_banner("Generating summary & important points...")
+                analysis = self.summarizer.analyze(segs, self.settings)
+                record = self.storage.save_final_meeting(
+                    draft_folder=None,
+                    started_at=now,
+                    ended_at=datetime.now(),
+                    segments=segs,
+                    analysis=analysis,
+                    speakers=speakers,
+                    audio_wav_path=wav_path,
+                    custom_root=self.settings.custom_meetings_root,
+                )
+                self._set_banner(f'Saved 3 files in "{record.folder_name}"')
+                self.refresh_library()
+                self.meeting_saved.emit(record)
+                if record.speakers and record.segments:
+                    self.speakers_review_requested.emit(record)
+            except Exception as exc:
+                self.error_occurred.emit(str(exc))
+                self._set_banner(f"Import failed: {exc}")
+            finally:
+                self.status = ListenerStatus.IDLE
+                self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def apply_speaker_updates_async(
+        self,
+        record: MeetingRecord,
+        rename_map: dict[str, str],
+        segment_overrides: dict[str, str] | None = None,
+        reanalyze: bool = False,
+    ) -> None:
+        def job() -> None:
+            updated = self.storage.apply_speaker_updates(
+                record=record,
+                rename_map=rename_map,
+                segment_overrides=segment_overrides,
+                summarizer=self.summarizer,
+                settings=self.settings,
+                reanalyze=reanalyze,
+            )
+            self.refresh_library()
+            self.meeting_updated.emit(updated)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def reassign_segment_speaker(
+        self,
+        record: MeetingRecord,
+        segment_id: str,
+        target_speaker_id: str,
+    ) -> MeetingRecord:
+        if target_speaker_id == "__new__":
+            existing_nums = [
+                int(k.split("_")[1])
+                for k in record.speakers
+                if k.startswith("spk_") and k.split("_")[1].isdigit()
+            ]
+            next_num = (max(existing_nums) + 1) if existing_nums else 1
+            target_speaker_id = f"spk_{next_num}"
+            record.speakers[target_speaker_id] = SpeakerProfile(
+                speaker_id=target_speaker_id,
+                default_label=f"Person {next_num}",
+                color_hex=speaker_color_for_index(next_num),
+            )
+
+        updated = self.storage.apply_speaker_updates(
+            record=record,
+            rename_map={},
+            segment_overrides={segment_id: target_speaker_id},
+            summarizer=self.summarizer,
+            settings=self.settings,
+            reanalyze=True,
+        )
+        self.refresh_library()
+        self.meeting_updated.emit(updated)
+        return updated
+
+    def resummarize_async(self, record: MeetingRecord) -> None:
+        def job() -> None:
+            updated = self.storage.apply_speaker_updates(
+                record=record,
+                rename_map={},
+                segment_overrides=None,
+                summarizer=self.summarizer,
+                settings=self.settings,
+                reanalyze=True,
+            )
+            self.refresh_library()
+            self.meeting_updated.emit(updated)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def delete_meeting(self, record: MeetingRecord) -> None:
+        shutil.rmtree(record.folder_path, ignore_errors=True)
+        self.refresh_library()
+
+    def refresh_library(self) -> None:
+        self.meetings = self.storage.load_all(self.settings.custom_meetings_root)
+        self.library_updated.emit(self.meetings)
+
+    def _enqueue_chunk(self, chunk: AudioChunk) -> None:
+        if chunk.source == "mic" and not self.settings.capture_mic:
+            return
+        if chunk.source == "system" and not self.settings.capture_system:
+            return
+        if self.status in (ListenerStatus.IDLE, ListenerStatus.PAUSED, ListenerStatus.PROCESSING):
+            return
+        try:
+            self._chunk_queue.put_nowait(chunk)
+        except queue.Full:
+            pass
+
+    def _chunk_worker(self) -> None:
+        while not self._worker_stop.is_set():
+            try:
+                chunk = self._chunk_queue.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if chunk is None:
+                break
+            self._process_chunk(chunk)
+
+    def _process_chunk(self, chunk: AudioChunk) -> None:
+        if chunk.source == "mic" and not self.settings.capture_mic:
+            return
+        if chunk.source == "system" and not self.settings.capture_system:
+            return
+        if self.status in (ListenerStatus.IDLE, ListenerStatus.PAUSED, ListenerStatus.PROCESSING):
+            return
+
+        self.current_rms = chunk.rms
+        self.rms_changed.emit(chunk.rms)
+
+        if self.status == ListenerStatus.STANDBY:
+            if chunk.rms >= 0.018:
+                self._auto_speech_frames += 1
+                if self._auto_speech_frames >= 8:
+                    self._begin_active_session()
+                    self._last_speech_time = datetime.now()
+                    self._set_banner("Speech detected — recording notes & identifying speakers.")
+                    self.state_changed.emit()
+            else:
+                self._auto_speech_frames = max(0, self._auto_speech_frames - 1)
+            return
+
+        if self.status != ListenerStatus.LISTENING:
+            return
+
+        if self._wav_writer is not None and chunk.pcm16:
+            try:
+                self._wav_writer.writeframes(chunk.pcm16)
+            except Exception:
+                pass
+
+        if chunk.rms >= 0.014:
+            self._last_speech_time = datetime.now()
+
+        if self.asr.is_ready and chunk.pcm16:
+            recognized = self.asr.process_pcm16_chunk(
+                chunk.source,
+                chunk.pcm16,
+                groq_api_key=self.settings.groq_api_key,
+                use_groq_boost=self.settings.use_groq_stt_boost,
+                enable_diarization=self.settings.enable_speaker_diarization,
+            )
+            if recognized:
+                self._last_speech_time = datetime.now()
+                for r in recognized:
+                    seg = TranscriptSegment(
+                        timestamp=datetime.now().isoformat(),
+                        source=r.source,
+                        speaker_id=r.speaker_id,
+                        speaker_label=r.speaker_label,
+                        confidence=r.confidence,
+                        text=r.text,
+                    )
+                    self.segments.append(seg)
+                    self.transcript_added.emit(seg)
+                if self._draft_folder and self._session_start:
+                    self.storage.write_incremental_notes(
+                        self._draft_folder, self._session_start, self.segments
+                    )
+                self.state_changed.emit()
+
+    def _on_capture_event(self, evt: str) -> None:
+        if evt and evt not in ("started", "stopped", "paused", "resumed"):
+            self._set_banner(evt)
+
+    def _set_banner(self, msg: str) -> None:
+        self.status_banner = msg
+        self.status_banner_changed.emit(msg)
+
+    def shutdown(self) -> None:
+        self._ui_timer.stop()
+        self.capture.stop()
+        self._worker_stop.set()
+        try:
+            self._chunk_queue.put_nowait(None)
+        except queue.Full:
+            pass

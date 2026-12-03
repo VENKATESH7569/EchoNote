@@ -9,19 +9,26 @@ Thank you for helping improve **EchoNote**! This project is open-source under th
    ```bash
    git checkout -b feat/your-improvement
    ```
-3. **Make your changes** cleanly and keep them focused on one feature or fix.
+3. **Make your changes** cleanly and keep them focused on one feature or fix:
+   - **Windows Desktop Edition**: Python (`src/echonote/`), tests (`tests/`)
+   - **Android Edition**: Flutter/Dart + Kotlin (`lib/`, `android/`, `test/`)
 4. **Verify locally** before opening a Pull Request:
-   ```bash
+   ```powershell
+   # Windows Python checks
+   pip install -r requirements.txt
+   $env:QT_QPA_PLATFORM = "offscreen"
+   pytest -v
+
+   # Flutter / Android checks
    flutter pub get
    flutter analyze
    flutter test
    ```
 5. **Open a Pull Request** targeting `main`, describing what changed, why, and how it was tested.
-   - Automated CI runs `flutter analyze`, `flutter test`, and release builds for Windows & Android on every PR.
-   - Maintainers will review your PR and merge approved changes into the project.
+   - Automated CI runs both `pytest` (Windows Python) and `flutter analyze` + `flutter test` (Android) plus binary builds on every PR.
 
 ## Areas We Welcome Contributions
-- Additional offline speech/LLM model presets and multilingual support
-- Speaker diarization improvements
-- UI/UX enhancements for Windows & Android
-- Bug fixes, tests, and documentation improvements
+- Speaker diarization tuning & embedding model presets
+- Offline/local LLM & STT model integrations
+- Fluent UI/UX refinements for Windows and Material UI for Android
+- Bug fixes, automated tests, and documentation improvements

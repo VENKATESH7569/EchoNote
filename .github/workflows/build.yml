@@ -19,6 +19,22 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  test-python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - name: Run Python Windows test suite
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          pytest -v
+
   build-android:
     needs: test
     runs-on: ubuntu-latest
@@ -39,27 +55,22 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
 
   build-windows:
-    needs: test
+    needs: [test, test-python]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/setup-python@v5
         with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter build windows --release
-      - name: Verify VC++ CRT DLLs and zip portable Windows app
+          python-version: '3.12'
+          cache: 'pip'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - name: Build Windows Standalone EXE & Portable ZIP
         shell: pwsh
-        run: |
-          $releaseDir = "build/windows/x64/runner/Release"
-          if (-not (Test-Path "$releaseDir/vcruntime140.dll")) {
-            $vsCrt = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Microsoft Visual Studio" -Filter "vcruntime140.dll" -Recurse -ErrorAction SilentlyContinue |
-              Where-Object { $_.FullName -match 'x64\\Microsoft\.VC\d+\.CRT\\' -and $_.FullName -notmatch 'onecore' } |
-              Select-Object -First 1
-            if ($vsCrt) { Copy-Item "$($vsCrt.DirectoryName)\*.dll" $releaseDir -Force }
-          }
-          Compress-Archive -Path "$releaseDir/*" -DestinationPath "EchoNote-Windows-x64-Portable.zip"
+        run: powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-Windows-x64
-          path: EchoNote-Windows-x64-Portable.zip
+          path: |
+            dist/EchoNote-Windows-x64.exe
+            dist/EchoNote-Windows-x64-Portable.zip
