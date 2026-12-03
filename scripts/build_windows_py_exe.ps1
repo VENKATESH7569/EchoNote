@@ -29,6 +29,7 @@ $CommonArgs = @(
     "--collect-all", "sherpa_onnx",
     "--collect-all", "qfluentwidgets",
     "--collect-all", "pyaudiowpatch",
+    "--collect-all", "yt_dlp",
     "--exclude-module", "PySide6.QtWebEngineCore",
     "--exclude-module", "PySide6.QtWebEngineWidgets",
     "--exclude-module", "PySide6.QtWebEngineQuick",

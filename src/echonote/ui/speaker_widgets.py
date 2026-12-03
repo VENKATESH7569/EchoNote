@@ -67,6 +67,7 @@ class TranscriptSegmentRow(QFrame):
         color_hex: str,
         speaker_profiles: dict[str, SpeakerProfile] | None = None,
         editable_speaker: bool = False,
+        show_speaker: bool = True,
         parent=None,
     ) -> None:
         super().__init__(parent=parent)
@@ -88,25 +89,26 @@ class TranscriptSegmentRow(QFrame):
         ts_lbl.setFixedWidth(60)
         ts_lbl.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
-        badge_text = segment.speaker_label
-        if segment.speaker_id == UNCERTAIN_SPEAKER_ID:
-            badge_text = "Uncertain"
+        lay.addWidget(ts_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
-        badge = QPushButton(badge_text, self)
-        badge.setStyleSheet(_rgba_pill_css(color_hex))
-        badge.setCursor(
-            Qt.CursorShape.PointingHandCursor if editable_speaker else Qt.CursorShape.ArrowCursor
-        )
-        if editable_speaker and speaker_profiles is not None:
-            badge.setToolTip("Click to reassign this utterance to another speaker")
-            badge.clicked.connect(lambda: self._open_reassign_menu(badge, speaker_profiles))
+        if show_speaker and segment.speaker_label:
+            badge_text = segment.speaker_label
+            if segment.speaker_id == UNCERTAIN_SPEAKER_ID:
+                badge_text = "Uncertain"
+
+            badge = QPushButton(badge_text, self)
+            badge.setStyleSheet(_rgba_pill_css(color_hex))
+            badge.setCursor(
+                Qt.CursorShape.PointingHandCursor if editable_speaker else Qt.CursorShape.ArrowCursor
+            )
+            if editable_speaker and speaker_profiles is not None:
+                badge.setToolTip("Click to reassign this utterance to another speaker")
+                badge.clicked.connect(lambda: self._open_reassign_menu(badge, speaker_profiles))
+            lay.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
 
         txt_lbl = BodyLabel(segment.text, self)
         txt_lbl.setWordWrap(True)
         txt_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-
-        lay.addWidget(ts_lbl, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(txt_lbl, 1)
 
     def _open_reassign_menu(
@@ -161,6 +163,7 @@ class TranscriptFeedWidget(QScrollArea):
         segments: list[TranscriptSegment],
         profiles: dict[str, SpeakerProfile] | None = None,
         scroll_to_bottom: bool = False,
+        show_speakers: bool = True,
     ) -> None:
         while self._layout.count() > 0:
             item = self._layout.takeAt(0)
@@ -170,7 +173,7 @@ class TranscriptFeedWidget(QScrollArea):
 
         if not segments:
             self._empty_lbl = CaptionLabel(
-                "No transcript segments captured yet.", self._container
+                "No content captured yet.", self._container
             )
             self._layout.addWidget(self._empty_lbl)
             self._layout.addStretch(1)
@@ -191,7 +194,8 @@ class TranscriptFeedWidget(QScrollArea):
                 segment=seg,
                 color_hex=color,
                 speaker_profiles=prof_map,
-                editable_speaker=self._editable,
+                editable_speaker=self._editable and show_speakers,
+                show_speaker=show_speakers,
                 parent=self._container,
             )
             if self._editable:

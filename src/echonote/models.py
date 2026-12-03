@@ -34,6 +34,11 @@ class AudioCaptureMode(str, Enum):
     MIC_ONLY = "micOnly"
 
 
+class AppMode(str, Enum):
+    MEETING = "meeting"
+    VIDEO = "video"
+
+
 class ListenerStatus(str, Enum):
     IDLE = "idle"
     STANDBY = "standby"
@@ -117,6 +122,7 @@ class MeetingRecord:
     full_notes_path: str
     summary_path: str
     highlights_path: str
+    note_mode: str = "meeting"
     audio_wav_path: str | None = None
     segments: list[TranscriptSegment] = field(default_factory=list)
     speakers: dict[str, SpeakerProfile] = field(default_factory=dict)
@@ -141,6 +147,7 @@ def default_meetings_root() -> Path:
 
 @dataclass
 class EchoNoteSettings:
+    note_mode: AppMode = AppMode.MEETING
     capture_mode: AudioCaptureMode = AudioCaptureMode.SYSTEM_AND_MIC
     auto_detect_meetings: bool = False
     save_audio_backup: bool = False
@@ -149,6 +156,7 @@ class EchoNoteSettings:
     asr_preset: AsrPreset = AsrPreset.PARAKEET_TDT_V2
     use_groq_stt_boost: bool = False
     enable_speaker_diarization: bool = True
+    hidden_meeting_folders: list[str] = field(default_factory=list)
     llm_backend: LlmBackendMode = LlmBackendMode.AUTO
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
@@ -179,6 +187,7 @@ class EchoNoteSettings:
 
     def save(self) -> None:
         raw = asdict(self)
+        raw["note_mode"] = self.note_mode.value
         raw["capture_mode"] = self.capture_mode.value
         raw["asr_preset"] = self.asr_preset.value
         raw["llm_backend"] = self.llm_backend.value
@@ -192,6 +201,9 @@ class EchoNoteSettings:
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
             return cls(
+                note_mode=AppMode(
+                    data.get("note_mode", AppMode.MEETING.value)
+                ),
                 capture_mode=AudioCaptureMode(
                     data.get("capture_mode", AudioCaptureMode.SYSTEM_AND_MIC.value)
                 ),
@@ -206,6 +218,9 @@ class EchoNoteSettings:
                 enable_speaker_diarization=bool(
                     data.get("enable_speaker_diarization", True)
                 ),
+                hidden_meeting_folders=[
+                    str(x) for x in (data.get("hidden_meeting_folders") or [])
+                ],
                 llm_backend=LlmBackendMode(
                     data.get("llm_backend", LlmBackendMode.AUTO.value)
                 ),

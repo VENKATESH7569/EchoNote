@@ -52,8 +52,14 @@ class LibraryPage(QWidget):
         self.search_box.textChanged.connect(self._render_list)
         self.list_widget = ListWidget(left_card)
         self.list_widget.currentRowChanged.connect(self._on_select_row)
+        self.btn_flush_ui = PushButton(FIF.BROOM, "Flush UI", left_card)
+        self.btn_flush_ui.setToolTip(
+            "Clears all listed folders from the app UI only (keeps files & folders safely on disk)."
+        )
+        self.btn_flush_ui.clicked.connect(self._flush_ui)
         left_lay.addWidget(self.search_box)
         left_lay.addWidget(self.list_widget, 1)
+        left_lay.addWidget(self.btn_flush_ui)
         split.addWidget(left_card, 1)
 
         # Right detail view
@@ -154,13 +160,17 @@ class LibraryPage(QWidget):
         filtered = self._filtered_records()
         target_row = 0
         for i, r in enumerate(filtered):
-            n_spk = len([k for k in r.speakers if k != UNCERTAIN_SPEAKER_ID])
-            spk_badge = f" • {n_spk} speaker{'s' if n_spk != 1 else ''}" if n_spk else ""
-            item = QListWidgetItem(f"{r.title}\n{r.folder_name} • {r.segment_count} turns{spk_badge}")
+            if r.note_mode == "video":
+                badge_txt = "Video Notes"
+            else:
+                n_spk = len([k for k in r.speakers if k != UNCERTAIN_SPEAKER_ID])
+                badge_txt = f"{n_spk} speaker{'s' if n_spk != 1 else ''}" if n_spk else "Meeting"
+            item = QListWidgetItem(f"{r.title}\n{r.folder_name} • {r.segment_count} segments • {badge_txt}")
             item.setData(Qt.ItemDataRole.UserRole, r.id)
             self.list_widget.addItem(item)
             if select_id and r.id == select_id:
                 target_row = i
+        self.btn_flush_ui.setEnabled(bool(self._records))
         if filtered:
             self.list_widget.setCurrentRow(target_row)
             self._selected = filtered[target_row]
@@ -194,18 +204,34 @@ class LibraryPage(QWidget):
             self.markdown_view.setPlainText("")
             return
 
-        names = [
-            p.display_name
-            for k, p in rec.speakers.items()
-            if k != UNCERTAIN_SPEAKER_ID
-        ]
-        spk_summary = ", ".join(names) if names else "1 speaker"
+        is_video = rec.note_mode == "video"
+        if is_video and self._active_tab == "speakers":
+            self._active_tab = "transcript"
+            self.doc_tabs.setCurrentItem("transcript")
+
+        if "speakers" in self.doc_tabs.items:
+            self.doc_tabs.items["speakers"].setVisible(not is_video)
+
         self.detail_title.setText(rec.title)
-        self.detail_meta.setText(f"{rec.folder_name}  •  {rec.engine_used}  •  Speakers: {spk_summary}")
+        if is_video:
+            self.detail_meta.setText(f"{rec.folder_name}  •  {rec.engine_used}  •  Video Note-Taker")
+        else:
+            names = [
+                p.display_name
+                for k, p in rec.speakers.items()
+                if k != UNCERTAIN_SPEAKER_ID
+            ]
+            spk_summary = ", ".join(names) if names else "1 speaker"
+            self.detail_meta.setText(f"{rec.folder_name}  •  {rec.engine_used}  •  Speakers: {spk_summary}")
 
         if self._active_tab == "transcript":
             self.stack.setCurrentIndex(0)
-            self.transcript_feed.set_segments(rec.segments, profiles=rec.speakers, scroll_to_bottom=False)
+            self.transcript_feed.set_segments(
+                rec.segments,
+                profiles=rec.speakers,
+                scroll_to_bottom=False,
+                show_speakers=not is_video,
+            )
         elif self._active_tab == "speakers":
             self.stack.setCurrentIndex(2)
             self.manage_speakers_panel.load_record(rec)
@@ -247,6 +273,17 @@ class LibraryPage(QWidget):
     def _resummarize(self) -> None:
         if self._selected:
             self.ctrl.resummarize_async(self._selected)
+
+    def _flush_ui(self) -> None:
+        cleared = self.ctrl.flush_ui_library()
+        self._selected = None
+        self._render_detail()
+        InfoBar.info(
+            "Flushed from UI",
+            f"Removed {cleared} item(s) from the UI list. Folders on disk were kept untouched.",
+            parent=self,
+            duration=3500,
+        )
 
     def _delete(self) -> None:
         if self._selected:

@@ -29,7 +29,7 @@ class EchoNoteMainWindow(FluentWindow):
         setTheme(Theme.DARK)
         setThemeColor(QColor("#6366F1"))
 
-        self.setWindowTitle("EchoNote — AI Meeting Assistant")
+        self.setWindowTitle("EchoNote v1.0.2 — AI Meeting & Video Note Assistant")
         self.resize(1200, 790)
         self.setMinimumSize(920, 620)
         if icon is not None and not icon.isNull():

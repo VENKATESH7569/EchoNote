@@ -9,6 +9,7 @@ from qfluentwidgets import (
     ElevatedCardWidget,
     FluentIcon as FIF,
     InfoBar,
+    LineEdit,
     PrimaryPushButton,
     ProgressBar,
     PushButton,
@@ -20,8 +21,9 @@ from qfluentwidgets import (
 )
 
 from ..controller import EchoNoteController
+from ..media_extractor import MEDIA_FILE_FILTER
 from ..model_manager import ASR_PRESETS
-from ..models import AudioCaptureMode, ListenerStatus
+from ..models import AppMode, AudioCaptureMode, ListenerStatus
 from .speaker_widgets import TranscriptFeedWidget
 
 
@@ -109,6 +111,39 @@ class ListenerPage(QWidget):
         self.level_bar.setValue(2)
         hc.addWidget(self.level_bar)
 
+        # Mode Switcher: Meeting Notes Taker vs Video / YouTube Note-Taker
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(StrongBodyLabel("Note-Taking Mode", self.hero_card))
+        mode_row.addSpacing(8)
+        self.mode_seg = SegmentedWidget(self.hero_card)
+        self.mode_seg.addItem(
+            routeKey=AppMode.MEETING.value,
+            text="Meeting Notes Taker (Speakers)",
+            onClick=lambda: self._select_app_mode(AppMode.MEETING),
+        )
+        self.mode_seg.addItem(
+            routeKey=AppMode.VIDEO.value,
+            text="Video / YouTube Note-Taker",
+            onClick=lambda: self._select_app_mode(AppMode.VIDEO),
+        )
+        mode_row.addWidget(self.mode_seg, 1)
+        hc.addLayout(mode_row)
+
+        # Video URL / File quick-import bar (visible in Video Note-Taker mode)
+        self.video_bar = QWidget(self.hero_card)
+        vb_lay = QHBoxLayout(self.video_bar)
+        vb_lay.setContentsMargins(0, 0, 0, 0)
+        vb_lay.setSpacing(8)
+        self.url_input = LineEdit(self.video_bar)
+        self.url_input.setPlaceholderText("Paste YouTube or video URL (https://...) to generate 3 note files...")
+        self.url_input.setClearButtonEnabled(True)
+        self.btn_from_url = PrimaryPushButton(FIF.LINK, "Notes from URL", self.video_bar)
+        self.btn_from_video = PushButton(FIF.VIDEO, "Open Video File", self.video_bar)
+        vb_lay.addWidget(self.url_input, 1)
+        vb_lay.addWidget(self.btn_from_url)
+        vb_lay.addWidget(self.btn_from_video)
+        hc.addWidget(self.video_bar)
+
         # Audio Source Selector
         src_row = QHBoxLayout()
         src_row.addWidget(StrongBodyLabel("Audio Source", self.hero_card))
@@ -172,7 +207,8 @@ class ListenerPage(QWidget):
         tx_lay.setContentsMargins(16, 12, 16, 12)
         tx_lay.setSpacing(8)
         tx_head = QHBoxLayout()
-        tx_head.addWidget(StrongBodyLabel("Live Transcript (Auto-Diarized)", tx_card))
+        self.tx_title = StrongBodyLabel("Live Transcript (Auto-Diarized)", tx_card)
+        tx_head.addWidget(self.tx_title)
         tx_head.addStretch(1)
         self.spk_count_lbl = CaptionLabel("0 speakers detected", tx_card)
         tx_head.addWidget(self.spk_count_lbl)
@@ -191,7 +227,10 @@ class ListenerPage(QWidget):
         self.btn_pause.clicked.connect(self.ctrl.toggle_pause)
         self.btn_stop.clicked.connect(self.ctrl.stop_and_save_async)
         self.btn_tray.clicked.connect(self._hide_to_tray_cb)
-        self.btn_import.clicked.connect(self._pick_wav)
+        self.btn_import.clicked.connect(self._pick_media)
+        self.btn_from_url.clicked.connect(self._import_video_url)
+        self.btn_from_video.clicked.connect(self._pick_media)
+        self.url_input.returnPressed.connect(self._import_video_url)
 
         ctrl.state_changed.connect(self.refresh)
         ctrl.rms_changed.connect(self._on_rms)
@@ -210,16 +249,28 @@ class ListenerPage(QWidget):
             f"padding: 4px 12px; font-weight: 600; font-size: 12px;"
         )
 
+    def _select_app_mode(self, mode: AppMode) -> None:
+        self.ctrl.set_note_mode(mode)
+        self._last_seg_count = -1
+        self.refresh()
+
     def _select_mode(self, mode: AudioCaptureMode) -> None:
         self.ctrl.set_capture_mode(mode)
         self.refresh()
 
-    def _pick_wav(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select Meeting .WAV Audio", "", "WAV Audio (*.wav)"
-        )
+    def _pick_media(self) -> None:
+        is_video = self.ctrl.settings.note_mode == AppMode.VIDEO
+        title = "Select Video or Audio File" if is_video else "Select Meeting Audio/Video File"
+        path, _ = QFileDialog.getOpenFileName(self, title, "", MEDIA_FILE_FILTER)
         if path:
-            self.ctrl.import_wav_async(path)
+            self.ctrl.import_media_async(path)
+
+    def _import_video_url(self) -> None:
+        url = self.url_input.text().strip()
+        if not url:
+            InfoBar.warning("Video URL Required", "Paste a YouTube or video URL first.", parent=self, duration=3000)
+            return
+        self.ctrl.import_media_async(url, force_video_mode=True)
 
     def _on_rms(self, rms: float) -> None:
         val = int(max(2, min(100, rms * 450)))
@@ -233,6 +284,7 @@ class ListenerPage(QWidget):
     def refresh(self) -> None:
         s = self.ctrl.settings
         st = self.ctrl.status
+        is_video = s.note_mode == AppMode.VIDEO
         is_active = st in (
             ListenerStatus.LISTENING,
             ListenerStatus.PAUSED,
@@ -244,12 +296,19 @@ class ListenerPage(QWidget):
         if not self.ctrl.is_downloading:
             self.setup_progress.hide()
             self.setup_desc.setText(
-                f"Selected: {spec.display_name} ({spec.size_label}) + 25 MB WeSpeaker Voiceprint ID."
+                f"Selected: {spec.display_name} ({spec.size_label}) + 38 MB NVIDIA TitaNet Speaker ID."
             )
             self.btn_download.setText(f"Download Models ({spec.size_label})")
             self.btn_download.setEnabled(True)
         else:
             self.btn_download.setEnabled(False)
+
+        self.mode_seg.setCurrentItem(s.note_mode.value)
+        self.mode_seg.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
+        self.video_bar.setVisible(is_video)
+        self.url_input.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
+        self.btn_from_url.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
+        self.btn_from_video.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
 
         self.source_seg.setCurrentItem(s.capture_mode.value)
         self.source_seg.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
@@ -274,33 +333,50 @@ class ListenerPage(QWidget):
         self.timer_label.setText(f"{hh:02d}:{mm:02d}:{ss:02d}")
 
         if st == ListenerStatus.IDLE:
-            self.status_title.setText("Ready to Listen")
-            self.status_sub.setText(self.ctrl.status_banner or "Idle — click Start when your meeting begins")
+            self.status_title.setText(
+                "Video / YouTube Note-Taker Ready" if is_video else "Meeting Notes Taker Ready"
+            )
+            self.status_sub.setText(
+                self.ctrl.status_banner
+                or (
+                    "Play any video on your PC, paste a YouTube URL, or open a local video file."
+                    if is_video
+                    else "Idle — click Start when your meeting begins"
+                )
+            )
             self.status_pill.setText("Ready")
             self._apply_pill_style("#94A3B8")
         elif st == ListenerStatus.STANDBY:
             self.status_title.setText("Standby Auto-Detect Active")
-            self.status_sub.setText("Waiting for meeting speech to start automatically...")
+            self.status_sub.setText("Waiting for audio playback or speech to start automatically...")
             self.status_pill.setText("Standby")
             self._apply_pill_style("#14B8A6")
         elif st == ListenerStatus.LISTENING:
-            self.status_title.setText("Recording & Identifying Speakers")
+            self.status_title.setText(
+                "Capturing Continuous Video Notes" if is_video else "Recording & Identifying Speakers"
+            )
             self.status_sub.setText(
-                f"{len(self.ctrl.segments)} utterances  •  {self.ctrl.status_banner}"
+                f"{len(self.ctrl.segments)} segments  •  {self.ctrl.status_banner}"
             )
             self.status_pill.setText("Recording")
             self._apply_pill_style("#EF4444")
         elif st == ListenerStatus.PAUSED:
-            self.status_title.setText("Listener Paused")
+            self.status_title.setText("Note-Taker Paused")
             self.status_sub.setText(f"Paused at {hh:02d}:{mm:02d}:{ss:02d} — click Resume to continue")
             self.status_pill.setText("Paused")
             self._apply_pill_style("#F59E0B")
         elif st == ListenerStatus.PROCESSING:
-            self.status_title.setText("Generating Summary & Speaker Notes...")
+            self.status_title.setText(
+                "Generating Video Summary & 3 Note Files..."
+                if is_video
+                else "Generating Summary & Speaker Notes..."
+            )
             self.status_sub.setText(self.ctrl.status_banner or "Saving 3 Markdown files...")
             self.status_pill.setText("Processing")
             self._apply_pill_style("#6366F1")
 
+        self.btn_start.setText("Start Video Listener" if is_video else "Start Meeting Listener")
+        self.btn_import.setText("Import Video / Audio" if is_video else "Import Audio / Video")
         self.btn_start.setVisible(not is_active and st != ListenerStatus.PROCESSING)
         self.btn_pause.setVisible(is_active)
         self.btn_stop.setVisible(is_active)
@@ -315,13 +391,21 @@ class ListenerPage(QWidget):
             self.btn_pause.setText("Pause Listening")
 
         profiles = self.ctrl.live_speaker_profiles()
-        real_speakers = [k for k in profiles if k != "spk_uncertain"]
-        self.spk_count_lbl.setText(
-            f"{len(real_speakers)} speaker{'s' if len(real_speakers) != 1 else ''} detected"
-        )
+        if is_video:
+            self.tx_title.setText("Live Video Notes (No Speaker Labels)")
+            self.spk_count_lbl.setText("Video Note Mode")
+        else:
+            self.tx_title.setText("Live Transcript (Auto-Diarized)")
+            real_speakers = [k for k in profiles if k != "spk_uncertain"]
+            self.spk_count_lbl.setText(
+                f"{len(real_speakers)} speaker{'s' if len(real_speakers) != 1 else ''} detected"
+            )
 
         if len(self.ctrl.segments) != self._last_seg_count:
             self._last_seg_count = len(self.ctrl.segments)
             self.transcript_feed.set_segments(
-                self.ctrl.segments, profiles=profiles, scroll_to_bottom=True
+                self.ctrl.segments,
+                profiles=profiles,
+                scroll_to_bottom=True,
+                show_speakers=not is_video,
             )

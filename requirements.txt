@@ -4,5 +4,6 @@ sherpa-onnx>=1.10.0
 PyAudioWPatch>=0.2.12.6
 numpy>=1.26.0
 requests>=2.31.0
+yt-dlp>=2024.10.0
 pytest>=8.0.0
 pyinstaller>=6.6.0

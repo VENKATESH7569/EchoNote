@@ -62,21 +62,29 @@ class MeetingStorage:
         return draft
 
     def write_incremental_notes(
-        self, folder: Path, started_at: datetime, segments: list[TranscriptSegment]
+        self,
+        folder: Path,
+        started_at: datetime,
+        segments: list[TranscriptSegment],
+        note_mode: str = "meeting",
     ) -> None:
+        is_video = note_mode == "video"
         lines = [
-            "# Full Meeting Notes (Live Recording)",
+            f"# {'Complete Video Notes (Live)' if is_video else 'Full Meeting Notes (Live Recording)'}",
             "",
             f"- **Date:** {started_at.strftime('%Y-%m-%d %H:%M')}",
             f"- **Segments Captured:** {len(segments)}",
             "",
             "---",
             "",
-            "## Chronological Transcript",
+            f"## {'Continuous Video Notes' if is_video else 'Chronological Transcript'}",
             "",
         ]
         for seg in segments:
-            lines.append(f"- **[{seg.clock_str}] {seg.speaker_label}:** {seg.text}")
+            if is_video or not seg.speaker_label:
+                lines.append(f"- **[{seg.clock_str}]** {seg.text}")
+            else:
+                lines.append(f"- **[{seg.clock_str}] {seg.speaker_label}:** {seg.text}")
         (folder / FILE_FULL).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     @staticmethod
@@ -129,9 +137,13 @@ class MeetingStorage:
         speakers: dict[str, SpeakerProfile] | None = None,
         audio_wav_path: str | None = None,
         custom_root: str = "",
+        note_mode: str = "meeting",
     ) -> MeetingRecord:
         root = self.resolve_root(custom_root)
-        resolved_speakers = self.ensure_speaker_profiles(segments, speakers)
+        is_video = note_mode == "video"
+        resolved_speakers = (
+            {} if is_video else self.ensure_speaker_profiles(segments, speakers)
+        )
 
         if draft_folder and (draft_folder / FILE_META).exists():
             # Preserve existing folder when updating an already finalized meeting
@@ -173,15 +185,20 @@ class MeetingStorage:
                 analysis.engine_used,
                 segments,
                 resolved_speakers,
+                note_mode=note_mode,
             ),
             encoding="utf-8",
         )
         summary_file.write_text(
-            self._build_summary_md(analysis.meeting_title, started_at, duration_s, analysis),
+            self._build_summary_md(
+                analysis.meeting_title, started_at, duration_s, analysis, note_mode=note_mode
+            ),
             encoding="utf-8",
         )
         highlights_file.write_text(
-            self._build_highlights_md(analysis.meeting_title, started_at, analysis),
+            self._build_highlights_md(
+                analysis.meeting_title, started_at, analysis, note_mode=note_mode
+            ),
             encoding="utf-8",
         )
 
@@ -198,6 +215,7 @@ class MeetingStorage:
             full_notes_path=str(full_file),
             summary_path=str(summary_file),
             highlights_path=str(highlights_file),
+            note_mode=note_mode,
             audio_wav_path=resolved_wav,
             segments=segments,
             speakers=resolved_speakers,
@@ -314,6 +332,7 @@ class MeetingStorage:
             ),
             speakers=updated_speakers,
             audio_wav_path=record.audio_wav_path,
+            note_mode=record.note_mode,
         )
 
     @staticmethod
@@ -342,7 +361,8 @@ class MeetingStorage:
                         if isinstance(v, dict)
                     }
                     segs = [TranscriptSegment(**s) for s in raw.pop("segments", [])]
-                    speakers = self.ensure_speaker_profiles(segs, speakers)
+                    mode = raw.get("note_mode", "meeting")
+                    speakers = {} if mode == "video" else self.ensure_speaker_profiles(segs, speakers)
                     records.append(MeetingRecord(**raw, segments=segs, speakers=speakers))
                 except Exception:
                     pass
@@ -358,42 +378,63 @@ class MeetingStorage:
         engine: str,
         segments: list[TranscriptSegment],
         speakers: dict[str, SpeakerProfile],
+        note_mode: str = "meeting",
     ) -> str:
+        is_video = note_mode == "video"
         spk_names = [
             p.display_name
             for k, p in speakers.items()
             if k != UNCERTAIN_SPEAKER_ID
         ]
         lines = [
-            f"# {title} — Full Meeting Notes",
+            f"# {title} — {'Complete Video Notes' if is_video else 'Full Meeting Notes'}",
             "",
             f"- **Started:** {started.strftime('%Y-%m-%d %H:%M:%S')}",
             f"- **Ended:** {ended.strftime('%Y-%m-%d %H:%M:%S')}",
             f"- **Duration:** {_fmt_duration(duration_s)}",
+            f"- **Mode:** {'Video / YouTube Note-Taker' if is_video else 'Meeting Notes Taker'}",
             f"- **AI Engine:** {engine}",
-            f"- **Speakers Detected:** {', '.join(spk_names) if spk_names else 'None'}",
-            f"- **Total Utterances:** {len(segments)}",
+        ]
+        if not is_video:
+            lines.append(f"- **Speakers Detected:** {', '.join(spk_names) if spk_names else 'None'}")
+        lines.extend([
+            f"- **Total Segments:** {len(segments)}",
             "",
             "---",
             "",
-            "## Complete Transcript",
+            f"## {'Timestamped Video Notes' if is_video else 'Complete Transcript'}",
             "",
-        ]
+        ])
         if not segments:
-            lines.append("_No speech transcript was recorded._")
+            lines.append("_No speech content was recorded._")
         else:
             for s in segments:
-                label = speakers[s.speaker_id].display_name if s.speaker_id in speakers else s.speaker_label
-                lines.append(f"- **[{s.clock_str}] {label}:** {s.text}")
-            lines.extend(["", "---", "", "## Continuous Notes", "", " ".join(s.text.strip() for s in segments)])
+                if is_video or not s.speaker_label:
+                    lines.append(f"- **[{s.clock_str}]** {s.text}")
+                else:
+                    label = speakers[s.speaker_id].display_name if s.speaker_id in speakers else s.speaker_label
+                    lines.append(f"- **[{s.clock_str}] {label}:** {s.text}")
+            lines.extend([
+                "",
+                "---",
+                "",
+                f"## {'Continuous Video Notes' if is_video else 'Continuous Notes'}",
+                "",
+                " ".join(s.text.strip() for s in segments),
+            ])
         return "\n".join(lines) + "\n"
 
     @staticmethod
     def _build_summary_md(
-        title: str, started: datetime, duration_s: int, analysis: MeetingAnalysis
+        title: str,
+        started: datetime,
+        duration_s: int,
+        analysis: MeetingAnalysis,
+        note_mode: str = "meeting",
     ) -> str:
+        is_video = note_mode == "video"
         lines = [
-            f"# {title} — Meeting Summary",
+            f"# {title} — {'Video Summary' if is_video else 'Meeting Summary'}",
             "",
             f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
             f"- **Duration:** {_fmt_duration(duration_s)}",
@@ -403,11 +444,11 @@ class MeetingStorage:
             "",
             analysis.executive_summary,
             "",
-            "## Key Topics Discussed",
+            f"## {'Key Topics Covered' if is_video else 'Key Topics Discussed'}",
             "",
             *(f"- {t}" for t in analysis.topics_discussed),
             "",
-            "## Decisions Made",
+            f"## {'Key Conclusions & Insights' if is_video else 'Decisions Made'}",
             "",
             *(f"- {d}" for d in analysis.decisions_made),
         ]
@@ -415,10 +456,14 @@ class MeetingStorage:
 
     @staticmethod
     def _build_highlights_md(
-        title: str, started: datetime, analysis: MeetingAnalysis
+        title: str,
+        started: datetime,
+        analysis: MeetingAnalysis,
+        note_mode: str = "meeting",
     ) -> str:
+        is_video = note_mode == "video"
         lines = [
-            f"# {title} — Important Points & Things To Do",
+            f"# {title} — {'Key Takeaways & Actionable Steps' if is_video else 'Important Points & Things To Do'}",
             "",
             f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
             f"- **Generated By:** {analysis.engine_used}",
@@ -427,10 +472,15 @@ class MeetingStorage:
             "",
             *(f"- **{p}**" for p in analysis.important_points),
             "",
-            "## Things To Do (Action Items)",
+            f"## {'Follow-Ups & Practical Steps' if is_video else 'Things To Do (Action Items)'}",
             "",
             *(f"- [ ] {a}" for a in analysis.action_items),
         ]
         if analysis.risks_and_blockers:
-            lines.extend(["", "## Risks & Blockers", "", *(f"- {r}" for r in analysis.risks_and_blockers)])
+            lines.extend([
+                "",
+                f"## {'Caveats & Considerations' if is_video else 'Risks & Blockers'}",
+                "",
+                *(f"- {r}" for r in analysis.risks_and_blockers),
+            ])
         return "\n".join(lines) + "\n"

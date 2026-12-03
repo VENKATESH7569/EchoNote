@@ -11,8 +11,14 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .asr_engine import AsrEngine
 from .audio_capture import AudioChunk, WindowsAudioCapture
+from .media_extractor import (
+    download_video_url_audio,
+    extract_audio_from_media,
+    is_media_url,
+)
 from .model_manager import ASR_PRESETS, ModelManager
 from .models import (
+    AppMode,
     AudioCaptureMode,
     EchoNoteSettings,
     ListenerStatus,
@@ -98,6 +104,21 @@ class EchoNoteController(QObject):
 
     def live_speaker_profiles(self) -> dict[str, SpeakerProfile]:
         return self.asr.get_detected_speakers()
+
+    def set_note_mode(self, mode: AppMode) -> None:
+        if self.status in (
+            ListenerStatus.LISTENING,
+            ListenerStatus.PAUSED,
+            ListenerStatus.STANDBY,
+            ListenerStatus.PROCESSING,
+        ):
+            return
+        self.settings.note_mode = mode
+        if mode == AppMode.VIDEO and self.settings.capture_mode == AudioCaptureMode.SYSTEM_AND_MIC:
+            # Video/YouTube notes should ignore room mic by default unless user explicitly chooses mic
+            self.settings.capture_mode = AudioCaptureMode.SYSTEM_ONLY
+        self.settings.save()
+        self.state_changed.emit()
 
     def set_capture_mode(self, mode: AudioCaptureMode) -> None:
         if self.status in (ListenerStatus.LISTENING, ListenerStatus.PAUSED, ListenerStatus.STANDBY):
@@ -284,11 +305,13 @@ class EchoNoteController(QObject):
                 self.state_changed.emit()
                 return
 
+            is_video = self.settings.note_mode == AppMode.VIDEO
+            diarize = (not is_video) and self.settings.enable_speaker_diarization
             if self.asr.is_ready:
                 rem = self.asr.flush_all(
                     groq_api_key=self.settings.groq_api_key,
                     use_groq_boost=self.settings.use_groq_stt_boost,
-                    enable_diarization=self.settings.enable_speaker_diarization,
+                    enable_diarization=diarize,
                 )
                 for r in rem:
                     seg = TranscriptSegment(
@@ -303,8 +326,8 @@ class EchoNoteController(QObject):
                     self.transcript_added.emit(seg)
 
             segs_copy = list(self.segments)
-            speakers = self.asr.get_detected_speakers()
-            analysis = self.summarizer.analyze(segs_copy, self.settings)
+            speakers = {} if is_video else self.asr.get_detected_speakers()
+            analysis = self.summarizer.analyze(segs_copy, self.settings, video_mode=is_video)
             record = self.storage.save_final_meeting(
                 draft_folder=self._draft_folder,
                 started_at=self._session_start,
@@ -314,6 +337,7 @@ class EchoNoteController(QObject):
                 speakers=speakers,
                 audio_wav_path=str(self._wav_path) if self._wav_path else None,
                 custom_root=self.settings.custom_meetings_root,
+                note_mode=self.settings.note_mode.value,
             )
 
             self._draft_folder = None
@@ -324,23 +348,40 @@ class EchoNoteController(QObject):
             self.current_rms = 0.0
             self.rms_changed.emit(0.0)
             self.status = ListenerStatus.IDLE
-            self._set_banner(f'Saved "{record.title}" ({len(record.speakers)} speakers)')
+            if is_video:
+                self._set_banner(f'Saved Video Notes "{record.title}" (3 Markdown files)')
+            else:
+                self._set_banner(f'Saved "{record.title}" ({len(record.speakers)} speakers)')
             self.refresh_library()
             self.meeting_saved.emit(record)
-            if record.speakers and record.segments:
+            if (not is_video) and record.speakers and record.segments:
                 self.speakers_review_requested.emit(record)
             self.state_changed.emit()
 
         threading.Thread(target=job, daemon=True).start()
 
     def import_wav_async(self, wav_path: str) -> None:
+        self.import_media_async(wav_path)
+
+    def import_media_async(self, source: str, force_video_mode: bool | None = None) -> None:
         if self.status != ListenerStatus.IDLE:
             return
         self.status = ListenerStatus.PROCESSING
-        self._set_banner("Transcribing & diarizing WAV recording...")
+        is_url = is_media_url(source)
+        is_video = (
+            (self.settings.note_mode == AppMode.VIDEO)
+            if force_video_mode is None
+            else force_video_mode
+        )
+        self._set_banner(
+            "Downloading YouTube/video audio..."
+            if is_url
+            else ("Extracting video/audio notes..." if is_video else "Transcribing & diarizing audio...")
+        )
         self.state_changed.emit()
 
         def job() -> None:
+            temp_dl: Path | None = None
             try:
                 if not self.asr.is_ready:
                     resolved = self.model_manager.resolve_preset(self.settings.asr_preset)
@@ -348,20 +389,38 @@ class EchoNoteController(QObject):
                         raise RuntimeError("Download a speech model in AI & Models first.")
                     self.asr.load_models(resolved)
 
-                res = self.asr.transcribe_wav_file(
-                    wav_path,
+                media_path = source.strip()
+                title_hint = ""
+                if is_url:
+                    temp_dl, title_hint = download_video_url_audio(
+                        media_path,
+                        on_progress=lambda _p, msg: self._set_banner(msg),
+                    )
+                    media_path = str(temp_dl)
+
+                samples, extracted_title = extract_audio_from_media(
+                    media_path,
+                    on_progress=lambda _p, msg: self._set_banner(msg),
+                )
+                if not title_hint and is_video:
+                    title_hint = extracted_title
+
+                diarize = (not is_video) and self.settings.enable_speaker_diarization
+                res = self.asr.transcribe_samples(
+                    samples,
                     on_progress=lambda p: self._set_banner(
-                        f"Transcribing & identifying speakers ({int(p * 100)}%)..."
+                        f"{'Generating video notes' if is_video else 'Transcribing & identifying speakers'} ({int(p * 100)}%)..."
                     ),
                     groq_api_key=self.settings.groq_api_key,
                     use_groq_boost=self.settings.use_groq_stt_boost,
-                    enable_diarization=self.settings.enable_speaker_diarization,
+                    enable_diarization=diarize,
+                    source="video" if is_video else "file",
                 )
                 now = datetime.now()
                 segs = [
                     TranscriptSegment(
                         timestamp=now.isoformat(),
-                        source="file",
+                        source=r.source,
                         speaker_id=r.speaker_id,
                         speaker_label=r.speaker_label,
                         confidence=r.confidence,
@@ -370,9 +429,11 @@ class EchoNoteController(QObject):
                     for r in res
                 ]
                 self.segments = list(segs)
-                speakers = self.asr.get_detected_speakers()
-                self._set_banner("Generating summary & important points...")
-                analysis = self.summarizer.analyze(segs, self.settings)
+                speakers = {} if is_video else self.asr.get_detected_speakers()
+                self._set_banner("Generating structured 3-file summary & highlights...")
+                analysis = self.summarizer.analyze(
+                    segs, self.settings, title_hint=title_hint, video_mode=is_video
+                )
                 record = self.storage.save_final_meeting(
                     draft_folder=None,
                     started_at=now,
@@ -380,18 +441,21 @@ class EchoNoteController(QObject):
                     segments=segs,
                     analysis=analysis,
                     speakers=speakers,
-                    audio_wav_path=wav_path,
+                    audio_wav_path=media_path if Path(media_path).suffix.lower() == ".wav" else None,
                     custom_root=self.settings.custom_meetings_root,
+                    note_mode=AppMode.VIDEO.value if is_video else AppMode.MEETING.value,
                 )
                 self._set_banner(f'Saved 3 files in "{record.folder_name}"')
                 self.refresh_library()
                 self.meeting_saved.emit(record)
-                if record.speakers and record.segments:
+                if (not is_video) and record.speakers and record.segments:
                     self.speakers_review_requested.emit(record)
             except Exception as exc:
                 self.error_occurred.emit(str(exc))
                 self._set_banner(f"Import failed: {exc}")
             finally:
+                if temp_dl is not None:
+                    shutil.rmtree(temp_dl.parent, ignore_errors=True)
                 self.status = ListenerStatus.IDLE
                 self.state_changed.emit()
 
@@ -469,8 +533,23 @@ class EchoNoteController(QObject):
         shutil.rmtree(record.folder_path, ignore_errors=True)
         self.refresh_library()
 
+    def flush_ui_library(self) -> int:
+        """Hides all currently visible meeting folders from the UI without deleting files on disk."""
+        hidden = set(self.settings.hidden_meeting_folders)
+        count = 0
+        for rec in self.meetings:
+            if rec.folder_name not in hidden:
+                hidden.add(rec.folder_name)
+                count += 1
+        self.settings.hidden_meeting_folders = sorted(hidden)
+        self.settings.save()
+        self.refresh_library()
+        return count
+
     def refresh_library(self) -> None:
-        self.meetings = self.storage.load_all(self.settings.custom_meetings_root)
+        all_records = self.storage.load_all(self.settings.custom_meetings_root)
+        hidden = set(self.settings.hidden_meeting_folders)
+        self.meetings = [r for r in all_records if r.folder_name not in hidden]
         self.library_updated.emit(self.meetings)
 
     def _enqueue_chunk(self, chunk: AudioChunk) -> None:
@@ -530,13 +609,14 @@ class EchoNoteController(QObject):
         if chunk.rms >= 0.014:
             self._last_speech_time = datetime.now()
 
+        diarize = (self.settings.note_mode != AppMode.VIDEO) and self.settings.enable_speaker_diarization
         if self.asr.is_ready and chunk.pcm16:
             recognized = self.asr.process_pcm16_chunk(
                 chunk.source,
                 chunk.pcm16,
                 groq_api_key=self.settings.groq_api_key,
                 use_groq_boost=self.settings.use_groq_stt_boost,
-                enable_diarization=self.settings.enable_speaker_diarization,
+                enable_diarization=diarize,
             )
             if recognized:
                 self._last_speech_time = datetime.now()
@@ -553,7 +633,10 @@ class EchoNoteController(QObject):
                     self.transcript_added.emit(seg)
                 if self._draft_folder and self._session_start:
                     self.storage.write_incremental_notes(
-                        self._draft_folder, self._session_start, self.segments
+                        self._draft_folder,
+                        self._session_start,
+                        self.segments,
+                        note_mode=self.settings.note_mode.value,
                     )
                 self.state_changed.emit()
 

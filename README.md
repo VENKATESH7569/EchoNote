@@ -8,15 +8,12 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 ---
 
-## Key Features (Windows Edition)
+## Key Features (Windows Edition — v1.0.2)
 
-- **Real-Time Neural Speaker Diarization**:
-  - Automatically detects and distinguishes speakers by voice (`Person 1`, `Person 2`, ..., without requiring participant counts upfront) using **WeSpeaker ResNet34-LM** embeddings + **Silero VAD** turn-change splitting.
-  - Protects against noisy or ambiguous clips by marking uncertain segments cleanly instead of inventing false speakers.
-- **Post-Meeting "Manage Speakers" Workflow**:
-  - Automatically opens **Manage Speakers** when a meeting finishes (**Apply Changes** or **Skip for Now**).
-  - Globally updates renamed speakers (`Person 1` -> `Venkatesh`, etc.) across the full transcript, executive summary, action items, saved `meeting_meta.json`, and combined Markdown exports — without modifying original spoken words.
-  - Supports **re-editing speaker names** later inside **Meetings Library** and **correcting individual segment speakers**.
+- **Two Switchable Modes**:
+  - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ..., no participant count needed upfront) + post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files & exports, and per-segment speaker reassignment.
+  - **Video / YouTube Note-Taker**: Paste a YouTube/video URL, import recorded video/audio files (`.mp4`, `.mkv`, `.webm`, `.mov`, `.wav`, `.mp3`, `.m4a`), or record live playback to generate complete **3-file Video Notes** without speaker/person transcript labels.
+  - **Flush UI Library**: One-click **Flush UI** clears all displayed meeting/video items from the app sidebar without deleting any saved folders or Markdown files from disk.
 - **Top Free Speech-to-Text Models**:
   - Defaults to **NVIDIA Parakeet TDT 0.6B v2** (offline English leader), alongside **Parakeet TDT v3**, **OpenAI Whisper Large-v3-Turbo**, **Moonshine v2 Base/Tiny EN**, and optional free-tier **Groq Whisper** boost.
 - **Strict Audio Source Control & Background Tray**:

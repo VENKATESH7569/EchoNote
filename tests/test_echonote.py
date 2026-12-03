@@ -511,6 +511,112 @@ def test_ui_main_window_and_manage_speakers_dialog_render(tmp_path: Path, qapp) 
     win.quit_app()
 
 
+def test_video_note_taker_mode_3files_without_speakers_and_ui_switch(tmp_path: Path, qapp) -> None:
+    """Verifies switching between Meeting Mode and Video Note-Taker Mode, media extraction, and 3 speaker-free files."""
+    from echonote.media_extractor import extract_audio_from_media, is_media_url
+    from echonote.models import AppMode
+    from echonote.ui.main_window import EchoNoteMainWindow
+
+    assert is_media_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert not is_media_url(r"C:\Videos\lecture.mp4")
+
+    # Test QAudioDecoder / WAV extraction path
+    test_wav = tmp_path / "course_intro.wav"
+    _write_wav_16k(test_wav, _synth_voice_tone([180.0, 420.0, 960.0], 1.5))
+    samples, hint = extract_audio_from_media(str(test_wav))
+    assert len(samples) > 16000
+    assert hint == "course intro"
+
+    storage = MeetingStorage()
+    summarizer = SummarizerService()
+    settings = EchoNoteSettings(custom_meetings_root=str(tmp_path), note_mode=AppMode.VIDEO)
+    now = datetime(2026, 12, 3, 11, 0, 0)
+
+    video_segs = [
+        TranscriptSegment(
+            timestamp=now.isoformat(),
+            source="video",
+            speaker_id="",
+            speaker_label="",
+            text="In this tutorial, we explain how indexes speed up relational database queries.",
+        ),
+        TranscriptSegment(
+            timestamp=(now + timedelta(seconds=12)).isoformat(),
+            source="video",
+            speaker_id="",
+            speaker_label="",
+            text="Make sure to benchmark B-tree lookups and remember to avoid over-indexing write-heavy tables.",
+        ),
+    ]
+    analysis = summarizer.analyze(video_segs, settings, title_hint="Database Indexing Course", video_mode=True)
+    rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=now,
+        ended_at=now + timedelta(minutes=4),
+        segments=video_segs,
+        analysis=analysis,
+        speakers={},
+        custom_root=str(tmp_path),
+        note_mode=AppMode.VIDEO.value,
+    )
+
+    assert rec.note_mode == "video"
+    assert rec.speakers == {}
+    full_md = Path(rec.full_notes_path).read_text(encoding="utf-8")
+    summary_md = Path(rec.summary_path).read_text(encoding="utf-8")
+    highlights_md = Path(rec.highlights_path).read_text(encoding="utf-8")
+
+    assert "Complete Video Notes" in full_md
+    assert "Person 1:" not in full_md
+    assert "Owner:" not in highlights_md
+    assert "Executive Summary" in summary_md
+    assert "Follow-Ups" in highlights_md
+
+    # Verify reopening preserves video note_mode cleanly and Controller/UI mode switching works
+    reopened = storage.load_all(str(tmp_path))
+    assert len(reopened) == 1 and reopened[0].note_mode == "video"
+
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = EchoNoteSettings(custom_meetings_root=str(tmp_path), note_mode=AppMode.MEETING)
+    ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
+    win = EchoNoteMainWindow(ctrl)
+    win.show()
+    qapp.processEvents()
+
+    assert "v1.0.2" in win.windowTitle()
+    ctrl.set_note_mode(AppMode.VIDEO)
+    win.listener_page.refresh()
+    qapp.processEvents()
+    assert ctrl.settings.note_mode == AppMode.VIDEO
+    assert ctrl.settings.capture_mode == AudioCaptureMode.SYSTEM_ONLY
+    assert win.listener_page.video_bar.isVisible()
+
+    ctrl.set_note_mode(AppMode.MEETING)
+    win.listener_page.refresh()
+    qapp.processEvents()
+    assert ctrl.settings.note_mode == AppMode.MEETING
+    assert not win.listener_page.video_bar.isVisible()
+
+    win.library_page.select_meeting_by_id(rec.id)
+    qapp.processEvents()
+    assert not win.library_page.doc_tabs.items["speakers"].isVisible()
+
+    # Flush UI removes items from the UI list ONLY while leaving disk folders intact
+    assert win.library_page.list_widget.count() == 1
+    win.library_page.btn_flush_ui.click()
+    qapp.processEvents()
+    assert win.library_page.list_widget.count() == 0
+    assert Path(rec.folder_path).exists() and Path(rec.full_notes_path).exists()
+
+    # Reopening respects persisted hidden_meeting_folders while still allowing newly saved notes
+    ctrl2 = EchoNoteController(storage=storage)
+    ctrl2.settings = ctrl.settings
+    ctrl2.refresh_library()
+    assert len(ctrl2.meetings) == 0
+
+    win.quit_app()
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

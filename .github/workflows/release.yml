@@ -81,12 +81,13 @@ jobs:
           name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
           generate_release_notes: true
           body: |
-            ## What's New in EchoNote (Windows Fluent Python Edition + Android)
+            ## What's New in EchoNote v1.0.2 (Windows Fluent Python Edition + Android)
 
-            - **Real-Time Neural Speaker Diarization (`Person 1`, `Person 2`, ...)**: powered by **WeSpeaker ResNet34-LM** voice embeddings + **Silero VAD** turn-change splitting and uncertainty protection (`Uncertain` badge on noisy/ambiguous audio).
-            - **Post-Meeting "Manage Speakers" Workflow**: automatically prompts after every meeting ends with **Apply Changes** and **Skip for Now**, updates speaker names globally across `01_Full_Meeting_Notes.md`, `02_Meeting_Summary.md`, `03_Important_Points_And_Todos.md`, and Markdown exports, and supports per-segment speaker reassignment in Library.
-            - **Fluent Windows Desktop Redesign**: clean PySide6 Fluent dark UI with color-coded speaker badges, timestamps, live status badges (`Ready`, `Standby`, `Recording`, `Paused`, `Processing`), Audio Source isolation (**System Only** / **System + Mic** / **Mic Only**), and reliable System Tray hide/restore.
-            - **Top Free Offline Speech-to-Text**: defaults to **NVIDIA Parakeet TDT 0.6B v2** (with Whisper Large-v3-Turbo and Moonshine v2 presets, plus optional Groq Whisper Large-v3-Turbo boost).
+            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker**:
+              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment.
+              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL, import recorded video files (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`, `.mp3`, `.m4a`, `.wav`), or record live System Audio playback to create speaker-free continuous **3-file Video Notes** (`01_Full_Meeting_Notes.md`, `02_Meeting_Summary.md`, `03_Important_Points_And_Todos.md`) without speaker transcripts.
+            - **Fluent Windows Desktop UI**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), color-coded speaker badges, Audio Source isolation (**System Only** / **System + Mic** / **Mic Only**), and System Tray minimize/restore.
+            - **Top Free Offline Speech-to-Text**: Defaults to **NVIDIA Parakeet TDT 0.6B v2** (with Whisper Large-v3-Turbo & Moonshine v2 presets, plus optional Groq Whisper boost).
           files: |
             artifacts/EchoNote-Windows/*.exe
             artifacts/EchoNote-Windows/*.zip

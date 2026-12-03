@@ -294,8 +294,8 @@ class AsrEngine:
                 assign = self.diarizer.identify(turn, source=source)
                 sid, slabel, conf = assign.speaker_id, assign.speaker_label, assign.confidence
             else:
-                sid = "spk_1"
-                slabel = "Person 1"
+                sid = ""
+                slabel = ""
                 conf = 1.0
             out.append(
                 VadSegmentResult(
@@ -329,18 +329,18 @@ class AsrEngine:
             )
         return out
 
-    def transcribe_wav_file(
+    def transcribe_samples(
         self,
-        wav_path: str,
+        samples: np.ndarray,
         on_progress: Callable[[float], None] | None = None,
         groq_api_key: str = "",
         use_groq_boost: bool = False,
         enable_diarization: bool = True,
+        source: str = "file",
     ) -> list[VadSegmentResult]:
         if not self.is_ready or self._loaded is None:
             raise RuntimeError("Speech recognition model is not loaded yet.")
         self.diarizer.reset_session()
-        samples = read_wav_16k_mono(wav_path)
         vad = self._create_vad(self._loaded.vad_model, 120.0)
 
         for i in range(0, len(samples) - 511, 512):
@@ -360,9 +360,27 @@ class AsrEngine:
         for idx, arr in enumerate(segments):
             out.extend(
                 self._emit_turn(
-                    arr, "file", groq_api_key, use_groq_boost, enable_diarization
+                    arr, source, groq_api_key, use_groq_boost, enable_diarization
                 )
             )
             if on_progress and segments:
                 on_progress(0.45 + ((idx + 1) / len(segments)) * 0.55)
         return out
+
+    def transcribe_wav_file(
+        self,
+        wav_path: str,
+        on_progress: Callable[[float], None] | None = None,
+        groq_api_key: str = "",
+        use_groq_boost: bool = False,
+        enable_diarization: bool = True,
+    ) -> list[VadSegmentResult]:
+        samples = read_wav_16k_mono(wav_path)
+        return self.transcribe_samples(
+            samples=samples,
+            on_progress=on_progress,
+            groq_api_key=groq_api_key,
+            use_groq_boost=use_groq_boost,
+            enable_diarization=enable_diarization,
+            source="file",
+        )

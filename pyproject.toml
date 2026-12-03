@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "echonote"
-version = "1.0.1"
-description = "Open-source Windows meeting assistant with offline neural ASR, automatic voice speaker diarization, post-meeting speaker renaming, and AI 3-file summarization"
+version = "1.0.2"
+description = "Open-source Windows meeting & video note assistant with offline neural ASR, automatic voice speaker diarization, post-meeting speaker renaming, Video/YouTube Note-Taker mode, and AI 3-file summarization"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -16,6 +16,7 @@ dependencies = [
   "PyAudioWPatch>=0.2.12.6",
   "numpy>=1.26.0",
   "requests>=2.31.0",
+  "yt-dlp>=2024.10.0",
 ]
 
 [project.optional-dependencies]
