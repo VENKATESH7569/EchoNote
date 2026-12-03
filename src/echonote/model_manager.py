@@ -53,9 +53,9 @@ VAD_URL = (
 )
 SPEAKER_MODEL_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
-    "wespeaker_en_voxceleb_resnet34_LM.onnx"
+    "nemo_en_titanet_small.onnx"
 )
-SPEAKER_MODEL_FILENAME = "wespeaker_en_voxceleb_resnet34_LM.onnx"
+SPEAKER_MODEL_FILENAME = "nemo_en_titanet_small.onnx"
 
 ASR_PRESETS: dict[AsrPreset, AsrModelSpec] = {
     AsrPreset.PARAKEET_TDT_V2: AsrModelSpec(
@@ -131,21 +131,23 @@ class ModelManager:
         return roots
 
     def resolve_speaker_model(self) -> str:
-        for root in self._search_roots():
-            p = root / SPEAKER_MODEL_FILENAME
-            if p.exists() and p.stat().st_size > 1_000_000:
-                return str(p)
+        for fname in (SPEAKER_MODEL_FILENAME, "wespeaker_en_voxceleb_resnet34_LM.onnx"):
+            for root in self._search_roots():
+                p = root / fname
+                if p.exists() and p.stat().st_size > 1_000_000:
+                    return str(p)
         return ""
 
     def ensure_speaker_model(
         self, on_progress: Callable[[float, str], None] | None = None
     ) -> str:
-        existing = self.resolve_speaker_model()
-        if existing:
-            return existing
+        for root in self._search_roots():
+            p = root / SPEAKER_MODEL_FILENAME
+            if p.exists() and p.stat().st_size > 1_000_000:
+                return str(p)
         dest = self.get_models_root() / SPEAKER_MODEL_FILENAME
         if on_progress:
-            on_progress(0.05, "Downloading WeSpeaker ResNet34-LM voiceprint model (25 MB)...")
+            on_progress(0.05, "Downloading NVIDIA TitaNet Speaker ID model (38 MB)...")
         tmp = dest.with_suffix(".onnx.part")
         try:
             self._download_file(

@@ -33,10 +33,12 @@ class ModelsPage(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.viewport().setStyleSheet("background: transparent;")
         outer.addWidget(scroll)
 
         body = QWidget()
+        body.setStyleSheet("background: transparent;")
         scroll.setWidget(body)
         root = QVBoxLayout(body)
         root.setContentsMargins(24, 18, 24, 24)

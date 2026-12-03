@@ -15,15 +15,18 @@ from .models import (
 
 SAMPLE_RATE = 16000
 
-# Calibrated empirically against wespeaker_en_voxceleb_resnet34_LM.onnx:
-# - Same speaker clean: ~0.88 - 0.94
-# - Same speaker noisy: ~0.60 - 0.70
-# - Different speakers: ~0.38 - 0.56 (similar voices ~0.58 - 0.61)
-_MATCH_CONFIDENT = 0.72
-_MATCH_SOFT = 0.58
-_NEW_SPEAKER_MAX_SIM = 0.56
-_TURN_CHANGE_SIM = 0.52
+# Calibrated empirically against NeMo TitaNet-Small (with legacy WeSpeaker fallback):
+# - TitaNet same speaker (>=2.8s turn): ~0.86 - 0.97; (1.1-2.8s turn): ~0.78 - 0.86
+# - TitaNet cross speaker (different male/female): ~0.13 - 0.834
+_MATCH_CONFIDENT_LONG = 0.855
+_MATCH_SOFT_LONG = 0.833
+_NEW_SPEAKER_MAX_SIM_LONG = 0.832
+_MATCH_CONFIDENT_MED = 0.78
+_MATCH_SOFT_MED = 0.68
+_NEW_SPEAKER_MAX_SIM_MED = 0.65
+_TURN_CHANGE_SIM = 0.70
 _MIN_NEW_SPEAKER_SAMPLES = int(1.05 * SAMPLE_RATE)
+_LONG_TURN_SAMPLES = int(2.8 * SAMPLE_RATE)
 _MIN_UNCERTAIN_FALLBACK_SAMPLES = int(0.85 * SAMPLE_RATE)
 _MIN_CLEAN_RMS = 0.015
 
@@ -215,37 +218,42 @@ class SpeakerDiarizer:
             margin = best_sim - second_sim
 
             if self._extractor is not None:
-                match_confident = _MATCH_CONFIDENT
-                match_soft = _MATCH_SOFT
-                new_max_sim = _NEW_SPEAKER_MAX_SIM
+                is_long = n >= _LONG_TURN_SAMPLES
+                match_confident = _MATCH_CONFIDENT_LONG if is_long else _MATCH_CONFIDENT_MED
+                match_soft = _MATCH_SOFT_LONG if is_long else _MATCH_SOFT_MED
+                new_max_sim = _NEW_SPEAKER_MAX_SIM_LONG if is_long else _NEW_SPEAKER_MAX_SIM_MED
             else:
                 match_confident = 0.88
                 match_soft = 0.78
                 new_max_sim = 0.75
 
-            # Strong match -> assign & refine voice centroid (never corrupt centroid with noisy audio)
+            # Strong match -> assign & refine voice centroid (never corrupt centroid with noisy/short audio)
             if best_sim >= match_confident:
-                if not noisy and n >= _MIN_NEW_SPEAKER_SAMPLES and rms >= _MIN_CLEAN_RMS:
-                    self._update_centroid(best_slot, emb, alpha=0.18)
+                if not noisy and n >= _LONG_TURN_SAMPLES and rms >= _MIN_CLEAN_RMS:
+                    self._update_centroid(best_slot, emb, alpha=0.16)
                 self._last_speaker_id = best_slot.speaker_id
                 self._last_speaker_rms = rms
                 return self._build_assignment(best_slot.speaker_id, best_sim)
 
-            # Moderate match -> handles mild background noise / tonal variation
+            # Moderate match -> handles mild variation / shorter sentences without splitting known voices
             if best_sim >= match_soft:
-                if (
-                    not noisy
-                    and best_sim >= (match_soft + 0.06)
-                    and n >= _MIN_NEW_SPEAKER_SAMPLES
-                    and margin >= 0.06
-                ):
-                    self._update_centroid(best_slot, emb, alpha=0.08)
+                self._last_speaker_id = best_slot.speaker_id
+                self._last_speaker_rms = rms
+                return self._build_assignment(best_slot.speaker_id, best_sim)
+
+            # Same-speaker consecutive continuation guard (don't split a single speaker's consecutive sentences)
+            if (
+                self._last_speaker_id == best_slot.speaker_id
+                and best_sim >= (new_max_sim - 0.025)
+            ):
                 self._last_speaker_id = best_slot.speaker_id
                 self._last_speaker_rms = rms
                 return self._build_assignment(best_slot.speaker_id, best_sim)
 
             # Noisy / overlapping speech: avoid minting false speakers from noise distortion
             if noisy:
+                if best_sim >= 0.72:
+                    return self._build_assignment(best_slot.speaker_id, best_sim)
                 return self._assign_uncertain(confidence=max(0.0, best_sim))
 
             # Distinct new voice: require clean speech duration and low similarity to all known people
@@ -256,8 +264,12 @@ class SpeakerDiarizer:
             ):
                 return self._mint_new_speaker(emb, rms)
 
+            # Very short segment (< 0.85s like "Perfect."): map softly to best known speaker if clear
+            if n < _MIN_UNCERTAIN_FALLBACK_SAMPLES and best_sim >= 0.68:
+                return self._build_assignment(best_slot.speaker_id, best_sim)
+
             # Short or ambiguous clip: never force a confident wrong speaker or fake Person N
-            if n < _MIN_UNCERTAIN_FALLBACK_SAMPLES or rms < _MIN_CLEAN_RMS or margin < 0.05:
+            if n < _MIN_UNCERTAIN_FALLBACK_SAMPLES or rms < _MIN_CLEAN_RMS or margin < 0.04:
                 return self._assign_uncertain(confidence=max(0.0, best_sim))
 
             self._last_speaker_id = best_slot.speaker_id

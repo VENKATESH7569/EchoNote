@@ -140,7 +140,8 @@ class TranscriptFeedWidget(QScrollArea):
         self._editable = editable_speakers
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setStyleSheet("background: transparent;")
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setStyleSheet("background: transparent;")
 
         self._container = QWidget()
         self._container.setStyleSheet("background: transparent;")
@@ -229,10 +230,13 @@ class ManageSpeakersPanel(QWidget):
         self._rows_area = QScrollArea(self)
         self._rows_area.setWidgetResizable(True)
         self._rows_area.setFrameShape(QFrame.Shape.NoFrame)
+        self._rows_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._rows_area.viewport().setStyleSheet("background: transparent;")
         self._rows_container = QWidget()
+        self._rows_container.setStyleSheet("background: transparent;")
         self._rows_lay = QVBoxLayout(self._rows_container)
-        self._rows_lay.setContentsMargins(0, 0, 4, 0)
-        self._rows_lay.setSpacing(8)
+        self._rows_lay.setContentsMargins(0, 0, 6, 0)
+        self._rows_lay.setSpacing(10)
         self._rows_area.setWidget(self._rows_container)
         root.addWidget(self._rows_area, 1)
 
@@ -277,33 +281,41 @@ class ManageSpeakersPanel(QWidget):
             row = QFrame(self._rows_container)
             row.setObjectName("spkEditRow")
             row.setStyleSheet(
-                "#spkEditRow { background-color: rgba(255,255,255,0.03); "
-                "border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; }"
+                "#spkEditRow { background-color: #1D212B; "
+                "border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; }"
             )
             rl = QHBoxLayout(row)
-            rl.setContentsMargins(12, 8, 12, 8)
+            rl.setContentsMargins(14, 10, 14, 10)
             rl.setSpacing(12)
 
             badge = QPushButton(prof.default_label, row)
             badge.setStyleSheet(_rgba_pill_css(prof.color_hex))
-            badge.setFixedWidth(104)
+            badge.setFixedWidth(108)
 
             info_col = QVBoxLayout()
-            info_col.setSpacing(2)
+            info_col.setSpacing(3)
             cnt = counts.get(sid, 0)
-            info_col.addWidget(
-                CaptionLabel(f"{cnt} utterance{'s' if cnt != 1 else ''}", row)
-            )
+            cnt_lbl = QLabel(f"{cnt} utterance{'s' if cnt != 1 else ''}", row)
+            cnt_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px; font-weight: 600; background: transparent;")
+            info_col.addWidget(cnt_lbl)
             if sid in samples:
-                samp = CaptionLabel(f'"{samples[sid]}"', row)
+                samp = QLabel(f'"{samples[sid]}"', row)
                 samp.setWordWrap(True)
+                samp.setStyleSheet("color: #94A3B8; font-size: 11px; background: transparent;")
                 info_col.addWidget(samp)
 
             edit = LineEdit(row)
             edit.setPlaceholderText("Enter name (e.g. Venkatesh)")
             edit.setText(prof.custom_name)
             edit.setClearButtonEnabled(True)
-            edit.setFixedWidth(220)
+            edit.setFixedWidth(230)
+            edit.setMinimumHeight(34)
+            edit.setStyleSheet(
+                "LineEdit, QLineEdit { background-color: #12151C; color: #F8FAFC; "
+                "border: 1px solid #3E4658; border-radius: 6px; padding: 4px 10px; font-size: 13px; }"
+                "LineEdit:focus, QLineEdit:focus { border: 1px solid #818CF8; background-color: #0F1219; }"
+            )
+            edit.returnPressed.connect(self._emit_apply)
             self._inputs[sid] = edit
 
             rl.addWidget(badge)

@@ -126,6 +126,19 @@ class EchoNoteController(QObject):
                 return
             try:
                 self._set_banner("Loading speech & voice-diarization models...")
+                if (
+                    self.settings.enable_speaker_diarization
+                    and (not resolved.speaker_model or "titanet" not in resolved.speaker_model.lower())
+                ):
+                    try:
+                        from dataclasses import replace
+
+                        spk_path = self.model_manager.ensure_speaker_model(
+                            lambda _p, msg: self._set_banner(msg)
+                        )
+                        resolved = replace(resolved, speaker_model=spk_path)
+                    except Exception:
+                        pass
                 self.asr.load_models(resolved)
                 spk_note = (
                     "Neural Speaker ID active"

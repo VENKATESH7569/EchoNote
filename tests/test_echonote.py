@@ -48,8 +48,11 @@ def _find_local_models() -> tuple[str, str, str]:
             continue
         if not vad and (root / "silero_vad.int8.onnx").exists():
             vad = str(root / "silero_vad.int8.onnx")
-        if not spk and (root / "wespeaker_en_voxceleb_resnet34_LM.onnx").exists():
-            spk = str(root / "wespeaker_en_voxceleb_resnet34_LM.onnx")
+        if not spk:
+            for fname in ("nemo_en_titanet_small.onnx", "wespeaker_en_voxceleb_resnet34_LM.onnx"):
+                if (root / fname).exists():
+                    spk = str(root / fname)
+                    break
         if not para_dir and (root / "parakeet_tdt_06b_v2").exists():
             matches = list((root / "parakeet_tdt_06b_v2").rglob("tokens.txt"))
             if matches:
@@ -495,6 +498,16 @@ def test_ui_main_window_and_manage_speakers_dialog_render(tmp_path: Path, qapp) 
     qapp.processEvents()
 
     assert applied_maps == [{"spk_1": "Venkatesh", "spk_2": "Rahul"}]
+
+    # Also verify LibraryPage Manage Speakers tab renders dark-themed without white QScrollArea washout
+    win.library_page.select_meeting_by_id(rec.id)
+    win.library_page.doc_tabs.setCurrentItem("speakers")
+    win.library_page._switch_tab("speakers")
+    qapp.processEvents()
+    assert win.library_page.manage_speakers_panel._rows_area.viewport().styleSheet() == "background: transparent;"
+    win.library_page.manage_speakers_panel._inputs["spk_1"].setText("Venkatesh")
+    win.library_page.manage_speakers_panel.btn_apply.click()
+    qapp.processEvents()
     win.quit_app()
 
 
