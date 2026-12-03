@@ -36,14 +36,13 @@ def _fmt_duration(seconds: int) -> str:
 def _replace_speaker_tokens(text: str, old_to_new: dict[str, str]) -> str:
     if not old_to_new or not text:
         return text
-    out = text
-    # Sort longest names first so "Person 10" precedes "Person 1"
-    for old_name, new_name in sorted(
-        old_to_new.items(), key=lambda kv: len(kv[0]), reverse=True
-    ):
-        if old_name and new_name and old_name != new_name:
-            out = re.sub(rf"\b{re.escape(old_name)}\b", new_name, out)
-    return out
+    names = sorted((name for name, new in old_to_new.items() if name and new),
+                   key=len, reverse=True)
+    if not names:
+        return text
+    alternatives = "|".join(re.escape(name) for name in names)
+    return re.sub(rf"(?<!\w)(?:{alternatives})(?!\w)",
+                  lambda match: old_to_new[match.group()], text)
 
 
 class MeetingStorage:
