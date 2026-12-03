@@ -78,25 +78,32 @@ class AudioPlatformService {
       if (raw == null) {
         return PlatformCapabilities(
           platform: Platform.operatingSystem,
-          supportsSystemLoopback: Platform.isWindows,
-          supportsTray: Platform.isWindows,
-          supportsBackgroundService: Platform.isAndroid || Platform.isWindows,
+          supportsSystemLoopback: Platform.isWindows || Platform.isMacOS,
+          supportsTray: Platform.isWindows || Platform.isMacOS,
+          supportsBackgroundService: Platform.isAndroid ||
+              Platform.isIOS ||
+              Platform.isWindows ||
+              Platform.isMacOS,
         );
       }
       return PlatformCapabilities(
         platform: raw['platform'] as String? ?? Platform.operatingSystem,
-        supportsSystemLoopback:
-            raw['supportsSystemLoopback'] as bool? ?? Platform.isWindows,
-        supportsTray: raw['supportsTray'] as bool? ?? Platform.isWindows,
+        supportsSystemLoopback: raw['supportsSystemLoopback'] as bool? ??
+            (Platform.isWindows || Platform.isMacOS),
+        supportsTray:
+            raw['supportsTray'] as bool? ?? (Platform.isWindows || Platform.isMacOS),
         supportsBackgroundService:
             raw['supportsBackgroundService'] as bool? ?? true,
       );
     } catch (_) {
       return PlatformCapabilities(
         platform: Platform.operatingSystem,
-        supportsSystemLoopback: Platform.isWindows,
-        supportsTray: Platform.isWindows,
-        supportsBackgroundService: Platform.isAndroid || Platform.isWindows,
+        supportsSystemLoopback: Platform.isWindows || Platform.isMacOS,
+        supportsTray: Platform.isWindows || Platform.isMacOS,
+        supportsBackgroundService: Platform.isAndroid ||
+            Platform.isIOS ||
+            Platform.isWindows ||
+            Platform.isMacOS,
       );
     }
   }
@@ -129,12 +136,12 @@ class AudioPlatformService {
   }
 
   Future<void> setHideOnClose(bool enabled) async {
-    if (!Platform.isWindows) return;
+    if (!Platform.isWindows && !Platform.isMacOS) return;
     await _method.invokeMethod<void>('setHideOnClose', enabled);
   }
 
   Future<void> openFolder(String folderPath) async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       await _method.invokeMethod<void>('openFolder', folderPath);
     }
   }

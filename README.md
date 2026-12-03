@@ -1,6 +1,6 @@
 # EchoNote
 
-EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **Windows** (Python + PySide6 Fluent UI) and **Android** (Flutter + Kotlin). It listens quietly in the background, separates distinct speakers by voice in real time, transcribes accurately offline using deep learning speech models, and creates a content-named folder with **3 structured Markdown files** for every meeting:
+EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **Windows** (Python + PySide6 Fluent UI), **Android** (Flutter + Kotlin), **macOS** (Flutter + Swift / `ScreenCaptureKit`), and **iOS** (Flutter + Swift / `AVAudioEngine`). It listens quietly in the background, separates distinct speakers by voice in real time, transcribes accurately offline using deep learning speech models, and creates a content-named folder with **3 structured Markdown files** for every meeting:
 
 1. `01_Full_Meeting_Notes.md` — Color-coded, timestamped, speaker-attributed transcript (`Person 1`, `Person 2`, or real assigned names) + continuous notes
 2. `02_Meeting_Summary.md` — Executive summary, key topics discussed, and decisions made
@@ -26,13 +26,15 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 ---
 
-## Download & Run Directly (Windows + Android)
+## Download & Run Directly (Windows, Android, macOS, iOS)
 
 Download pre-built binaries directly from [GitHub Releases](https://github.com/VENKATESH7569/EchoNote/releases):
 
 - **Windows (Standalone Single-File `.exe`)**: Download `EchoNote-<version>-Windows-x64.exe` and double-click — no Python, no Visual Studio, and no manual setup required.
 - **Windows (Portable `.zip`)**: Download `EchoNote-<version>-Windows-x64-Portable.zip`, unzip, and run `EchoNote.exe` for instant startup.
 - **Android (`.apk`)**: Download `EchoNote-<version>-Android-arm64.apk` (recommended) or `EchoNote-<version>-Android-universal.apk`.
+- **macOS (`.dmg` / `.zip`, macOS 13.0+)**: Download `EchoNote-<version>-macOS.dmg` (or `.zip`), drag **EchoNote.app** to **Applications** (grant **Microphone** and **Screen & System Audio Recording** in *System Settings -> Privacy & Security* for Zoom/Teams/Meet loopback; open via Right-Click -> *Open* if unsigned).
+- **iOS (Unsigned `.ipa`, iOS 15.0+)**: Download `EchoNote-<version>-iOS-unsigned.ipa` and install via AltStore, Sideloadly, or Xcode signing (supports offline transcription, TitaNet diarization, Nemotron 4, and background microphone recording).
 
 ---
 
@@ -61,12 +63,17 @@ $env:QT_QPA_PLATFORM = "offscreen"
 powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1
 ```
 
-### Android (Flutter + Kotlin — `lib/` & `android/`)
-```powershell
+### Android, macOS & iOS (Flutter + Native Kotlin / Swift — `lib/`, `android/`, `macos/`, `ios/`)
+```bash
 flutter pub get
 flutter analyze
 flutter test
+# Android:
 powershell -ExecutionPolicy Bypass -File scripts\build_android_apk.ps1
+# macOS (run on Mac, macOS 13+):
+flutter build macos --release
+# iOS (run on Mac with Xcode, iOS 15+):
+flutter build ios --release --no-codesign
 ```
 
 ---

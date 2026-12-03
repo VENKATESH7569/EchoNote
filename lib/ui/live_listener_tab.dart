@@ -372,12 +372,12 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                   OutlinedButton.icon(
                     onPressed: c.moveToBackground,
                     icon: Icon(
-                      Platform.isWindows
+                      (Platform.isWindows || Platform.isMacOS)
                           ? Icons.minimize_rounded
                           : Icons.notifications_active_outlined,
                     ),
                     label: Text(
-                      Platform.isWindows
+                      (Platform.isWindows || Platform.isMacOS)
                           ? 'Hide to Tray'
                           : 'Keep in Background',
                     ),
@@ -456,7 +456,11 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
             title: 'Listen Only System Audio (No Mic / Room Noise)',
             subtitle: Platform.isWindows
                 ? 'Records only Zoom, Teams, Meet & browser audio. Your mic & background noise are completely off.'
-                : 'Android 10+: records only app playback audio. Your phone mic & background noise are completely off.',
+                : Platform.isMacOS
+                    ? 'Records only Zoom, Teams, Meet & browser audio via ScreenCaptureKit. Your mic & background noise are completely off.'
+                    : Platform.isIOS
+                        ? 'iOS restricts other apps\' system playback capture; use Microphone Only or Video/Audio Import.'
+                        : 'Android 10+: records only app playback audio. Your phone mic & background noise are completely off.',
           ),
           const Divider(height: 1),
           buildModeTile(

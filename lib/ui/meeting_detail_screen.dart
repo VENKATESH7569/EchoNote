@@ -138,9 +138,11 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
               icon: const Icon(Icons.share_outlined),
               onPressed: _shareThreeFiles,
             ),
-            if (Platform.isWindows)
+            if (Platform.isWindows || Platform.isMacOS)
               IconButton(
-                tooltip: 'Open Folder in Explorer',
+                tooltip: Platform.isMacOS
+                    ? 'Open Folder in Finder'
+                    : 'Open Folder in Explorer',
                 icon: const Icon(Icons.folder_open),
                 onPressed: () =>
                     widget.coordinator.openMeetingFolder(_record.folderPath),

@@ -67,8 +67,54 @@ jobs:
             dist/EchoNote-v*-Windows-x64.exe
             dist/EchoNote-v*-Windows-x64-Portable.zip
 
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Prepare versioned macOS DMG and ZIP
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          mkdir -p release-assets /tmp/dmg_root
+          APP_PATH="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)"
+          test -n "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "release-assets/EchoNote-${VER}-macOS.zip"
+          cp -R "$APP_PATH" /tmp/dmg_root/EchoNote.app
+          ln -s /Applications /tmp/dmg_root/Applications
+          hdiutil create -volname "EchoNote" -srcfolder /tmp/dmg_root -ov -format UDZO "release-assets/EchoNote-${VER}-macOS.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-macOS
+          path: release-assets/*
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Prepare versioned unsigned iOS IPA
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          mkdir -p release-assets /tmp/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app /tmp/ipa/Payload/Runner.app
+          (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/release-assets/EchoNote-${VER}-iOS-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-iOS
+          path: release-assets/*.ipa
+
   publish-release:
-    needs: [build-android, build-windows]
+    needs: [build-android, build-windows, build-macos, build-ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -81,13 +127,20 @@ jobs:
           name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
           generate_release_notes: true
           body: |
-            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker** (Windows + Android APK):
-              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment on **both Windows and Android**.
-              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL (Windows), import recorded video/audio files, or record live playback to create speaker-free continuous **3-file Video Notes** without speaker transcripts.
-            - **NVIDIA Nemotron 4 Summarization & Key Points** (Windows + Android APK):
-              - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction on both Windows and Android, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
-            - **Fluent Windows Desktop & Material Android UI**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), Audio Source isolation, and System Tray minimize/restore.
+            - **Cross-Platform Downloads (Windows, Android, macOS, iOS)**:
+              - **Windows**: `EchoNote-*-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + TitaNet diarization + Nemotron 4).
+              - **Android**: `EchoNote-*-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + TitaNet diarization + Nemotron 4).
+              - **macOS**: `EchoNote-*-macOS.dmg` & `.zip` (Native `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + TitaNet diarization + Nemotron 4).
+              - **iOS**: `EchoNote-*-iOS-unsigned.ipa` (Sideload via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + background audio + TitaNet diarization + Nemotron 4).
+            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker**:
+              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment.
+              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL (Windows), import recorded video/audio files, or record live playback to create speaker-free continuous **3-file Video Notes**.
+            - **NVIDIA Nemotron 4 Summarization & Key Points**:
+              - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
+            - **UI & Workflow**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), Audio Source isolation, and System Tray / Menu Bar minimize & restore.
           files: |
             artifacts/EchoNote-Windows/*.exe
             artifacts/EchoNote-Windows/*.zip
             artifacts/EchoNote-Android/*.apk
+            artifacts/EchoNote-macOS/*
+            artifacts/EchoNote-iOS/*.ipa

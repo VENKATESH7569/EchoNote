@@ -119,7 +119,7 @@ class AsrService {
     dispose();
     _ensureBindings();
 
-    final threads = Platform.isAndroid ? 2 : 4;
+    final threads = (Platform.isAndroid || Platform.isIOS) ? 2 : 4;
     _micVad = _createVad(paths.vadModelPath, bufferSizeInSeconds: 60.0);
     _sysVad = _createVad(paths.vadModelPath, bufferSizeInSeconds: 60.0);
 

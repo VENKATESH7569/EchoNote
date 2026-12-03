@@ -1,4 +1,4 @@
-name: Build EchoNote (Windows + Android)
+name: Build EchoNote (Windows + Android + macOS + iOS)
 
 on:
   push:
@@ -74,3 +74,49 @@ jobs:
           path: |
             dist/EchoNote-Windows-x64.exe
             dist/EchoNote-Windows-x64-Portable.zip
+
+  build-macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Package EchoNote macOS DMG and ZIP
+        run: |
+          mkdir -p dist /tmp/dmg_root
+          APP_PATH="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)"
+          test -n "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "dist/EchoNote-macOS.zip"
+          cp -R "$APP_PATH" /tmp/dmg_root/EchoNote.app
+          ln -s /Applications /tmp/dmg_root/Applications
+          hdiutil create -volname "EchoNote" -srcfolder /tmp/dmg_root -ov -format UDZO "dist/EchoNote-macOS.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-macOS
+          path: |
+            dist/EchoNote-macOS.dmg
+            dist/EchoNote-macOS.zip
+
+  build-ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package EchoNote iOS Unsigned IPA
+        run: |
+          mkdir -p dist /tmp/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app /tmp/ipa/Payload/Runner.app
+          (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/dist/EchoNote-iOS-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-iOS
+          path: dist/EchoNote-iOS-unsigned.ipa
