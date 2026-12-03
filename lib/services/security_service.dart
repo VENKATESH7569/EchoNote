@@ -9,10 +9,12 @@ class SecurityService {
 
   static const Set<String> _trustedDownloadHosts = {
     'github.com',
+    'githubusercontent.com',
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',
     'raw.githubusercontent.com',
     'huggingface.co',
+    'hf.co',
     'cdn-lfs.huggingface.co',
     'cdn-lfs-us-1.huggingface.co',
     'cas-bridge.xethub.hf.co',

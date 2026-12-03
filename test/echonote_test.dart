@@ -667,6 +667,18 @@ void main() {
         'https',
       );
       expect(
+        SecurityService.validateHttpsDownloadUrl(
+          'https://us.aws.cdn.hf.co/repos/nemotron.gguf',
+        ).scheme,
+        'https',
+      );
+      expect(
+        SecurityService.validateHttpsDownloadUrl(
+          'https://release-assets.githubusercontent.com/model.onnx',
+        ).scheme,
+        'https',
+      );
+      expect(
         () => SecurityService.validateHttpsDownloadUrl('http://huggingface.co/m.gguf'),
         throwsA(isA<HttpException>()),
       );

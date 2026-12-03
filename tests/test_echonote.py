@@ -687,6 +687,8 @@ def test_security_encryption_url_validation_and_tar_slip_protection(tmp_path: Pa
     assert loaded.gemini_api_key == "AIzaSySecret1234567890"
 
     assert validate_https_download_url("https://huggingface.co/nvidia/test/model.gguf").startswith("https://")
+    assert validate_https_download_url("https://us.aws.cdn.hf.co/repos/nemotron.gguf").startswith("https://")
+    assert validate_https_download_url("https://release-assets.githubusercontent.com/model.onnx").startswith("https://")
     with pytest.raises(ValueError):
         validate_https_download_url("http://huggingface.co/model.gguf")
     with pytest.raises(ValueError):
