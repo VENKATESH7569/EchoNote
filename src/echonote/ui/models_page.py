@@ -208,6 +208,26 @@ class ModelsPage(QWidget):
         sc.addLayout(dir_row)
 
         root.addWidget(st_card)
+
+        # Section 4: Security & Privacy Vault
+        sec_card = CardWidget(body)
+        sec = QVBoxLayout(sec_card)
+        sec.setContentsMargins(16, 14, 16, 14)
+        sec.setSpacing(8)
+        sec.addWidget(StrongBodyLabel("4. Security, Privacy & Encrypted Vault", sec_card))
+        sec_info = CaptionLabel(
+            "API keys are encrypted at rest with Windows DPAPI per-user cryptography. "
+            "Model downloads enforce strict HTTPS host allowlists, TLS verification, "
+            "Zip/Tar-Slip path checks, and SSRF filtering on remote video URLs.",
+            sec_card,
+        )
+        sec_info.setWordWrap(True)
+        sec.addWidget(sec_info)
+
+        btn_wipe = PushButton(FIF.DELETE, "Wipe Saved API Keys", sec_card)
+        btn_wipe.clicked.connect(self._wipe_keys)
+        sec.addWidget(btn_wipe)
+        root.addWidget(sec_card)
         root.addStretch(1)
 
         ctrl.download_progress_changed.connect(self._on_dl)
@@ -247,3 +267,9 @@ class ModelsPage(QWidget):
         if folder:
             self.ctrl.update_settings(custom_meetings_root=folder)
             self.lbl_root.setText(f"Meetings Folder: {folder}")
+
+    def _wipe_keys(self) -> None:
+        self.ed_nvidia.clear()
+        self.ed_groq.clear()
+        self.ed_gemini.clear()
+        self.ctrl.wipe_saved_api_keys()

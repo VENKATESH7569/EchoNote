@@ -29,6 +29,7 @@ from .models import (
 )
 from .storage import MeetingStorage
 from .summarizer import SummarizerService
+from .security import redact_sensitive_text
 
 
 class EchoNoteController(QObject):
@@ -136,6 +137,14 @@ class EchoNoteController(QObject):
         self.settings.save()
         if preset_changed:
             self.load_saved_asr_async()
+        self.state_changed.emit()
+
+    def wipe_saved_api_keys(self) -> None:
+        self.settings.nvidia_api_key = ""
+        self.settings.gemini_api_key = ""
+        self.settings.groq_api_key = ""
+        self.settings.save()
+        self._set_banner("All saved API keys wiped from encrypted vault.")
         self.state_changed.emit()
 
     def load_saved_asr_async(self) -> None:
@@ -669,8 +678,9 @@ class EchoNoteController(QObject):
             self._set_banner(evt)
 
     def _set_banner(self, msg: str) -> None:
-        self.status_banner = msg
-        self.status_banner_changed.emit(msg)
+        safe = redact_sensitive_text(msg)
+        self.status_banner = safe
+        self.status_banner_changed.emit(safe)
 
     def shutdown(self) -> None:
         self._ui_timer.stop()

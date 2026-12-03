@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
+import 'security_service.dart';
 
 enum AsrModelFamily {
   parakeetTransducer,
@@ -496,9 +496,10 @@ class ModelManagerService {
     File dest,
     void Function(double progress) onProgress,
   ) async {
+    final safeUri = SecurityService.validateHttpsDownloadUrl(url);
     final client = http.Client();
     try {
-      final request = http.Request('GET', Uri.parse(url));
+      final request = http.Request('GET', safeUri);
       final response = await client.send(request);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw HttpException('Download failed with HTTP ${response.statusCode}');
@@ -526,5 +527,7 @@ Future<void> _extractTarBz2InIsolate(String archivePath, String outPath) {
 }
 
 Future<void> extractTarBz2InIsolate(String archivePath, String outPath) {
-  return Isolate.run(() => extractFileToDisk(archivePath, outPath));
+  return Isolate.run(
+    () => SecurityService.safeExtractTarBz2(archivePath, outPath),
+  );
 }

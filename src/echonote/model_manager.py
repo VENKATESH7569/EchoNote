@@ -3,8 +3,6 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tarfile
-import zipfile
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -13,6 +11,11 @@ from typing import Callable
 import requests
 
 from .models import AsrPreset, LocalLlmPreset, default_data_root
+from .security import (
+    safe_extract_tar,
+    safe_extract_zip,
+    validate_https_download_url,
+)
 
 
 class AsrFamily(str, Enum):
@@ -361,8 +364,7 @@ class ModelManager:
                 ),
             )
             report(0.86, "Extracting neural model weights...")
-            with tarfile.open(tmp_archive, "r:bz2") as tf:
-                tf.extractall(model_dir, filter="data")
+            safe_extract_tar(tmp_archive, model_dir)
             resolved = self.resolve_preset(preset)
             if resolved is None:
                 raise RuntimeError(f"Model files missing after extracting {spec.display_name}")
@@ -412,8 +414,7 @@ class ModelManager:
                 zip_path,
                 lambda p: on_progress and on_progress(0.02 + p * 0.14, f"Downloading LLM runtime ({int(p * 100)}%)..."),
             )
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(rt_dir)
+            safe_extract_zip(zip_path, rt_dir)
             srv = self.resolve_llama_server()
             if not srv:
                 raise RuntimeError("llama-server.exe missing after extracting runtime archive.")
@@ -457,7 +458,11 @@ class ModelManager:
     def _download_file(
         url: str, dest: Path, on_progress: Callable[[float], None]
     ) -> None:
-        with requests.get(url, stream=True, timeout=60) as resp:
+        safe_url = validate_https_download_url(url)
+        with requests.get(
+            safe_url, stream=True, timeout=60, verify=True, allow_redirects=True
+        ) as resp:
+            validate_https_download_url(resp.url or safe_url)
             resp.raise_for_status()
             total = int(resp.headers.get("content-length") or 0)
             received = 0

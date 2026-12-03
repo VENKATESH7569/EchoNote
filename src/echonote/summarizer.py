@@ -11,6 +11,7 @@ import requests
 from .local_llm import LocalLlamaServer
 from .model_manager import LLM_PRESETS, ModelManager
 from .models import AppMode, EchoNoteSettings, LlmBackendMode, LocalLlmPreset, MeetingAnalysis, TranscriptSegment
+from .security import validate_ollama_base_url
 
 _STOP_WORDS = {
     "a", "about", "above", "after", "again", "against", "all", "also", "am", "an",
@@ -527,7 +528,8 @@ class SummarizerService:
     @staticmethod
     def fetch_ollama_models(base_url: str) -> list[str]:
         try:
-            r = requests.get(f"{base_url.rstrip('/')}/api/tags", timeout=3)
+            safe_url = validate_ollama_base_url(base_url)
+            r = requests.get(f"{safe_url}/api/tags", timeout=3, verify=True)
             if not r.ok:
                 return []
             return [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
@@ -682,14 +684,16 @@ class SummarizerService:
     @staticmethod
     def _call_ollama(url: str, model: str, sys_p: str, usr_p: str) -> str | None:
         try:
+            safe_url = validate_ollama_base_url(url)
             r = requests.post(
-                f"{url.rstrip('/')}/api/chat",
+                f"{safe_url}/api/chat",
                 json={
                     "model": model,
                     "stream": False,
                     "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
                 },
                 timeout=90,
+                verify=True,
             )
             return r.json().get("message", {}).get("content") if r.ok else None
         except Exception:
@@ -699,12 +703,14 @@ class SummarizerService:
     def _call_gemini(key: str, model: str, sys_p: str, usr_p: str) -> str | None:
         try:
             r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key},
                 json={
                     "systemInstruction": {"parts": [{"text": sys_p}]},
                     "contents": [{"role": "user", "parts": [{"text": usr_p}]}],
                 },
                 timeout=60,
+                verify=True,
             )
             cands = r.json().get("candidates", []) if r.ok else []
             return cands[0]["content"]["parts"][0]["text"] if cands else None
@@ -723,6 +729,7 @@ class SummarizerService:
                     "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
                 },
                 timeout=60,
+                verify=True,
             )
             choices = r.json().get("choices", []) if r.ok else []
             return choices[0]["message"]["content"] if choices else None
@@ -745,6 +752,7 @@ class SummarizerService:
                     ],
                 },
                 timeout=90,
+                verify=True,
             )
             choices = r.json().get("choices", []) if r.ok else []
             return choices[0]["message"]["content"] if choices else None

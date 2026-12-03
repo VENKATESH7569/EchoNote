@@ -30,6 +30,13 @@
 	<string>EchoNote uses your microphone to record and transcribe your voice during meetings.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>EchoNote captures system and meeting audio on macOS to transcribe participants and generate structured notes.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>

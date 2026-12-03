@@ -8,6 +8,8 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
+from .security import protect_secret, unprotect_secret
+
 SPEAKER_PALETTE = [
     "#818CF8",  # Indigo
     "#34D399",  # Emerald
@@ -203,6 +205,9 @@ class EchoNoteSettings:
         raw["asr_preset"] = self.asr_preset.value
         raw["local_llm_preset"] = self.local_llm_preset.value
         raw["llm_backend"] = self.llm_backend.value
+        raw["nvidia_api_key"] = protect_secret(self.nvidia_api_key)
+        raw["gemini_api_key"] = protect_secret(self.gemini_api_key)
+        raw["groq_api_key"] = protect_secret(self.groq_api_key)
         self.config_path().write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     @classmethod
@@ -241,13 +246,13 @@ class EchoNoteSettings:
                 ),
                 ollama_url=str(data.get("ollama_url", "http://localhost:11434")),
                 ollama_model=str(data.get("ollama_model", "llama3.2:latest")),
-                nvidia_api_key=str(data.get("nvidia_api_key", "")),
+                nvidia_api_key=unprotect_secret(str(data.get("nvidia_api_key", ""))),
                 nvidia_model=str(
                     data.get("nvidia_model", "nvidia/llama-3.3-nemotron-super-49b-v1.5")
                 ),
-                gemini_api_key=str(data.get("gemini_api_key", "")),
+                gemini_api_key=unprotect_secret(str(data.get("gemini_api_key", ""))),
                 gemini_model=str(data.get("gemini_model", "gemini-2.5-flash")),
-                groq_api_key=str(data.get("groq_api_key", "")),
+                groq_api_key=unprotect_secret(str(data.get("groq_api_key", ""))),
                 groq_model=str(data.get("groq_model", "llama-3.3-70b-versatile")),
             )
         except Exception:

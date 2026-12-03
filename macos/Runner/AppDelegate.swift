@@ -2,6 +2,7 @@ import AVFoundation
 import Cocoa
 import CoreMedia
 import FlutterMacOS
+import Security
 
 #if canImport(ScreenCaptureKit)
 import ScreenCaptureKit
@@ -220,6 +221,15 @@ final class EchoNoteMacAudioBridge: NSObject, NSWindowDelegate {
       if let folderPath = call.arguments as? String, !folderPath.isEmpty {
         NSWorkspace.shared.open(URL(fileURLWithPath: folderPath))
       }
+      result(nil)
+    case "saveEncryptedSecrets":
+      let payload = (call.arguments as? String) ?? "{}"
+      EchoNoteMacKeychainVault.save(payload)
+      result(nil)
+    case "loadEncryptedSecrets":
+      result(EchoNoteMacKeychainVault.load())
+    case "wipeEncryptedSecrets":
+      EchoNoteMacKeychainVault.wipe()
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -517,3 +527,43 @@ extension EchoNoteMacAudioBridge: SCStreamOutput {
   }
 }
 #endif
+
+private enum EchoNoteMacKeychainVault {
+  private static let service = "com.echonote.vault"
+  private static let account = "api_secrets"
+
+  static func save(_ value: String) {
+    guard let data = value.data(using: .utf8) else { return }
+    wipe()
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+      kSecValueData as String: data,
+    ]
+    SecItemAdd(query as CFDictionary, nil)
+  }
+
+  static func load() -> String? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  static func wipe() {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+    ]
+    SecItemDelete(query as CFDictionary)
+  }
+}

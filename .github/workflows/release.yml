@@ -22,8 +22,26 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
+      - name: Configure optional Android Release Keystore
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${RUNNER_TEMP}/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          fi
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - run: flutter build apk --release --split-per-abi
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - run: flutter build apk --release
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - name: Prepare versioned Android APKs
         run: |
           VER="${GITHUB_REF_NAME}"
@@ -76,17 +94,18 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build macos --release
-      - name: Prepare versioned macOS DMG and ZIP
+      - name: Sign & Package versioned macOS DMG and ZIP
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           VER="${GITHUB_REF_NAME}"
           if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
-          mkdir -p release-assets /tmp/dmg_root
-          APP_PATH="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)"
-          test -n "$APP_PATH"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "release-assets/EchoNote-${VER}-macOS.zip"
-          cp -R "$APP_PATH" /tmp/dmg_root/EchoNote.app
-          ln -s /Applications /tmp/dmg_root/Applications
-          hdiutil create -volname "EchoNote" -srcfolder /tmp/dmg_root -ov -format UDZO "release-assets/EchoNote-${VER}-macOS.dmg"
+          bash scripts/package_macos.sh release-assets "$VER"
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-macOS
@@ -101,12 +120,15 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
-      - name: Prepare versioned unsigned iOS IPA
+      - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="${GITHUB_REF_NAME}"
           if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
           mkdir -p release-assets /tmp/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app /tmp/ipa/Payload/Runner.app
+          if [ -f ios/Runner/PrivacyInfo.xcprivacy ]; then
+            cp ios/Runner/PrivacyInfo.xcprivacy /tmp/ipa/Payload/Runner.app/PrivacyInfo.xcprivacy
+          fi
           (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/release-assets/EchoNote-${VER}-iOS-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@v4
         with:
@@ -120,27 +142,58 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Collect Release Assets and Generate SHA-256 Checksums
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          mkdir -p final-release
+          cp artifacts/EchoNote-Windows/* final-release/
+          cp artifacts/EchoNote-Android/* final-release/
+          cp artifacts/EchoNote-macOS/* final-release/
+          cp artifacts/EchoNote-iOS/* final-release/
+          (cd final-release && sha256sum * > "EchoNote-${VER}-SHA256SUMS.txt")
+          CHECKSUMS="$(cat "final-release/EchoNote-${VER}-SHA256SUMS.txt")"
+          export VER CHECKSUMS
+          python3 - <<'PY'
+          import os, textwrap
+          ver = os.environ["VER"]
+          sums = os.environ["CHECKSUMS"].strip()
+          body = textwrap.dedent("""
+          ### Security & Integrity Hardening
+          - **Encrypted Credential Vaults**: API keys are encrypted at rest with **Windows DPAPI**, **Android KeyStore (AES-256-GCM)**, and **Apple Keychain** (`kSecClassGenericPassword`), plus one-click **Wipe Saved API Keys**.
+          - **Strict Network, Archive & Bytecode Security**: HTTPS-only model downloads from allowlisted hosts, TLS enforcement (`NSAppTransportSecurity` & Android `networkSecurityConfig`), SSRF filtering on remote video URLs, R8 bytecode obfuscation on Android APKs, Apple `PrivacyInfo.xcprivacy` manifests, and Zip/Tar-Slip path-traversal protection.
+          - **macOS Gatekeeper Note** *(required until an Apple Developer ID notarization cert is added)*:
+            - **Fastest Zero-Quarantine Terminal Install**:
+              ```bash
+              curl -L -o /tmp/EchoNote.zip "https://github.com/VENKATESH7569/EchoNote/releases/download/__VER__/EchoNote-__VER__-macOS.zip"
+              ditto -x -k /tmp/EchoNote.zip /Applications && xattr -cr /Applications/EchoNote.app && open /Applications/EchoNote.app
+              ```
+            - **Or via `.dmg`**: Drag **EchoNote.app** into **Applications**, then open **System Settings -> Privacy & Security -> Open Anyway** (or run `xattr -cr /Applications/EchoNote.app`).
+
+          ### Cross-Platform Downloads
+          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + TitaNet diarization + Nemotron 4 + DPAPI vault).
+          - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + TitaNet diarization + Nemotron 4 + R8 + AndroidKeyStore).
+          - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain).
+          - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 4).
+
+          ### Core Features
+          - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between speaker-attributed meetings (`Person 1`, `Person 2`, ... + **Manage Speakers** rename & reassignment) and speaker-free continuous **3-file Video Notes**.
+          - **NVIDIA Nemotron 4 Summarization & Key Points**: Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline summarization, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
+          - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
+
+          ### Verified SHA-256 Checksums (`EchoNote-__VER__-SHA256SUMS.txt`)
+          ```
+          __SUMS__
+          ```
+          """).lstrip()
+          body = body.replace("__VER__", ver).replace("__SUMS__", sums)
+          with open("release-body.md", "w", encoding="utf-8") as f:
+              f.write(body)
+          PY
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
           name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
-          generate_release_notes: true
-          body: |
-            - **Cross-Platform Downloads (Windows, Android, macOS, iOS)**:
-              - **Windows**: `EchoNote-*-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + TitaNet diarization + Nemotron 4).
-              - **Android**: `EchoNote-*-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + TitaNet diarization + Nemotron 4).
-              - **macOS**: `EchoNote-*-macOS.dmg` & `.zip` (Native `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + TitaNet diarization + Nemotron 4).
-              - **iOS**: `EchoNote-*-iOS-unsigned.ipa` (Sideload via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + background audio + TitaNet diarization + Nemotron 4).
-            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker**:
-              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment.
-              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL (Windows), import recorded video/audio files, or record live playback to create speaker-free continuous **3-file Video Notes**.
-            - **NVIDIA Nemotron 4 Summarization & Key Points**:
-              - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
-            - **UI & Workflow**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), Audio Source isolation, and System Tray / Menu Bar minimize & restore.
-          files: |
-            artifacts/EchoNote-Windows/*.exe
-            artifacts/EchoNote-Windows/*.zip
-            artifacts/EchoNote-Android/*.apk
-            artifacts/EchoNote-macOS/*
-            artifacts/EchoNote-iOS/*.ipa
+          body_path: release-body.md
+          files: final-release/*

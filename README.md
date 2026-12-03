@@ -33,8 +33,22 @@ Download pre-built binaries directly from [GitHub Releases](https://github.com/V
 - **Windows (Standalone Single-File `.exe`)**: Download `EchoNote-<version>-Windows-x64.exe` and double-click — no Python, no Visual Studio, and no manual setup required.
 - **Windows (Portable `.zip`)**: Download `EchoNote-<version>-Windows-x64-Portable.zip`, unzip, and run `EchoNote.exe` for instant startup.
 - **Android (`.apk`)**: Download `EchoNote-<version>-Android-arm64.apk` (recommended) or `EchoNote-<version>-Android-universal.apk`.
-- **macOS (`.dmg` / `.zip`, macOS 13.0+)**: Download `EchoNote-<version>-macOS.dmg` (or `.zip`), drag **EchoNote.app** to **Applications** (grant **Microphone** and **Screen & System Audio Recording** in *System Settings -> Privacy & Security* for Zoom/Teams/Meet loopback; open via Right-Click -> *Open* if unsigned).
+- **macOS (`.dmg` / `.zip`, macOS 13.0+)**:
+  - **Recommended Zero-Quarantine Terminal Install** *(bypasses Safari/Chrome browser Gatekeeper quarantine on unsigned open-source builds)*:
+    ```bash
+    curl -L -o /tmp/EchoNote.zip "https://github.com/VENKATESH7569/EchoNote/releases/latest/download/EchoNote-v1.0.2-macOS.zip"
+    ditto -x -k /tmp/EchoNote.zip /Applications && xattr -cr /Applications/EchoNote.app && open /Applications/EchoNote.app
+    ```
+  - **Or via `.dmg`**: Drag **EchoNote.app** into **Applications**, then open **System Settings -> Privacy & Security -> Open Anyway** (or run `xattr -cr /Applications/EchoNote.app`). Grant **Microphone** and **Screen & System Audio Recording** for Zoom/Teams/Meet loopback.
 - **iOS (Unsigned `.ipa`, iOS 15.0+)**: Download `EchoNote-<version>-iOS-unsigned.ipa` and install via AltStore, Sideloadly, or Xcode signing (supports offline transcription, TitaNet diarization, Nemotron 4, and background microphone recording).
+
+---
+
+## Security & Privacy Architecture
+
+- **Encrypted API Key Vaults**: Saved optional API keys (`NVIDIA NIM`, `Gemini`, `Groq`) are never stored in plaintext config JSON — encrypted at rest via **Windows DPAPI** (`crypt32.dll`), **Android KeyStore (`AES/GCM/NoPadding`)**, and **Apple Keychain** (`kSecClassGenericPassword`), with a one-click **Wipe Saved API Keys** button in **AI & Models**.
+- **Strict Network & URL Hardening**: Enforces HTTPS (`verify=True`, Android `networkSecurityConfig`, Apple `NSAppTransportSecurity`), trusted host allowlists for model downloads, SSRF/loopback/private-IP blocking on remote video URLs, and header-based Gemini authentication (`x-goog-api-key`).
+- **Archive & Release Integrity**: Blocks Zip-Slip / Tar-Slip and symlink escapes during model extraction, enables R8 code obfuscation on release Android APKs (`allowBackup="false"`), bundles Apple `PrivacyInfo.xcprivacy` manifests, and publishes `EchoNote-<version>-SHA256SUMS.txt` on every release.
 
 ---
 

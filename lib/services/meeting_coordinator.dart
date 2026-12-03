@@ -10,6 +10,7 @@ import 'audio_platform_service.dart';
 import 'llm_service.dart';
 import 'meeting_storage_service.dart';
 import 'model_manager_service.dart';
+import 'security_service.dart';
 
 class MeetingCoordinator extends ChangeNotifier {
   MeetingCoordinator({
@@ -18,11 +19,13 @@ class MeetingCoordinator extends ChangeNotifier {
     AsrService? asr,
     LlmService? llm,
     MeetingStorageService? storage,
+    SecurityService? security,
   })  : _platform = platform ?? AudioPlatformService(),
         _modelManager = modelManager ?? ModelManagerService(),
         _asr = asr ?? AsrService(),
         _llm = llm ?? LlmService(),
-        _storage = storage ?? MeetingStorageService();
+        _storage = storage ?? MeetingStorageService(),
+        _security = security ?? SecurityService();
 
   static const String _prefsKey = 'echonote_settings_v1';
 
@@ -31,6 +34,7 @@ class MeetingCoordinator extends ChangeNotifier {
   final AsrService _asr;
   final LlmService _llm;
   final MeetingStorageService _storage;
+  final SecurityService _security;
 
   EchoNoteSettings _settings = EchoNoteSettings();
   PlatformCapabilities _capabilities = const PlatformCapabilities(
@@ -117,10 +121,38 @@ class MeetingCoordinator extends ChangeNotifier {
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_prefsKey);
+    var migratedLegacySecrets = false;
     if (saved != null && saved.isNotEmpty) {
       try {
         _settings = EchoNoteSettings.fromJsonString(saved);
+        if (_settings.nvidiaApiKey.isNotEmpty ||
+            _settings.geminiApiKey.isNotEmpty ||
+            _settings.groqApiKey.isNotEmpty) {
+          await _security.saveSecrets({
+            'nvidiaApiKey': _settings.nvidiaApiKey,
+            'geminiApiKey': _settings.geminiApiKey,
+            'groqApiKey': _settings.groqApiKey,
+          });
+          migratedLegacySecrets = true;
+        }
       } catch (_) {}
+    }
+
+    final vault = await _security.loadSecrets();
+    if (vault.isNotEmpty) {
+      _settings = _settings.copyWith(
+        nvidiaApiKey: vault['nvidiaApiKey'] ?? _settings.nvidiaApiKey,
+        geminiApiKey: vault['geminiApiKey'] ?? _settings.geminiApiKey,
+        groqApiKey: vault['groqApiKey'] ?? _settings.groqApiKey,
+      );
+    }
+    if (migratedLegacySecrets) {
+      await prefs.setString(
+        _prefsKey,
+        _settings
+            .copyWith(nvidiaApiKey: '', geminiApiKey: '', groqApiKey: '')
+            .toJsonString(),
+      );
     }
 
     _capabilities = await _platform.getCapabilities();
@@ -145,8 +177,19 @@ class MeetingCoordinator extends ChangeNotifier {
     final presetChanged = updated.asrPreset != _settings.asrPreset;
     _settings = updated;
 
+    await _security.saveSecrets({
+      'nvidiaApiKey': _settings.nvidiaApiKey,
+      'geminiApiKey': _settings.geminiApiKey,
+      'groqApiKey': _settings.groqApiKey,
+    });
+
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, _settings.toJsonString());
+    await prefs.setString(
+      _prefsKey,
+      _settings
+          .copyWith(nvidiaApiKey: '', geminiApiKey: '', groqApiKey: '')
+          .toJsonString(),
+    );
     await _platform.setHideOnClose(_settings.hideToTrayOnClose);
 
     if (rootChanged) {
@@ -159,6 +202,19 @@ class MeetingCoordinator extends ChangeNotifier {
     if (presetChanged) {
       await loadSavedAsrModelIfAvailable();
     }
+    notifyListeners();
+  }
+
+  Future<void> wipeSavedApiKeys() async {
+    await _security.wipeSecrets();
+    await updateSettings(
+      _settings.copyWith(
+        nvidiaApiKey: '',
+        geminiApiKey: '',
+        groqApiKey: '',
+      ),
+    );
+    _statusBanner = 'All saved API keys wiped from encrypted vault.';
     notifyListeners();
   }
 

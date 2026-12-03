@@ -12,6 +12,7 @@ import 'package:echonote/services/meeting_coordinator.dart';
 import 'package:echonote/services/meeting_storage_service.dart';
 import 'package:echonote/services/model_manager_service.dart';
 import 'package:echonote/services/nlp_summarizer_service.dart';
+import 'package:echonote/services/security_service.dart';
 import 'package:echonote/services/speaker_diarizer.dart';
 import 'package:echonote/ui/live_listener_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -656,6 +657,51 @@ void main() {
       expect(decoded.llmBackend, LlmBackendMode.nvidiaNim);
       expect(decoded.localLlmPreset, LocalLlmPreset.nemotron4Mini4B);
       expect(decoded.noteMode, AppMode.video);
+    });
+
+    test('SecurityService enforces HTTPS allowlist, safe Ollama URLs, secret redaction & Tar-Slip guard', () {
+      expect(
+        SecurityService.validateHttpsDownloadUrl(
+          'https://huggingface.co/nvidia/test/model.gguf',
+        ).scheme,
+        'https',
+      );
+      expect(
+        () => SecurityService.validateHttpsDownloadUrl('http://huggingface.co/m.gguf'),
+        throwsA(isA<HttpException>()),
+      );
+      expect(
+        () => SecurityService.validateHttpsDownloadUrl('https://evil.example.com/a.gguf'),
+        throwsA(isA<HttpException>()),
+      );
+      expect(
+        SecurityService.validateOllamaUrl('http://localhost:11434'),
+        'http://localhost:11434',
+      );
+      expect(
+        () => SecurityService.validateOllamaUrl('http://remote-host.example.com:11434'),
+        throwsA(isA<HttpException>()),
+      );
+      final redacted = SecurityService.redactSensitiveText(
+        'Error: Authorization Bearer gsk_testtoken12345 failed with nvapi-xyz987654321',
+      );
+      expect(redacted, isNot(contains('gsk_testtoken12345')));
+      expect(redacted, isNot(contains('nvapi-xyz987654321')));
+
+      final tmpDir = Directory.systemTemp.createTempSync('echonote_sec_');
+      try {
+        final tarArchive = Archive();
+        final data = [1, 2, 3];
+        tarArchive.addFile(ArchiveFile('../escape.txt', data.length, data));
+        final bz2 = BZip2Encoder().encode(TarEncoder().encode(tarArchive));
+        final archiveFile = File('${tmpDir.path}/evil.tar.bz2')..writeAsBytesSync(bz2);
+        expect(
+          () => SecurityService.safeExtractTarBz2(archiveFile.path, '${tmpDir.path}/out'),
+          throwsA(isA<PathAccessException>()),
+        );
+      } finally {
+        if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+      }
     });
   });
 }

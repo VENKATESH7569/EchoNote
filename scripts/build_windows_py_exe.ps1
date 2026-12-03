@@ -62,5 +62,7 @@ if (-not (Test-Path $ZipPath)) { throw "Missing portable ZIP: $ZipPath" }
 
 $ExeMb = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
 $ZipMb = [math]::Round((Get-Item $ZipPath).Length / 1MB, 1)
-Write-Host "Built standalone EXE : $ExePath ($ExeMb MB)"
-Write-Host "Built portable ZIP   : $ZipPath ($ZipMb MB)"
+$ExeSha = (Get-FileHash -Algorithm SHA256 $ExePath).Hash.ToLowerInvariant()
+$ZipSha = (Get-FileHash -Algorithm SHA256 $ZipPath).Hash.ToLowerInvariant()
+Write-Host "Built standalone EXE : $ExePath ($ExeMb MB) SHA256=$ExeSha"
+Write-Host "Built portable ZIP   : $ZipPath ($ZipMb MB) SHA256=$ZipSha"

@@ -419,6 +419,50 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
             ],
           ),
         ),
+        const SizedBox(height: 20),
+        Text(
+          '5. Security, Privacy & Encrypted Vault',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'API keys are isolated in OS hardware-backed secure storage '
+                  '(Android KeyStore AES-256-GCM / Apple Keychain). '
+                  'All remote downloads and AI APIs enforce HTTPS-only TLS, '
+                  'trusted host allowlists, and archive path-traversal guards.',
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    _nvidiaKeyCtrl.clear();
+                    _geminiKeyCtrl.clear();
+                    _groqKeyCtrl.clear();
+                    await c.wipeSavedApiKeys();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'All saved API keys wiped from encrypted vault.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.lock_reset_outlined),
+                  label: const Text('Wipe Saved API Keys'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

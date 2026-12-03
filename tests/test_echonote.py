@@ -654,6 +654,82 @@ def test_nemotron_presets_and_nvidia_nim_settings(tmp_path: Path) -> None:
     assert res.important_points and res.action_items
 
 
+def test_security_encryption_url_validation_and_tar_slip_protection(tmp_path: Path, qapp, monkeypatch) -> None:
+    """Verifies DPAPI key protection, URL/SSRF allowlists, secret redaction, and Tar/Zip-Slip defense."""
+    import tarfile
+    import zipfile
+
+    from echonote.security import (
+        protect_secret,
+        redact_sensitive_text,
+        safe_extract_tar,
+        safe_extract_zip,
+        unprotect_secret,
+        validate_https_download_url,
+        validate_ollama_base_url,
+        validate_public_media_url,
+    )
+
+    secret_val = "nvapi-super-secret-token-123456"
+    enc = protect_secret(secret_val)
+    assert enc != secret_val
+    assert enc.startswith(("dpapi:v1:", "sec:v1:"))
+    assert unprotect_secret(enc) == secret_val
+
+    monkeypatch.setattr(EchoNoteSettings, "config_path", classmethod(lambda cls: tmp_path / "settings.json"))
+    st = EchoNoteSettings(nvidia_api_key=secret_val, gemini_api_key="AIzaSySecret1234567890")
+    st.save()
+    raw_json = (tmp_path / "settings.json").read_text(encoding="utf-8")
+    assert secret_val not in raw_json
+    assert "AIzaSySecret1234567890" not in raw_json
+    loaded = EchoNoteSettings.load()
+    assert loaded.nvidia_api_key == secret_val
+    assert loaded.gemini_api_key == "AIzaSySecret1234567890"
+
+    assert validate_https_download_url("https://huggingface.co/nvidia/test/model.gguf").startswith("https://")
+    with pytest.raises(ValueError):
+        validate_https_download_url("http://huggingface.co/model.gguf")
+    with pytest.raises(ValueError):
+        validate_https_download_url("https://evil.example.com/payload.gguf")
+
+    assert validate_public_media_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ").startswith("https://")
+    for bad in ("file:///etc/passwd", "http://youtube.com/watch?v=1", "https://127.0.0.1/a", "https://169.254.169.254/latest"):
+        with pytest.raises(ValueError):
+            validate_public_media_url(bad)
+
+    assert validate_ollama_base_url("http://localhost:11434") == "http://localhost:11434"
+    with pytest.raises(ValueError):
+        validate_ollama_base_url("http://remote-ollama.example.com:11434")
+
+    redacted = redact_sensitive_text("Failed call with Bearer gsk_secret_token_999 and nvapi-abc12345678")
+    assert "gsk_secret_token_999" not in redacted
+    assert "nvapi-abc12345678" not in redacted
+
+    # Tar-Slip & Zip-Slip defense
+    evil_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("../../pwned.txt", "bad")
+    with pytest.raises(ValueError):
+        safe_extract_zip(evil_zip, tmp_path / "unzip_target")
+
+    evil_tar = tmp_path / "evil.tar"
+    with tarfile.open(evil_tar, "w") as tf:
+        import io
+        info = tarfile.TarInfo("../escape.txt")
+        data = b"bad"
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    with pytest.raises(ValueError):
+        safe_extract_tar(evil_tar, tmp_path / "untar_target")
+
+    ctrl = EchoNoteController(storage=MeetingStorage())
+    ctrl.settings = st
+    ctrl.wipe_saved_api_keys()
+    assert ctrl.settings.nvidia_api_key == ""
+    assert ctrl.settings.gemini_api_key == ""
+    assert ctrl.settings.groq_api_key == ""
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

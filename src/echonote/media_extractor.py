@@ -10,16 +10,16 @@ from PySide6.QtCore import QEventLoop, QThread, QUrl
 from PySide6.QtMultimedia import QAudioDecoder, QAudioFormat
 
 from .audio_capture import read_wav_16k_mono
+from .security import validate_public_media_url
 
 MEDIA_FILE_FILTER = (
     "Video & Audio Files (*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.wav *.mp3 *.m4a *.ogg *.flac)"
 )
 
-_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
-
 
 def is_media_url(source: str) -> bool:
-    return bool(_URL_RE.match(source.strip()))
+    raw = (source or "").strip()
+    return raw.lower().startswith("https://") or raw.lower().startswith("http://")
 
 
 class _AudioDecodeThread(QThread):
@@ -100,6 +100,7 @@ def download_video_url_audio(
     on_progress: Callable[[float, str], None] | None = None,
 ) -> tuple[Path, str]:
     """Downloads best audio stream from YouTube or web video URLs using yt-dlp."""
+    safe_url = validate_public_media_url(url)
     try:
         import yt_dlp
     except ImportError as exc:
@@ -119,13 +120,15 @@ def download_video_url_audio(
         "format": "bestaudio/best",
         "outtmpl": out_tpl,
         "noplaylist": True,
+        "restrictfilenames": True,
+        "nocheckcertificate": False,
         "quiet": True,
         "no_warnings": True,
         "progress_hooks": [hook],
     }
 
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url.strip(), download=True)
+        info = ydl.extract_info(safe_url, download=True)
         title = str(info.get("title") or "Video Notes").strip()
         filename = Path(ydl.prepare_filename(info))
         if not filename.exists():

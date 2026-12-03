@@ -7,6 +7,7 @@ import '../models/meeting_models.dart';
 import 'local_llm_service.dart';
 import 'model_manager_service.dart';
 import 'nlp_summarizer_service.dart';
+import 'security_service.dart';
 
 typedef _RawCompletionFn = Future<String?> Function(
   String systemPrompt,
@@ -311,12 +312,15 @@ Return ONLY valid JSON:
       engineLabel: 'Gemini ($model)',
       completeFn: (sys, usr) async {
         final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key',
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
         );
         final resp = await http
             .post(
               uri,
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': key,
+              },
               body: jsonEncode({
                 'systemInstruction': {
                   'parts': [
@@ -669,8 +673,7 @@ Return ONLY valid JSON:
   Future<void> dispose() => _localLlm.dispose();
 
   String _normalizeUrl(String url) {
-    final u = url.trim().isEmpty ? 'http://localhost:11434' : url.trim();
-    return u.endsWith('/') ? u.substring(0, u.length - 1) : u;
+    return SecurityService.validateOllamaUrl(url);
   }
 
   String _fmtClock(DateTime dt) {

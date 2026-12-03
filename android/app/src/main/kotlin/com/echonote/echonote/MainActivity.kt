@@ -5,10 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -16,6 +24,60 @@ class MainActivity : FlutterActivity() {
         private const val AUDIO_STREAM_CHANNEL = "com.echonote/audio_stream"
         private const val EVENT_CHANNEL = "com.echonote/audio_events"
         private const val REQ_MEDIA_PROJECTION = 5001
+        private const val KEYSTORE_ALIAS = "echonote_vault_aes256_v1"
+        private const val VAULT_PREFS = "echonote_secure_vault"
+        private const val VAULT_KEY = "api_secrets_gcm"
+    }
+
+    private fun getOrCreateVaultKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getEntry(KEYSTORE_ALIAS, null) as? KeyStore.SecretKeyEntry
+        if (existing != null) return existing.secretKey
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            KEYSTORE_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    private fun saveVaultSecrets(jsonPayload: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateVaultKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(jsonPayload.toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(iv, Base64.NO_WRAP) +
+            ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(VAULT_KEY, encoded)
+            .apply()
+    }
+
+    private fun loadVaultSecrets(): String? {
+        val stored = getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE)
+            .getString(VAULT_KEY, null) ?: return null
+        val parts = stored.split(":")
+        if (parts.size != 2) return null
+        return try {
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateVaultKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun wipeVaultSecrets() {
+        getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     private var audioSink: EventChannel.EventSink? = null
@@ -130,6 +192,18 @@ class MainActivity : FlutterActivity() {
                     "moveToBackground" -> {
                         moveTaskToBack(true)
                         result.success(true)
+                    }
+                    "saveEncryptedSecrets" -> {
+                        val payload = call.arguments as? String ?: "{}"
+                        saveVaultSecrets(payload)
+                        result.success(null)
+                    }
+                    "loadEncryptedSecrets" -> {
+                        result.success(loadVaultSecrets())
+                    }
+                    "wipeEncryptedSecrets" -> {
+                        wipeVaultSecrets()
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
