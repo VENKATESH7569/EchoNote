@@ -18,7 +18,7 @@ from qfluentwidgets import (
 )
 
 from ..controller import EchoNoteController
-from ..model_manager import ASR_PRESETS
+from ..model_manager import ASR_PRESETS, LLM_PRESETS
 from ..models import LlmBackendMode
 
 
@@ -90,12 +90,40 @@ class ModelsPage(QWidget):
         st.addWidget(self.btn_dl_asr)
         root.addWidget(stt_card)
 
-        # Section 2: Summarizer & Optional Groq Free Cloud Boost
+        # Section 2: Summarizer Engine (NVIDIA Nemotron 4B Offline + NIM/Ollama/Gemini/Groq)
         ai_card = CardWidget(body)
         ai = QVBoxLayout(ai_card)
         ai.setContentsMargins(16, 14, 16, 14)
         ai.setSpacing(8)
-        ai.addWidget(StrongBodyLabel("2. Summarizer Engine & Optional Free API Keys", ai_card))
+        ai.addWidget(StrongBodyLabel("2. AI Summarizer & NVIDIA Nemotron 4 / Cloud API", ai_card))
+
+        self.cmb_local_llm = ComboBox(ai_card)
+        self._llm_preset_order = list(LLM_PRESETS.keys())
+        for p in self._llm_preset_order:
+            spec = LLM_PRESETS[p]
+            ready = "Installed" if self.ctrl.model_manager.is_llm_ready(p) else spec.size_label
+            self.cmb_local_llm.addItem(f"{spec.display_name} [{ready}]")
+        self.cmb_local_llm.setCurrentIndex(
+            self._llm_preset_order.index(self.ctrl.settings.local_llm_preset)
+        )
+        self.cmb_local_llm.currentIndexChanged.connect(self._on_llm_preset_changed)
+        ai.addWidget(self.cmb_local_llm)
+
+        self.llm_desc = CaptionLabel(
+            LLM_PRESETS[self.ctrl.settings.local_llm_preset].subtitle, ai_card
+        )
+        self.llm_desc.setWordWrap(True)
+        ai.addWidget(self.llm_desc)
+
+        self.llm_dl_bar = ProgressBar(ai_card)
+        self.llm_dl_bar.hide()
+        ai.addWidget(self.llm_dl_bar)
+
+        self.btn_dl_llm = PrimaryPushButton(
+            FIF.DOWNLOAD, "Download Offline Summarizer LLM (NVIDIA Nemotron 4B)", ai_card
+        )
+        self.btn_dl_llm.clicked.connect(self.ctrl.download_selected_llm_model)
+        ai.addWidget(self.btn_dl_llm)
 
         self.cmb_llm = ComboBox(ai_card)
         self._llm_modes = list(LlmBackendMode)
@@ -106,6 +134,12 @@ class ModelsPage(QWidget):
             lambda idx: self.ctrl.update_settings(llm_backend=self._llm_modes[idx])
         )
         ai.addWidget(self.cmb_llm)
+
+        self.ed_nvidia = PasswordLineEdit(ai_card)
+        self.ed_nvidia.setPlaceholderText("Optional Free NVIDIA NIM API Key (build.nvidia.com — Nemotron Cloud)")
+        self.ed_nvidia.setText(self.ctrl.settings.nvidia_api_key)
+        self.ed_nvidia.textChanged.connect(lambda v: self.ctrl.update_settings(nvidia_api_key=v.strip()))
+        ai.addWidget(self.ed_nvidia)
 
         self.ed_ollama = LineEdit(ai_card)
         self.ed_ollama.setPlaceholderText("Ollama URL (e.g. http://localhost:11434)")
@@ -177,6 +211,7 @@ class ModelsPage(QWidget):
         root.addStretch(1)
 
         ctrl.download_progress_changed.connect(self._on_dl)
+        ctrl.llm_download_progress_changed.connect(self._on_llm_dl)
         ctrl.state_changed.connect(self._refresh)
 
     def _on_asr_changed(self, idx: int) -> None:
@@ -184,15 +219,28 @@ class ModelsPage(QWidget):
         self.asr_desc.setText(ASR_PRESETS[preset].subtitle)
         self.ctrl.update_settings(asr_preset=preset)
 
+    def _on_llm_preset_changed(self, idx: int) -> None:
+        preset = self._llm_preset_order[idx]
+        self.llm_desc.setText(LLM_PRESETS[preset].subtitle)
+        self.ctrl.update_settings(local_llm_preset=preset)
+
     def _on_dl(self, p: float, msg: str) -> None:
         self.dl_bar.show()
         self.dl_bar.setValue(int(p * 100))
         self.asr_desc.setText(msg)
 
+    def _on_llm_dl(self, p: float, msg: str) -> None:
+        self.llm_dl_bar.show()
+        self.llm_dl_bar.setValue(int(p * 100))
+        self.llm_desc.setText(msg)
+
     def _refresh(self) -> None:
         self.btn_dl_asr.setEnabled(not self.ctrl.is_downloading)
         if not self.ctrl.is_downloading:
             self.dl_bar.hide()
+        self.btn_dl_llm.setEnabled(not self.ctrl.is_downloading_llm)
+        if not self.ctrl.is_downloading_llm:
+            self.llm_dl_bar.hide()
 
     def _pick_root(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Choose Meetings Root Folder")

@@ -92,13 +92,16 @@ Return ONLY valid JSON:
 
   Future<MeetingAnalysisResult> analyzeMeeting(
     List<TranscriptSegment> segments,
-    EchoNoteSettings settings,
-  ) async {
+    EchoNoteSettings settings, {
+    bool? videoMode,
+  }) async {
+    final isVideo = videoMode ?? (settings.noteMode == AppMode.video);
     final transcript = segments
         .where((s) => s.text.trim().isNotEmpty)
         .map(
-          (s) =>
-              '[${_fmtClock(s.timestamp)}] ${s.speakerLabel}: ${s.text.trim()}',
+          (s) => isVideo || s.speakerLabel.isEmpty
+              ? '[${_fmtClock(s.timestamp)}] ${s.text.trim()}'
+              : '[${_fmtClock(s.timestamp)}] ${s.speakerLabel}: ${s.text.trim()}',
         )
         .join('\n');
 
@@ -118,6 +121,10 @@ Return ONLY valid JSON:
         final res = await _runWithOllama(segments, transcript, settings);
         return res ?? _nlp.analyze(segments);
 
+      case LlmBackendMode.nvidiaNim:
+        final res = await _runWithNvidiaNim(segments, transcript, settings);
+        return res ?? _nlp.analyze(segments);
+
       case LlmBackendMode.geminiFree:
         final res = await _runWithGemini(segments, transcript, settings);
         return res ?? _nlp.analyze(segments);
@@ -134,6 +141,12 @@ Return ONLY valid JSON:
             await _runWithLocalGguf(segments, transcript, settings);
         if (localRes != null) return localRes;
 
+        if (settings.nvidiaApiKey.trim().isNotEmpty) {
+          final nvRes =
+              await _runWithNvidiaNim(segments, transcript, settings);
+          if (nvRes != null) return nvRes;
+        }
+
         if (settings.geminiApiKey.trim().isNotEmpty) {
           final gemRes = await _runWithGemini(segments, transcript, settings);
           if (gemRes != null) return gemRes;
@@ -146,6 +159,54 @@ Return ONLY valid JSON:
 
         return _nlp.analyze(segments);
     }
+  }
+
+  Future<MeetingAnalysisResult?> _runWithNvidiaNim(
+    List<TranscriptSegment> segments,
+    String transcript,
+    EchoNoteSettings settings,
+  ) async {
+    final key = settings.nvidiaApiKey.trim();
+    if (key.isEmpty) return null;
+    final model = settings.nvidiaModel.trim().isEmpty
+        ? 'nvidia/llama-3.3-nemotron-super-49b-v1.5'
+        : settings.nvidiaModel.trim();
+
+    return _analyzeWithMapReduce(
+      segments: segments,
+      transcript: transcript,
+      maxSinglePassChars: 28000,
+      chunkChars: 18000,
+      engineLabel: 'NVIDIA NIM (${model.split('/').last})',
+      completeFn: (sys, usr) async {
+        final resp = await http
+            .post(
+              Uri.parse('https://integrate.api.nvidia.com/v1/chat/completions'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $key',
+              },
+              body: jsonEncode({
+                'model': model,
+                'temperature': 0.25,
+                'max_tokens': 1024,
+                'messages': [
+                  {'role': 'system', 'content': sys},
+                  {'role': 'user', 'content': usr},
+                ],
+              }),
+            )
+            .timeout(const Duration(seconds: 90));
+
+        if (resp.statusCode != 200) return null;
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final choices = data['choices'] as List<dynamic>? ?? [];
+        if (choices.isEmpty) return null;
+        final msg =
+            (choices.first as Map<String, dynamic>)['message'] as Map<String, dynamic>?;
+        return msg?['content'] as String?;
+      },
+    );
   }
 
   Future<MeetingAnalysisResult?> _runWithLocalGguf(

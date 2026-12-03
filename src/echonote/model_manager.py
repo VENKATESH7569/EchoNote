@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tarfile
+import zipfile
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Callable
 
 import requests
 
-from .models import AsrPreset, default_data_root
+from .models import AsrPreset, LocalLlmPreset, default_data_root
 
 
 class AsrFamily(str, Enum):
@@ -30,6 +31,49 @@ class AsrModelSpec:
     folder_name: str
     family: AsrFamily
     whisper_language: str = "en"
+
+
+@dataclass(frozen=True)
+class LocalLlmSpec:
+    preset: LocalLlmPreset
+    display_name: str
+    subtitle: str
+    size_label: str
+    download_url: str
+    file_name: str
+
+
+LLAMA_CPP_SERVER_URL = (
+    "https://github.com/ggml-org/llama.cpp/releases/download/b12939/"
+    "llama-b12939-bin-win-cpu-x64.zip"
+)
+
+LLM_PRESETS: dict[LocalLlmPreset, LocalLlmSpec] = {
+    LocalLlmPreset.NEMOTRON_4_MINI_4B: LocalLlmSpec(
+        preset=LocalLlmPreset.NEMOTRON_4_MINI_4B,
+        display_name="NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)",
+        subtitle="NVIDIA's compact 4B model (~2.57 GB GGUF) — summarizes entire meetings & writes key points 100% offline.",
+        size_label="2.57 GB",
+        download_url="https://huggingface.co/bartowski/Nemotron-Mini-4B-Instruct-GGUF/resolve/main/Nemotron-Mini-4B-Instruct-Q4_K_M.gguf",
+        file_name="Nemotron-Mini-4B-Instruct-Q4_K_M.gguf",
+    ),
+    LocalLlmPreset.QWEN25_15B: LocalLlmSpec(
+        preset=LocalLlmPreset.QWEN25_15B,
+        display_name="Qwen 2.5 1.5B Instruct (Q4_K_M)",
+        subtitle="Fast compact 1.5B offline LLM (~1.04 GB) for concise summaries & action items.",
+        size_label="1.04 GB",
+        download_url="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        file_name="qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    ),
+    LocalLlmPreset.QWEN25_05B: LocalLlmSpec(
+        preset=LocalLlmPreset.QWEN25_05B,
+        display_name="Qwen 2.5 0.5B Instruct (Q4_K_M)",
+        subtitle="Ultra-lightweight offline LLM (~470 MB) for low-RAM devices.",
+        size_label="470 MB",
+        download_url="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        file_name="qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -330,6 +374,84 @@ class ModelManager:
         finally:
             if tmp_archive.exists():
                 tmp_archive.unlink()
+
+    def resolve_llm_model(self, preset: LocalLlmPreset) -> str:
+        spec = LLM_PRESETS[preset]
+        for root in self._search_roots():
+            cand = root / "llm" / spec.file_name
+            if cand.exists() and cand.stat().st_size > 10_000_000:
+                return str(cand)
+        return ""
+
+    def is_llm_ready(self, preset: LocalLlmPreset) -> bool:
+        return bool(self.resolve_llm_model(preset))
+
+    def resolve_llama_server(self) -> str:
+        for root in self._search_roots():
+            rt = root / "llama_cpp_runtime"
+            if rt.exists():
+                for cand in rt.rglob("llama-server.exe"):
+                    if cand.is_file():
+                        return str(cand)
+        return ""
+
+    def ensure_llama_server(
+        self, on_progress: Callable[[float, str], None] | None = None
+    ) -> str:
+        existing = self.resolve_llama_server()
+        if existing:
+            return existing
+        rt_dir = self.get_models_root() / "llama_cpp_runtime"
+        rt_dir.mkdir(parents=True, exist_ok=True)
+        zip_path = self.get_models_root() / "llama_cpp_win_cpu.zip"
+        try:
+            if on_progress:
+                on_progress(0.02, "Downloading offline LLM runtime (llama.cpp 24 MB)...")
+            self._download_file(
+                LLAMA_CPP_SERVER_URL,
+                zip_path,
+                lambda p: on_progress and on_progress(0.02 + p * 0.14, f"Downloading LLM runtime ({int(p * 100)}%)..."),
+            )
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(rt_dir)
+            srv = self.resolve_llama_server()
+            if not srv:
+                raise RuntimeError("llama-server.exe missing after extracting runtime archive.")
+            return srv
+        finally:
+            if zip_path.exists():
+                zip_path.unlink()
+
+    def download_llm_preset(
+        self,
+        preset: LocalLlmPreset,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> str:
+        spec = LLM_PRESETS[preset]
+        if sys.platform == "win32":
+            self.ensure_llama_server(on_progress)
+
+        llm_dir = self.get_models_root() / "llm"
+        llm_dir.mkdir(parents=True, exist_ok=True)
+        dest = llm_dir / spec.file_name
+        part = llm_dir / f"{spec.file_name}.part"
+        try:
+            if on_progress:
+                on_progress(0.18, f"Downloading {spec.display_name} ({spec.size_label})...")
+            self._download_file(
+                spec.download_url,
+                part,
+                lambda p: on_progress and on_progress(0.18 + p * 0.80, f"Downloading {spec.display_name} ({int(p * 100)}%)..."),
+            )
+            if dest.exists():
+                dest.unlink()
+            part.rename(dest)
+            if on_progress:
+                on_progress(1.0, f"{spec.display_name} ready offline!")
+            return str(dest)
+        finally:
+            if part.exists():
+                part.unlink()
 
     @staticmethod
     def _download_file(

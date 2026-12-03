@@ -53,6 +53,24 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
+                  TextButton.icon(
+                    onPressed: c.meetings.isEmpty
+                        ? null
+                        : () async {
+                            final cleared = await c.flushUiMeetings();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Flushed $cleared item(s) from UI list. Folders on disk were kept untouched.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                    label: const Text('Flush UI'),
+                  ),
                   IconButton(
                     tooltip: 'Refresh',
                     onPressed: c.refreshMeetings,

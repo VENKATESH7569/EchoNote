@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
 import '../services/model_manager_service.dart';
+import 'manage_speakers_widget.dart';
 import 'meeting_detail_screen.dart';
 
 class LiveListenerTab extends StatefulWidget {
@@ -242,6 +243,38 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
             ),
             const SizedBox(height: 14),
             Text(
+              'Note-Taking Mode',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<AppMode>(
+              segments: const [
+                ButtonSegment<AppMode>(
+                  value: AppMode.meeting,
+                  icon: Icon(Icons.groups_outlined, size: 18),
+                  label: Text('Meeting (Speakers)'),
+                ),
+                ButtonSegment<AppMode>(
+                  value: AppMode.video,
+                  icon: Icon(Icons.ondemand_video_outlined, size: 18),
+                  label: Text('Video Note-Taker'),
+                ),
+              ],
+              selected: {c.settings.noteMode},
+              onSelectionChanged:
+                  isActive || status == ListenerStatus.processingNotes
+                      ? null
+                      : (selection) {
+                          if (selection.isNotEmpty) {
+                            c.setNoteMode(selection.first);
+                          }
+                        },
+            ),
+            const SizedBox(height: 14),
+            Text(
               'Audio Source',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: cs.onSurfaceVariant,
@@ -311,24 +344,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                     onPressed: () async {
                       final rec = await c.stopAndGenerateNotes();
                       if (rec != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Saved 3 files in ${rec.folderName}'),
-                            action: SnackBarAction(
-                              label: 'Open',
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => MeetingDetailScreen(
-                                      record: rec,
-                                      coordinator: c,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        );
+                        await _handleCompletedRecord(context, c, rec);
                       }
                     },
                     icon: const Icon(Icons.stop_rounded),
@@ -496,14 +512,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                   try {
                     final rec = await c.importWavRecording(path);
                     if (context.mounted) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => MeetingDetailScreen(
-                            record: rec,
-                            coordinator: c,
-                          ),
-                        ),
-                      );
+                      await _handleCompletedRecord(context, c, rec, openDetail: true);
                     }
                   } catch (e) {
                     if (context.mounted) {
@@ -571,11 +580,64 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     }
   }
 
+  Future<void> _handleCompletedRecord(
+    BuildContext context,
+    MeetingCoordinator c,
+    MeetingRecord rec, {
+    bool openDetail = false,
+  }) async {
+    var finalRec = rec;
+    final pending = c.consumePendingSpeakerReview();
+    if (pending != null &&
+        pending.id == rec.id &&
+        pending.speakers.isNotEmpty &&
+        context.mounted) {
+      final renamed = await showManageSpeakersModal(
+        context,
+        record: pending,
+        onApply: (renameMap) => c.applySpeakerUpdates(pending, renameMap),
+      );
+      if (renamed != null) finalRec = renamed;
+    }
+    if (!context.mounted) return;
+    if (openDetail) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MeetingDetailScreen(record: finalRec, coordinator: c),
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Saved 3 files in ${finalRec.folderName}'),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MeetingDetailScreen(
+                  record: finalRec,
+                  coordinator: c,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildTranscriptPanel(
     BuildContext context,
     List<TranscriptSegment> segments,
     ListenerStatus status,
   ) {
+    final c = widget.coordinator;
+    final isVideo = c.settings.noteMode == AppMode.video;
+    final profiles = c.liveSpeakerProfiles;
+    final realSpkCount =
+        profiles.keys.where((k) => k != uncertainSpeakerId).length;
     final cs = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
@@ -587,11 +649,24 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               children: [
                 const Icon(Icons.subtitles_outlined, size: 20),
                 const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isVideo
+                        ? 'Live Video Notes (Speaker-Free)'
+                        : 'Live Transcript (Auto-Diarized)',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
                 Text(
-                  'Live Meeting Transcript',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                  isVideo
+                      ? 'Video Mode'
+                      : '$realSpkCount speaker${realSpkCount == 1 ? '' : 's'}',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelMedium
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ],
             ),
@@ -603,7 +678,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       child: Text(
                         status == ListenerStatus.listening
                             ? 'Listening... speech segments will appear here automatically.'
-                            : 'Start listening to capture live meeting notes.',
+                            : 'Start listening to capture live notes.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: cs.onSurfaceVariant),
                       ),
@@ -614,13 +689,16 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (ctx, i) {
                         final seg = segments[i];
-                        final isRemote = seg.source == 'system';
+                        final prof = profiles[seg.speakerId];
+                        final spkColor = prof != null
+                            ? Color(prof.colorArgb)
+                            : Color(speakerColorForIndex(1));
+                        final showLabel =
+                            !isVideo && seg.speakerLabel.isNotEmpty;
                         return Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: isRemote
-                                ? cs.primaryContainer.withValues(alpha: 0.45)
-                                : cs.surfaceContainerHighest,
+                            color: cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Column(
@@ -628,14 +706,28 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                             children: [
                               Row(
                                 children: [
-                                  Text(
-                                    seg.speakerLabel,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: isRemote ? cs.primary : cs.secondary,
+                                  if (showLabel)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: spkColor.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: spkColor.withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        prof?.displayName ?? seg.speakerLabel,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                          color: spkColor,
+                                        ),
+                                      ),
                                     ),
-                                  ),
                                   const Spacer(),
                                   Text(
                                     DateFormat('HH:mm:ss').format(seg.timestamp),

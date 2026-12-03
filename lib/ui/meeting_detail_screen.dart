@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
+import 'manage_speakers_widget.dart';
 
 class MeetingDetailScreen extends StatefulWidget {
   const MeetingDetailScreen({
@@ -91,10 +93,27 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     );
   }
 
+  Future<void> _reassignSegment(String segmentId, String targetSpeakerId) async {
+    setState(() => _resummarizing = true);
+    try {
+      final updated = await widget.coordinator.reassignSegmentSpeaker(
+        _record,
+        segmentId,
+        targetSpeakerId,
+      );
+      _record = updated;
+      await _loadFiles();
+    } finally {
+      if (mounted) setState(() => _resummarizing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isVideo = _record.noteMode == 'video';
+    final tabCount = isVideo ? 3 : 4;
     return DefaultTabController(
-      length: 3,
+      length: tabCount,
       child: Scaffold(
         appBar: AppBar(
           title: Text(_record.title),
@@ -157,11 +176,13 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
               },
             ),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
+            isScrollable: true,
             tabs: [
-              Tab(text: '1. Full Notes'),
-              Tab(text: '2. Summary'),
-              Tab(text: '3. Points & To-Dos'),
+              const Tab(text: '1. Full Notes'),
+              const Tab(text: '2. Summary'),
+              const Tab(text: '3. Points & To-Dos'),
+              if (!isVideo) const Tab(text: '4. Manage Speakers'),
             ],
           ),
         ),
@@ -169,9 +190,10 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
             ? const Center(child: CircularProgressIndicator())
             : TabBarView(
                 children: [
-                  _MarkdownPane(
-                    fileName: '01_Full_Meeting_Notes.md',
-                    content: _fullNotes,
+                  _InteractiveNotesPane(
+                    record: _record,
+                    markdownFallback: _fullNotes,
+                    onReassign: isVideo ? null : _reassignSegment,
                   ),
                   _MarkdownPane(
                     fileName: '02_Meeting_Summary.md',
@@ -181,9 +203,135 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                     fileName: '03_Important_Points_And_Todos.md',
                     content: _highlights,
                   ),
+                  if (!isVideo)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: ManageSpeakersPanel(
+                        record: _record,
+                        showSkip: false,
+                        onApply: (renameMap) async {
+                          final updated = await widget.coordinator.applySpeakerUpdates(
+                            _record,
+                            renameMap,
+                          );
+                          _record = updated;
+                          await _loadFiles();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Speaker names updated across transcript, summary & notes.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
                 ],
               ),
       ),
+    );
+  }
+}
+
+class _InteractiveNotesPane extends StatelessWidget {
+  const _InteractiveNotesPane({
+    required this.record,
+    required this.markdownFallback,
+    required this.onReassign,
+  });
+
+  final MeetingRecord record;
+  final String markdownFallback;
+  final Future<void> Function(String segmentId, String targetSpeakerId)?
+      onReassign;
+
+  @override
+  Widget build(BuildContext context) {
+    final isVideo = record.noteMode == 'video';
+    if (record.segments.isEmpty) {
+      return _MarkdownPane(
+        fileName: '01_Full_Meeting_Notes.md',
+        content: markdownFallback,
+      );
+    }
+    final cs = Theme.of(context).colorScheme;
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: record.segments.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
+        final seg = record.segments[i];
+        final ts = DateFormat('HH:mm:ss').format(seg.timestamp);
+        final prof = record.speakers[seg.speakerId];
+        final spkColor = prof != null
+            ? Color(prof.colorArgb)
+            : Color(speakerColorForIndex(1));
+        final displayLabel = prof?.displayName ?? seg.speakerLabel;
+
+        return Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                ts,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (!isVideo && displayLabel.isNotEmpty) ...[
+                PopupMenuButton<String>(
+                  enabled: onReassign != null,
+                  tooltip: 'Tap to change speaker',
+                  onSelected: (target) => onReassign?.call(seg.segmentId, target),
+                  itemBuilder: (_) => [
+                    for (final entry in record.speakers.entries)
+                      if (entry.key != seg.speakerId)
+                        PopupMenuItem(
+                          value: entry.key,
+                          child: Text('Reassign to ${entry.value.displayName}'),
+                        ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: '__new__',
+                      child: Text('+ Assign as New Speaker'),
+                    ),
+                  ],
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: spkColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                      border:
+                          Border.all(color: spkColor.withValues(alpha: 0.45)),
+                    ),
+                    child: Text(
+                      displayLabel,
+                      style: TextStyle(
+                        color: spkColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(child: SelectableText(seg.text)),
+            ],
+          ),
+        );
+      },
     );
   }
 }

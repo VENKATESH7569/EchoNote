@@ -69,6 +69,7 @@ class ResolvedAsrModelPaths {
     this.moonshineUncachedDecoder = '',
     this.moonshineCachedDecoder = '',
     this.moonshineMergedDecoder = '',
+    this.speakerModelPath = '',
   });
 
   final String vadModelPath;
@@ -85,11 +86,15 @@ class ResolvedAsrModelPaths {
   final String moonshineUncachedDecoder;
   final String moonshineCachedDecoder;
   final String moonshineMergedDecoder;
+  final String speakerModelPath;
 }
 
 class ModelManagerService {
   static const String vadUrl =
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.int8.onnx';
+  static const String speakerModelUrl =
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx';
+  static const String speakerModelFilename = 'nemo_en_titanet_small.onnx';
 
   static const Map<AsrModelPreset, AsrModelSpec> presets = {
     AsrModelPreset.parakeetTdtV2: AsrModelSpec(
@@ -171,15 +176,15 @@ class ModelManagerService {
   };
 
   static const Map<LocalLlmPreset, LocalLlmSpec> llmPresets = {
-    LocalLlmPreset.qwen25HalfB: LocalLlmSpec(
-      preset: LocalLlmPreset.qwen25HalfB,
-      displayName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
+    LocalLlmPreset.nemotron4Mini4B: LocalLlmSpec(
+      preset: LocalLlmPreset.nemotron4Mini4B,
+      displayName: 'NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)',
       subtitle:
-          'Lightweight on-device neural LLM (~470 MB). Writes summaries & key points in its own words offline on phones & PCs.',
-      approxSizeLabel: '470 MB',
+          'NVIDIA 4B instruction model (~2.57 GB GGUF) — top quality offline summaries & important points on Windows & Android.',
+      approxSizeLabel: '2.57 GB',
       downloadUrl:
-          'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-      fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+          'https://huggingface.co/bartowski/Nemotron-Mini-4B-Instruct-GGUF/resolve/main/Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
+      fileName: 'Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
     ),
     LocalLlmPreset.qwen25OneHalfB: LocalLlmSpec(
       preset: LocalLlmPreset.qwen25OneHalfB,
@@ -190,6 +195,16 @@ class ModelManagerService {
       downloadUrl:
           'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
       fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    ),
+    LocalLlmPreset.qwen25HalfB: LocalLlmSpec(
+      preset: LocalLlmPreset.qwen25HalfB,
+      displayName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
+      subtitle:
+          'Lightweight on-device neural LLM (~470 MB). Writes summaries & key points in its own words offline on phones & PCs.',
+      approxSizeLabel: '470 MB',
+      downloadUrl:
+          'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+      fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     ),
   };
 
@@ -225,6 +240,44 @@ class ModelManagerService {
     return null;
   }
 
+  Future<String> resolveSpeakerModelPath() async {
+    final root = await getModelsRoot();
+    final f = File('${root.path}${Platform.pathSeparator}$speakerModelFilename');
+    if (await f.exists() && await f.length() > 1000000) {
+      return f.path;
+    }
+    return '';
+  }
+
+  Future<String> ensureSpeakerModel({
+    void Function(double progress, String status)? onProgress,
+  }) async {
+    final existing = await resolveSpeakerModelPath();
+    if (existing.isNotEmpty) return existing;
+    final root = await getModelsRoot();
+    final dest =
+        File('${root.path}${Platform.pathSeparator}$speakerModelFilename');
+    final part =
+        File('${root.path}${Platform.pathSeparator}$speakerModelFilename.part');
+    try {
+      onProgress?.call(
+        0.04,
+        'Downloading NVIDIA TitaNet Speaker ID model (38 MB)...',
+      );
+      await _downloadToFile(speakerModelUrl, part, (p) {
+        onProgress?.call(
+          0.04 + p * 0.92,
+          'Downloading Speaker Diarization model (${(p * 100).toStringAsFixed(0)}%)...',
+        );
+      });
+      if (await dest.exists()) await dest.delete();
+      await part.rename(dest.path);
+      return dest.path;
+    } finally {
+      if (await part.exists()) await part.delete();
+    }
+  }
+
   Future<ResolvedAsrModelPaths?> resolveModelPaths(
       AsrModelPreset preset) async {
     final root = await getModelsRoot();
@@ -233,6 +286,7 @@ class ModelManagerService {
     if (!await vadFile.exists() || await vadFile.length() < 50000) {
       return null;
     }
+    final speakerPath = await resolveSpeakerModelPath();
 
     final spec = presets[preset]!;
     final modelDir =
@@ -279,6 +333,7 @@ class ModelManagerService {
           transducerEncoderPath: encoder,
           transducerDecoderPath: decoder,
           transducerJoinerPath: joiner,
+          speakerModelPath: speakerPath,
         );
 
       case AsrModelFamily.moonshine:
@@ -316,6 +371,7 @@ class ModelManagerService {
           moonshineUncachedDecoder: uncached,
           moonshineCachedDecoder: cached,
           moonshineMergedDecoder: merged,
+          speakerModelPath: speakerPath,
         );
 
       case AsrModelFamily.whisper:
@@ -331,6 +387,7 @@ class ModelManagerService {
           whisperEncoderPath: encoder,
           whisperDecoderPath: decoder,
           whisperLanguage: spec.whisperLanguage,
+          speakerModelPath: speakerPath,
         );
     }
   }
@@ -352,7 +409,15 @@ class ModelManagerService {
       });
     }
 
-    // 2. Download ASR model archive
+    // 2. Download Speaker Diarization model (TitaNet-Small 38 MB) if missing
+    final existingSpeaker = await resolveSpeakerModelPath();
+    if (existingSpeaker.isEmpty) {
+      await ensureSpeakerModel(
+        onProgress: (p, msg) => onProgress(0.06 + p * 0.08, msg),
+      );
+    }
+
+    // 3. Download ASR model archive
     final spec = presets[preset]!;
     final modelDir =
         Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');

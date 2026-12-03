@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
@@ -11,6 +12,7 @@ import 'package:echonote/services/meeting_coordinator.dart';
 import 'package:echonote/services/meeting_storage_service.dart';
 import 'package:echonote/services/model_manager_service.dart';
 import 'package:echonote/services/nlp_summarizer_service.dart';
+import 'package:echonote/services/speaker_diarizer.dart';
 import 'package:echonote/ui/live_listener_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -559,6 +561,101 @@ void main() {
       expect(prepared.last, 0.0);
       // 0.1 peak -> scaled up by 6.0x (capped at 6x) -> 0.6
       expect(prepared[2402], closeTo(0.6, 0.001));
+    });
+  });
+
+  group('Speaker Diarizer, Nemotron 4 & Manage Speakers (Android + Windows Parity)', () {
+    Float32List synthVoice(List<double> freqs, {double sec = 2.0}) {
+      final n = (SpeakerDiarizer.sampleRate * sec).round();
+      final out = Float32List(n);
+      for (var i = 0; i < n; i++) {
+        final t = i / SpeakerDiarizer.sampleRate;
+        double s = 0.0;
+        for (var k = 0; k < freqs.length; k++) {
+          s += (0.25 / (k + 1)) * math.sin(2.0 * math.pi * freqs[k] * t);
+        }
+        out[i] = s * (0.55 + 0.45 * math.sin(2.0 * math.pi * 3.8 * t));
+      }
+      return out;
+    }
+
+    test('SpeakerDiarizer distinguishes multiple speakers and stays consistent', () {
+      final diarizer = SpeakerDiarizer();
+      final v1 = synthVoice([130, 380, 900]);
+      final v2 = synthVoice([310, 920, 2300]);
+      final v3 = synthVoice([650, 1950, 4100]);
+
+      final a1 = diarizer.identifyFromSamplesAndEmbedding(v1);
+      final a1Again = diarizer.identifyFromSamplesAndEmbedding(v1);
+      final a2 = diarizer.identifyFromSamplesAndEmbedding(v2);
+      final a3 = diarizer.identifyFromSamplesAndEmbedding(v3);
+
+      expect(a1.speakerLabel, 'Person 1');
+      expect(a1Again.speakerId, a1.speakerId);
+      expect(a2.speakerLabel, 'Person 2');
+      expect(a3.speakerLabel, 'Person 3');
+    });
+
+    test('MeetingStorageService applySpeakerUpdates renames speakers globally across 3 Markdown files', () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_spk_dart_');
+      try {
+        final storage = MeetingStorageService();
+        final nlp = NlpSummarizerService();
+        final start = DateTime(2026, 12, 3, 10, 0);
+        final segs = [
+          TranscriptSegment(
+            timestamp: start,
+            source: 'system',
+            speakerId: 'spk_1',
+            speakerLabel: 'Person 1',
+            text: 'I will complete the API migration by Friday.',
+          ),
+          TranscriptSegment(
+            timestamp: start.add(const Duration(seconds: 6)),
+            source: 'system',
+            speakerId: 'spk_2',
+            speakerLabel: 'Person 2',
+            text: 'I will verify the dashboard accuracy today.',
+          ),
+        ];
+        final rec = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: start,
+          endedAt: start.add(const Duration(minutes: 2)),
+          segments: segs,
+          analysis: nlp.analyze(segs),
+          customRoot: tmp.path,
+        );
+        final renamed = await storage.applySpeakerUpdates(
+          record: rec,
+          renameMap: {'spk_1': 'Venkatesh', 'spk_2': 'Rahul'},
+        );
+        expect(renamed.speakers['spk_1']!.displayName, 'Venkatesh');
+        final fullMd = await File(renamed.fullNotesPath).readAsString();
+        final highMd = await File(renamed.highlightsPath).readAsString();
+        expect(fullMd, contains('Venkatesh:'));
+        expect(fullMd, contains('Rahul:'));
+        expect(fullMd, isNot(contains('Person 1:')));
+        expect(highMd, contains('Venkatesh'));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    test('Nemotron 4 Mini-4B GGUF and NVIDIA NIM backend presets are registered cleanly', () {
+      expect(
+        ModelManagerService.llmPresets[LocalLlmPreset.nemotron4Mini4B]!.fileName,
+        'Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
+      );
+      final s = EchoNoteSettings(
+        llmBackend: LlmBackendMode.nvidiaNim,
+        localLlmPreset: LocalLlmPreset.nemotron4Mini4B,
+        noteMode: AppMode.video,
+      );
+      final decoded = EchoNoteSettings.fromJsonString(s.toJsonString());
+      expect(decoded.llmBackend, LlmBackendMode.nvidiaNim);
+      expect(decoded.localLlmPreset, LocalLlmPreset.nemotron4Mini4B);
+      expect(decoded.noteMode, AppMode.video);
     });
   });
 }

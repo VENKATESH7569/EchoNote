@@ -8,7 +8,9 @@ from typing import Callable
 
 import requests
 
-from .models import AppMode, EchoNoteSettings, LlmBackendMode, MeetingAnalysis, TranscriptSegment
+from .local_llm import LocalLlamaServer
+from .model_manager import LLM_PRESETS, ModelManager
+from .models import AppMode, EchoNoteSettings, LlmBackendMode, LocalLlmPreset, MeetingAnalysis, TranscriptSegment
 
 _STOP_WORDS = {
     "a", "about", "above", "after", "again", "against", "all", "also", "am", "an",
@@ -514,8 +516,13 @@ class SummarizerService:
         "actionItems (practical steps/exercises/follow-ups without speaker owners), and risksAndBlockers (caveats/pitfalls). Return ONLY JSON."
     )
 
-    def __init__(self) -> None:
+    def __init__(self, model_manager: ModelManager | None = None) -> None:
         self._nlp = NlpSummarizer()
+        self._model_manager = model_manager or ModelManager()
+        self._local_llm = LocalLlamaServer()
+
+    def shutdown(self) -> None:
+        self._local_llm.stop()
 
     @staticmethod
     def fetch_ollama_models(base_url: str) -> list[str]:
@@ -549,24 +556,62 @@ class SummarizerService:
             return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint)
 
         backends: list[tuple[str, Callable[[str, str], str | None]]] = []
-        if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.OLLAMA):
-            models = self.fetch_ollama_models(settings.ollama_url)
-            if models:
-                model = settings.ollama_model if settings.ollama_model in models else models[0]
+
+        def add_local_gguf() -> None:
+            srv = self._model_manager.resolve_llama_server()
+            if not srv:
+                return
+            gguf = self._model_manager.resolve_llm_model(settings.local_llm_preset)
+            chosen_preset = settings.local_llm_preset
+            if not gguf:
+                for p in LocalLlmPreset:
+                    gguf = self._model_manager.resolve_llm_model(p)
+                    if gguf:
+                        chosen_preset = p
+                        break
+            if gguf:
+                spec_name = LLM_PRESETS[chosen_preset].display_name
                 backends.append((
-                    f"Ollama ({model})",
-                    lambda sys, usr, m=model: self._call_ollama(settings.ollama_url, m, sys, usr),
+                    f"On-Device {spec_name}",
+                    lambda sys, usr, s=srv, g=gguf: self._local_llm.complete(s, g, sys, usr),
                 ))
-        if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GEMINI_FREE) and settings.gemini_api_key.strip():
+
+        def add_nvidia_nim() -> None:
+            key = settings.nvidia_api_key.strip()
+            if not key:
+                return
+            model = settings.nvidia_model.strip() or "nvidia/llama-3.3-nemotron-super-49b-v1.5"
             backends.append((
-                f"Gemini ({settings.gemini_model})",
-                lambda sys, usr: self._call_gemini(settings.gemini_api_key.strip(), settings.gemini_model, sys, usr),
+                f"NVIDIA NIM ({model.split('/')[-1]})",
+                lambda sys, usr, k=key, m=model: self._call_nvidia_nim(k, m, sys, usr),
             ))
-        if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GROQ_FREE) and settings.groq_api_key.strip():
-            backends.append((
-                f"Groq ({settings.groq_model})",
-                lambda sys, usr: self._call_groq(settings.groq_api_key.strip(), settings.groq_model, sys, usr),
-            ))
+
+        if settings.llm_backend == LlmBackendMode.ON_DEVICE_LLM:
+            add_local_gguf()
+        elif settings.llm_backend == LlmBackendMode.NVIDIA_NIM:
+            add_nvidia_nim()
+        else:
+            if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.OLLAMA):
+                models = self.fetch_ollama_models(settings.ollama_url)
+                if models:
+                    model = settings.ollama_model if settings.ollama_model in models else models[0]
+                    backends.append((
+                        f"Ollama ({model})",
+                        lambda sys, usr, m=model: self._call_ollama(settings.ollama_url, m, sys, usr),
+                    ))
+            if settings.llm_backend == LlmBackendMode.AUTO:
+                add_local_gguf()
+                add_nvidia_nim()
+            if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GEMINI_FREE) and settings.gemini_api_key.strip():
+                backends.append((
+                    f"Gemini ({settings.gemini_model})",
+                    lambda sys, usr: self._call_gemini(settings.gemini_api_key.strip(), settings.gemini_model, sys, usr),
+                ))
+            if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GROQ_FREE) and settings.groq_api_key.strip():
+                backends.append((
+                    f"Groq ({settings.groq_model})",
+                    lambda sys, usr: self._call_groq(settings.groq_api_key.strip(), settings.groq_model, sys, usr),
+                ))
 
         for label, fn in backends:
             res = self._run_two_stage(
@@ -678,6 +723,28 @@ class SummarizerService:
                     "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
                 },
                 timeout=60,
+            )
+            choices = r.json().get("choices", []) if r.ok else []
+            return choices[0]["message"]["content"] if choices else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _call_nvidia_nim(key: str, model: str, sys_p: str, usr_p: str) -> str | None:
+        try:
+            r = requests.post(
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "model": model,
+                    "temperature": 0.25,
+                    "max_tokens": 1024,
+                    "messages": [
+                        {"role": "system", "content": sys_p},
+                        {"role": "user", "content": usr_p},
+                    ],
+                },
+                timeout=90,
             )
             choices = r.json().get("choices", []) if r.ok else []
             return choices[0]["message"]["content"] if choices else None

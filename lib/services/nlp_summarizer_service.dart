@@ -525,6 +525,8 @@ class NlpSummarizerService {
         owner = 'You';
       } else if (s.speaker == 'Meeting Audio') {
         owner = 'Meeting Participant';
+      } else if (s.speaker.isNotEmpty && s.speaker != 'Uncertain') {
+        owner = s.speaker;
       }
     }
 

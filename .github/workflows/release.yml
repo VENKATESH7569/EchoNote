@@ -81,13 +81,12 @@ jobs:
           name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
           generate_release_notes: true
           body: |
-            ## What's New in EchoNote v1.0.2 (Windows Fluent Python Edition + Android)
-
-            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker**:
-              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment.
-              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL, import recorded video files (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`, `.mp3`, `.m4a`, `.wav`), or record live System Audio playback to create speaker-free continuous **3-file Video Notes** (`01_Full_Meeting_Notes.md`, `02_Meeting_Summary.md`, `03_Important_Points_And_Todos.md`) without speaker transcripts.
-            - **Fluent Windows Desktop UI**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), color-coded speaker badges, Audio Source isolation (**System Only** / **System + Mic** / **Mic Only**), and System Tray minimize/restore.
-            - **Top Free Offline Speech-to-Text**: Defaults to **NVIDIA Parakeet TDT 0.6B v2** (with Whisper Large-v3-Turbo & Moonshine v2 presets, plus optional Groq Whisper boost).
+            - **Two Switchable Modes — Meeting Notes Taker & Video / YouTube Note-Taker** (Windows + Android APK):
+              - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ...), post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files, and per-segment speaker reassignment on **both Windows and Android**.
+              - **Video / YouTube Note-Taker**: Paste any YouTube/video URL (Windows), import recorded video/audio files, or record live playback to create speaker-free continuous **3-file Video Notes** without speaker transcripts.
+            - **NVIDIA Nemotron 4 Summarization & Key Points** (Windows + Android APK):
+              - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction on both Windows and Android, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
+            - **Fluent Windows Desktop & Material Android UI**: High-contrast dark Manage Speakers panel, **Flush UI** sidebar button (clears displayed folders from the UI without deleting files on disk), Audio Source isolation, and System Tray minimize/restore.
           files: |
             artifacts/EchoNote-Windows/*.exe
             artifacts/EchoNote-Windows/*.zip

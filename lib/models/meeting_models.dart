@@ -1,9 +1,34 @@
 import 'dart:convert';
 
+const List<int> speakerPaletteArgb = [
+  0xFF818CF8, // Indigo
+  0xFF34D399, // Emerald
+  0xFFFBBF24, // Amber
+  0xFFF472B6, // Pink
+  0xFF38BDF8, // Sky
+  0xFFA78BFA, // Violet
+  0xFFFB7185, // Rose
+  0xFF2DD4BF, // Teal
+];
+
+const String uncertainSpeakerId = 'spk_uncertain';
+const int uncertainSpeakerColorArgb = 0xFF94A3B8;
+
+int speakerColorForIndex(int index1Based) {
+  if (index1Based <= 0) return uncertainSpeakerColorArgb;
+  return speakerPaletteArgb[(index1Based - 1) % speakerPaletteArgb.length];
+}
+
+enum AppMode {
+  meeting,
+  video,
+}
+
 enum LlmBackendMode {
-  auto, // Ollama -> On-Device GGUF LLM -> Optional Free API -> Offline ML
+  auto, // Ollama -> On-Device GGUF LLM -> NVIDIA NIM -> Free API -> Offline ML
   onDeviceLlm,
   ollama,
+  nvidiaNim,
   geminiFree,
   groqFree,
   offlineMlOnly,
@@ -20,8 +45,9 @@ enum AsrModelPreset {
 }
 
 enum LocalLlmPreset {
-  qwen25HalfB,
+  nemotron4Mini4B,
   qwen25OneHalfB,
+  qwen25HalfB,
 }
 
 enum ListenerStatus {
@@ -38,42 +64,114 @@ enum AudioCaptureMode {
   micOnly,
 }
 
+class SpeakerProfile {
+  SpeakerProfile({
+    required this.speakerId,
+    required this.defaultLabel,
+    this.customName = '',
+    this.colorArgb = 0xFF818CF8,
+  });
+
+  final String speakerId;
+  final String defaultLabel;
+  String customName;
+  final int colorArgb;
+
+  String get displayName {
+    final clean = customName.trim();
+    return clean.isNotEmpty ? clean : defaultLabel;
+  }
+
+  SpeakerProfile copyWith({String? customName}) => SpeakerProfile(
+        speakerId: speakerId,
+        defaultLabel: defaultLabel,
+        customName: customName ?? this.customName,
+        colorArgb: colorArgb,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'speakerId': speakerId,
+        'defaultLabel': defaultLabel,
+        'customName': customName,
+        'colorArgb': colorArgb,
+      };
+
+  factory SpeakerProfile.fromJson(Map<String, dynamic> json) {
+    return SpeakerProfile(
+      speakerId: json['speakerId'] as String? ?? 'spk_1',
+      defaultLabel: json['defaultLabel'] as String? ?? 'Person 1',
+      customName: json['customName'] as String? ?? '',
+      colorArgb: json['colorArgb'] as int? ?? 0xFF818CF8,
+    );
+  }
+}
+
+int _nextSegUid = 0;
+
+String _newSegmentId(DateTime ts) {
+  _nextSegUid++;
+  return '${ts.microsecondsSinceEpoch}_$_nextSegUid';
+}
+
 class TranscriptSegment {
   TranscriptSegment({
     required this.timestamp,
     required this.source,
     required this.text,
-  });
+    this.speakerId = 'spk_1',
+    String speakerLabel = '',
+    this.confidence = 1.0,
+    String? segmentId,
+  })  : _explicitSpeakerLabel = speakerLabel,
+        segmentId = (segmentId != null && segmentId.isNotEmpty)
+            ? segmentId
+            : _newSegmentId(timestamp);
 
   final DateTime timestamp;
-  final String source; // 'mic' | 'system' | 'file'
+  final String source; // 'mic' | 'system' | 'file' | 'video'
   final String text;
+  String speakerId;
+  String _explicitSpeakerLabel;
+  final double confidence;
+  final String segmentId;
 
   String get speakerLabel {
-    switch (source) {
-      case 'system':
-        return 'Meeting Audio';
-      case 'mic':
-        return 'You (Mic)';
-      case 'file':
-        return 'Audio File';
-      default:
-        return 'Speaker';
+    if (_explicitSpeakerLabel.isNotEmpty) return _explicitSpeakerLabel;
+    if (source == 'video') return '';
+    if (speakerId == uncertainSpeakerId) return 'Uncertain';
+    if (source == 'mic' && speakerId == 'spk_1') return 'You (Mic)';
+    final parts = speakerId.split('_');
+    if (parts.length == 2 && int.tryParse(parts[1]) != null) {
+      return 'Person ${parts[1]}';
     }
+    return 'Person 1';
+  }
+
+  set speakerLabel(String value) {
+    _explicitSpeakerLabel = value;
   }
 
   Map<String, dynamic> toJson() => {
         'timestamp': timestamp.toIso8601String(),
         'source': source,
         'text': text,
+        'speakerId': speakerId,
+        'speakerLabel': speakerLabel,
+        'confidence': confidence,
+        'segmentId': segmentId,
       };
 
   factory TranscriptSegment.fromJson(Map<String, dynamic> json) {
+    final ts =
+        DateTime.tryParse(json['timestamp'] as String? ?? '') ?? DateTime.now();
     return TranscriptSegment(
-      timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ??
-          DateTime.now(),
+      timestamp: ts,
       source: json['source'] as String? ?? 'mic',
       text: json['text'] as String? ?? '',
+      speakerId: json['speakerId'] as String? ?? 'spk_1',
+      speakerLabel: json['speakerLabel'] as String? ?? '',
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 1.0,
+      segmentId: json['segmentId'] as String?,
     );
   }
 }
@@ -116,8 +214,10 @@ class MeetingRecord {
     required this.fullNotesPath,
     required this.summaryPath,
     required this.highlightsPath,
+    this.noteMode = 'meeting',
     this.audioWavPath,
     this.segments = const [],
+    this.speakers = const {},
   });
 
   final String id;
@@ -132,8 +232,10 @@ class MeetingRecord {
   final String fullNotesPath;
   final String summaryPath;
   final String highlightsPath;
+  final String noteMode;
   final String? audioWavPath;
   final List<TranscriptSegment> segments;
+  final Map<String, SpeakerProfile> speakers;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -148,14 +250,25 @@ class MeetingRecord {
         'fullNotesPath': fullNotesPath,
         'summaryPath': summaryPath,
         'highlightsPath': highlightsPath,
+        'noteMode': noteMode,
         'audioWavPath': audioWavPath,
         'segments': segments.map((s) => s.toJson()).toList(),
+        'speakers': {
+          for (final e in speakers.entries) e.key: e.value.toJson(),
+        },
       };
 
   factory MeetingRecord.fromJson(Map<String, dynamic> json) {
     final segList = (json['segments'] as List<dynamic>? ?? [])
         .map((e) => TranscriptSegment.fromJson(e as Map<String, dynamic>))
         .toList();
+    final rawSpk = json['speakers'] as Map<String, dynamic>? ?? {};
+    final spkMap = <String, SpeakerProfile>{};
+    for (final e in rawSpk.entries) {
+      if (e.value is Map<String, dynamic>) {
+        spkMap[e.key] = SpeakerProfile.fromJson(e.value as Map<String, dynamic>);
+      }
+    }
     return MeetingRecord(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? 'Untitled Meeting',
@@ -171,14 +284,17 @@ class MeetingRecord {
       fullNotesPath: json['fullNotesPath'] as String? ?? '',
       summaryPath: json['summaryPath'] as String? ?? '',
       highlightsPath: json['highlightsPath'] as String? ?? '',
+      noteMode: json['noteMode'] as String? ?? 'meeting',
       audioWavPath: json['audioWavPath'] as String?,
       segments: segList,
+      speakers: spkMap,
     );
   }
 }
 
 class EchoNoteSettings {
   EchoNoteSettings({
+    this.noteMode = AppMode.meeting,
     this.captureMic = true,
     this.captureSystemAudio = true,
     this.autoDetectMeetings = false,
@@ -187,16 +303,21 @@ class EchoNoteSettings {
     this.customMeetingsRoot = '',
     this.asrPreset = AsrModelPreset.parakeetTdtV2,
     this.useGroqSttBoost = false,
-    this.localLlmPreset = LocalLlmPreset.qwen25HalfB,
+    this.enableSpeakerDiarization = true,
+    this.localLlmPreset = LocalLlmPreset.nemotron4Mini4B,
     this.llmBackend = LlmBackendMode.auto,
     this.ollamaUrl = 'http://localhost:11434',
     this.ollamaModel = 'llama3.2:latest',
+    this.nvidiaApiKey = '',
+    this.nvidiaModel = 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
     this.geminiApiKey = '',
     this.geminiModel = 'gemini-2.5-flash',
     this.groqApiKey = '',
     this.groqModel = 'llama-3.3-70b-versatile',
+    this.hiddenMeetingFolders = const [],
   });
 
+  final AppMode noteMode;
   final bool captureMic;
   final bool captureSystemAudio;
   final bool autoDetectMeetings;
@@ -205,14 +326,18 @@ class EchoNoteSettings {
   final String customMeetingsRoot;
   final AsrModelPreset asrPreset;
   final bool useGroqSttBoost;
+  final bool enableSpeakerDiarization;
   final LocalLlmPreset localLlmPreset;
   final LlmBackendMode llmBackend;
   final String ollamaUrl;
   final String ollamaModel;
+  final String nvidiaApiKey;
+  final String nvidiaModel;
   final String geminiApiKey;
   final String geminiModel;
   final String groqApiKey;
   final String groqModel;
+  final List<String> hiddenMeetingFolders;
 
   AudioCaptureMode get audioCaptureMode {
     if (captureSystemAudio && captureMic) {
@@ -239,6 +364,7 @@ class EchoNoteSettings {
   }
 
   EchoNoteSettings copyWith({
+    AppMode? noteMode,
     bool? captureMic,
     bool? captureSystemAudio,
     bool? autoDetectMeetings,
@@ -247,16 +373,21 @@ class EchoNoteSettings {
     String? customMeetingsRoot,
     AsrModelPreset? asrPreset,
     bool? useGroqSttBoost,
+    bool? enableSpeakerDiarization,
     LocalLlmPreset? localLlmPreset,
     LlmBackendMode? llmBackend,
     String? ollamaUrl,
     String? ollamaModel,
+    String? nvidiaApiKey,
+    String? nvidiaModel,
     String? geminiApiKey,
     String? geminiModel,
     String? groqApiKey,
     String? groqModel,
+    List<String>? hiddenMeetingFolders,
   }) {
     return EchoNoteSettings(
+      noteMode: noteMode ?? this.noteMode,
       captureMic: captureMic ?? this.captureMic,
       captureSystemAudio: captureSystemAudio ?? this.captureSystemAudio,
       autoDetectMeetings: autoDetectMeetings ?? this.autoDetectMeetings,
@@ -265,18 +396,24 @@ class EchoNoteSettings {
       customMeetingsRoot: customMeetingsRoot ?? this.customMeetingsRoot,
       asrPreset: asrPreset ?? this.asrPreset,
       useGroqSttBoost: useGroqSttBoost ?? this.useGroqSttBoost,
+      enableSpeakerDiarization:
+          enableSpeakerDiarization ?? this.enableSpeakerDiarization,
       localLlmPreset: localLlmPreset ?? this.localLlmPreset,
       llmBackend: llmBackend ?? this.llmBackend,
       ollamaUrl: ollamaUrl ?? this.ollamaUrl,
       ollamaModel: ollamaModel ?? this.ollamaModel,
+      nvidiaApiKey: nvidiaApiKey ?? this.nvidiaApiKey,
+      nvidiaModel: nvidiaModel ?? this.nvidiaModel,
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
       geminiModel: geminiModel ?? this.geminiModel,
       groqApiKey: groqApiKey ?? this.groqApiKey,
       groqModel: groqModel ?? this.groqModel,
+      hiddenMeetingFolders: hiddenMeetingFolders ?? this.hiddenMeetingFolders,
     );
   }
 
   Map<String, dynamic> toJson() => {
+        'noteMode': noteMode.name,
         'captureMic': captureMic,
         'captureSystemAudio': captureSystemAudio,
         'autoDetectMeetings': autoDetectMeetings,
@@ -285,14 +422,18 @@ class EchoNoteSettings {
         'customMeetingsRoot': customMeetingsRoot,
         'asrPreset': asrPreset.name,
         'useGroqSttBoost': useGroqSttBoost,
+        'enableSpeakerDiarization': enableSpeakerDiarization,
         'localLlmPreset': localLlmPreset.name,
         'llmBackend': llmBackend.name,
         'ollamaUrl': ollamaUrl,
         'ollamaModel': ollamaModel,
+        'nvidiaApiKey': nvidiaApiKey,
+        'nvidiaModel': nvidiaModel,
         'geminiApiKey': geminiApiKey,
         'geminiModel': geminiModel,
         'groqApiKey': groqApiKey,
         'groqModel': groqModel,
+        'hiddenMeetingFolders': hiddenMeetingFolders,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -300,6 +441,10 @@ class EchoNoteSettings {
   factory EchoNoteSettings.fromJsonString(String raw) {
     final json = jsonDecode(raw) as Map<String, dynamic>;
     return EchoNoteSettings(
+      noteMode: AppMode.values.firstWhere(
+        (e) => e.name == json['noteMode'],
+        orElse: () => AppMode.meeting,
+      ),
       captureMic: json['captureMic'] as bool? ?? true,
       captureSystemAudio: json['captureSystemAudio'] as bool? ?? true,
       autoDetectMeetings: json['autoDetectMeetings'] as bool? ?? false,
@@ -311,9 +456,11 @@ class EchoNoteSettings {
         orElse: () => AsrModelPreset.parakeetTdtV2,
       ),
       useGroqSttBoost: json['useGroqSttBoost'] as bool? ?? false,
+      enableSpeakerDiarization:
+          json['enableSpeakerDiarization'] as bool? ?? true,
       localLlmPreset: LocalLlmPreset.values.firstWhere(
         (e) => e.name == json['localLlmPreset'],
-        orElse: () => LocalLlmPreset.qwen25HalfB,
+        orElse: () => LocalLlmPreset.nemotron4Mini4B,
       ),
       llmBackend: LlmBackendMode.values.firstWhere(
         (e) => e.name == json['llmBackend'],
@@ -321,10 +468,16 @@ class EchoNoteSettings {
       ),
       ollamaUrl: json['ollamaUrl'] as String? ?? 'http://localhost:11434',
       ollamaModel: json['ollamaModel'] as String? ?? 'llama3.2:latest',
+      nvidiaApiKey: json['nvidiaApiKey'] as String? ?? '',
+      nvidiaModel: json['nvidiaModel'] as String? ??
+          'nvidia/llama-3.3-nemotron-super-49b-v1.5',
       geminiApiKey: json['geminiApiKey'] as String? ?? '',
       geminiModel: json['geminiModel'] as String? ?? 'gemini-2.5-flash',
       groqApiKey: json['groqApiKey'] as String? ?? '',
       groqModel: json['groqModel'] as String? ?? 'llama-3.3-70b-versatile',
+      hiddenMeetingFolders: (json['hiddenMeetingFolders'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }

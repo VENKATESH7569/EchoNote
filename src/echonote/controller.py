@@ -16,7 +16,7 @@ from .media_extractor import (
     extract_audio_from_media,
     is_media_url,
 )
-from .model_manager import ASR_PRESETS, ModelManager
+from .model_manager import ASR_PRESETS, LLM_PRESETS, ModelManager
 from .models import (
     AppMode,
     AudioCaptureMode,
@@ -39,6 +39,7 @@ class EchoNoteController(QObject):
     transcript_added = Signal(object)
     status_banner_changed = Signal(str)
     download_progress_changed = Signal(float, str)
+    llm_download_progress_changed = Signal(float, str)
     meeting_saved = Signal(object)
     speakers_review_requested = Signal(object)
     meeting_updated = Signal(object)
@@ -54,7 +55,7 @@ class EchoNoteController(QObject):
         self.settings = EchoNoteSettings.load()
         self.model_manager = model_manager or ModelManager()
         self.asr = AsrEngine()
-        self.summarizer = SummarizerService()
+        self.summarizer = SummarizerService(self.model_manager)
         self.storage = storage or MeetingStorage()
         self.capture = WindowsAudioCapture(
             on_chunk=self._enqueue_chunk,
@@ -66,6 +67,7 @@ class EchoNoteController(QObject):
         self.current_rms = 0.0
         self.status_banner = ""
         self.is_downloading = False
+        self.is_downloading_llm = False
         self.segments: list[TranscriptSegment] = []
         self.meetings: list[MeetingRecord] = []
 
@@ -196,6 +198,28 @@ class EchoNoteController(QObject):
                 self.error_occurred.emit(f"Download failed: {exc}")
             finally:
                 self.is_downloading = False
+                self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def download_selected_llm_model(self) -> None:
+        if self.is_downloading_llm:
+            return
+        self.is_downloading_llm = True
+        self.state_changed.emit()
+
+        def job() -> None:
+            try:
+                spec = LLM_PRESETS[self.settings.local_llm_preset]
+                self.model_manager.download_llm_preset(
+                    self.settings.local_llm_preset,
+                    on_progress=lambda p, msg: self.llm_download_progress_changed.emit(p, msg),
+                )
+                self._set_banner(f"{spec.display_name} ready offline for AI summaries!")
+            except Exception as exc:
+                self.error_occurred.emit(f"Summarizer download failed: {exc}")
+            finally:
+                self.is_downloading_llm = False
                 self.state_changed.emit()
 
         threading.Thread(target=job, daemon=True).start()
@@ -651,6 +675,7 @@ class EchoNoteController(QObject):
     def shutdown(self) -> None:
         self._ui_timer.stop()
         self.capture.stop()
+        self.summarizer.shutdown()
         self._worker_stop.set()
         try:
             self._chunk_queue.put_nowait(None)

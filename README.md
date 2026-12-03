@@ -8,12 +8,16 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 ---
 
-## Key Features (Windows Edition — v1.0.2)
+## Key Features (Windows + Android — v1.0.2)
 
-- **Two Switchable Modes**:
-  - **Meeting Notes Taker**: Real-time **NVIDIA TitaNet-Small** speaker diarization (`Person 1`, `Person 2`, ..., no participant count needed upfront) + post-meeting **Manage Speakers** name assignment, global updates across all 3 Markdown files & exports, and per-segment speaker reassignment.
-  - **Video / YouTube Note-Taker**: Paste a YouTube/video URL, import recorded video/audio files (`.mp4`, `.mkv`, `.webm`, `.mov`, `.wav`, `.mp3`, `.m4a`), or record live playback to generate complete **3-file Video Notes** without speaker/person transcript labels.
-  - **Flush UI Library**: One-click **Flush UI** clears all displayed meeting/video items from the app sidebar without deleting any saved folders or Markdown files from disk.
+- **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android)**:
+  - Automatically detects speakers by voice (`Person 1`, `Person 2`, ...) using **NVIDIA TitaNet-Small** embeddings on both Windows and Android.
+  - Post-meeting **Manage Speakers** prompt + per-segment speaker reassignment globally updates all 3 Markdown files (`01`, `02`, `03`) cleanly.
+- **NVIDIA Nemotron 4 Summarization & Key Points (Windows + Android)**:
+  - Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline abstractive summarization & important-point extraction on Windows (`llama.cpp`) & Android (`llamadart`), or plug in a free **NVIDIA NIM** API key (`build.nvidia.com`).
+- **Two Switchable Modes (`Meeting Notes Taker` & `Video / YouTube Note-Taker`)**:
+  - Switch cleanly between speaker-attributed meetings and speaker-free **Video / YouTube Note-Taker** (supports live playback, `.mp4`/`.mkv`/`.webm`/`.wav` files, and YouTube URLs on Windows).
+- **Flush UI Library**: One-click **Flush UI** clears all displayed meeting/video items from the app sidebar without deleting any saved folders or Markdown files from disk.
 - **Top Free Speech-to-Text Models**:
   - Defaults to **NVIDIA Parakeet TDT 0.6B v2** (offline English leader), alongside **Parakeet TDT v3**, **OpenAI Whisper Large-v3-Turbo**, **Moonshine v2 Base/Tiny EN**, and optional free-tier **Groq Whisper** boost.
 - **Strict Audio Source Control & Background Tray**:

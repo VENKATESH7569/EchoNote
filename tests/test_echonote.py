@@ -617,6 +617,43 @@ def test_video_note_taker_mode_3files_without_speakers_and_ui_switch(tmp_path: P
     win.quit_app()
 
 
+def test_nemotron_presets_and_nvidia_nim_settings(tmp_path: Path) -> None:
+    """Verifies NVIDIA Nemotron 4 Mini-4B GGUF preset, resolution, and NIM summarization wiring."""
+    from echonote.model_manager import LLM_PRESETS
+    from echonote.models import LocalLlmPreset
+
+    spec = LLM_PRESETS[LocalLlmPreset.NEMOTRON_4_MINI_4B]
+    assert "Nemotron" in spec.display_name
+    assert spec.file_name == "Nemotron-Mini-4B-Instruct-Q4_K_M.gguf"
+
+    mm = ModelManager(models_root=tmp_path)
+    llm_dir = tmp_path / "llm"
+    llm_dir.mkdir(parents=True, exist_ok=True)
+    fake_gguf = llm_dir / spec.file_name
+    fake_gguf.write_bytes(b"GGUF" + b"\x00" * 10_000_050)
+    assert mm.is_llm_ready(LocalLlmPreset.NEMOTRON_4_MINI_4B)
+    assert mm.resolve_llm_model(LocalLlmPreset.NEMOTRON_4_MINI_4B) == str(fake_gguf)
+
+    # Verify NVIDIA NIM backend falls back cleanly to Offline ML when key is blank / unreachable
+    summarizer = SummarizerService(model_manager=mm)
+    settings = EchoNoteSettings(
+        llm_backend=LlmBackendMode.NVIDIA_NIM,
+        nvidia_api_key="",
+        custom_meetings_root=str(tmp_path),
+    )
+    segs = [
+        TranscriptSegment(
+            timestamp=datetime(2026, 12, 3, 12, 0).isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Person 1",
+            text="I will benchmark Nemotron summarization quality across action items by Friday.",
+        )
+    ]
+    res = summarizer.analyze(segs, settings)
+    assert res.important_points and res.action_items
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

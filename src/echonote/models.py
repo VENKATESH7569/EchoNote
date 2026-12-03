@@ -57,10 +57,18 @@ class AsrPreset(str, Enum):
 
 class LlmBackendMode(str, Enum):
     AUTO = "auto"
+    ON_DEVICE_LLM = "onDeviceLlm"
+    NVIDIA_NIM = "nvidiaNim"
     OLLAMA = "ollama"
     GEMINI_FREE = "geminiFree"
     GROQ_FREE = "groqFree"
     OFFLINE_ML = "offlineMlOnly"
+
+
+class LocalLlmPreset(str, Enum):
+    NEMOTRON_4_MINI_4B = "nemotron4Mini4B"
+    QWEN25_15B = "qwen25OneHalfB"
+    QWEN25_05B = "qwen25HalfB"
 
 
 @dataclass
@@ -157,9 +165,12 @@ class EchoNoteSettings:
     use_groq_stt_boost: bool = False
     enable_speaker_diarization: bool = True
     hidden_meeting_folders: list[str] = field(default_factory=list)
+    local_llm_preset: LocalLlmPreset = LocalLlmPreset.NEMOTRON_4_MINI_4B
     llm_backend: LlmBackendMode = LlmBackendMode.AUTO
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
+    nvidia_api_key: str = ""
+    nvidia_model: str = "nvidia/llama-3.3-nemotron-super-49b-v1.5"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
@@ -190,6 +201,7 @@ class EchoNoteSettings:
         raw["note_mode"] = self.note_mode.value
         raw["capture_mode"] = self.capture_mode.value
         raw["asr_preset"] = self.asr_preset.value
+        raw["local_llm_preset"] = self.local_llm_preset.value
         raw["llm_backend"] = self.llm_backend.value
         self.config_path().write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
@@ -221,11 +233,18 @@ class EchoNoteSettings:
                 hidden_meeting_folders=[
                     str(x) for x in (data.get("hidden_meeting_folders") or [])
                 ],
+                local_llm_preset=LocalLlmPreset(
+                    data.get("local_llm_preset", LocalLlmPreset.NEMOTRON_4_MINI_4B.value)
+                ),
                 llm_backend=LlmBackendMode(
                     data.get("llm_backend", LlmBackendMode.AUTO.value)
                 ),
                 ollama_url=str(data.get("ollama_url", "http://localhost:11434")),
                 ollama_model=str(data.get("ollama_model", "llama3.2:latest")),
+                nvidia_api_key=str(data.get("nvidia_api_key", "")),
+                nvidia_model=str(
+                    data.get("nvidia_model", "nvidia/llama-3.3-nemotron-super-49b-v1.5")
+                ),
                 gemini_api_key=str(data.get("gemini_api_key", "")),
                 gemini_model=str(data.get("gemini_model", "gemini-2.5-flash")),
                 groq_api_key=str(data.get("groq_api_key", "")),

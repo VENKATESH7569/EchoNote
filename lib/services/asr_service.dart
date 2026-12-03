@@ -8,25 +8,45 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import '../models/meeting_models.dart';
 import 'model_manager_service.dart';
+import 'speaker_diarizer.dart';
 
 class VadRecognizedSegment {
-  VadRecognizedSegment({required this.source, required this.text});
+  VadRecognizedSegment({
+    required this.source,
+    required this.text,
+    this.speakerId = 'spk_1',
+    this.speakerLabel = 'Person 1',
+    this.confidence = 1.0,
+  });
 
   final String source;
   final String text;
+  final String speakerId;
+  final String speakerLabel;
+  final double confidence;
 }
 
 class _DecodeRequest {
   _DecodeRequest({
     required this.id,
     required this.samples,
+    required this.extractEmbedding,
     required this.replyPort,
   });
 
   final int id;
   final Float32List samples;
+  final bool extractEmbedding;
   final SendPort replyPort;
+}
+
+class _DecodeResponse {
+  _DecodeResponse({required this.text, this.embedding});
+
+  final String text;
+  final Float32List? embedding;
 }
 
 class _LoadWorkerArgs {
@@ -48,6 +68,7 @@ class AsrService {
   sherpa.VoiceActivityDetector? _micVad;
   sherpa.VoiceActivityDetector? _sysVad;
   ResolvedAsrModelPaths? _loadedPaths;
+  final SpeakerDiarizer diarizer = SpeakerDiarizer();
 
   Isolate? _workerIsolate;
   SendPort? _workerPort;
@@ -57,6 +78,12 @@ class AsrService {
   final List<double> _sysWindowBuf = [];
 
   bool get isReady => _workerPort != null && _micVad != null;
+  bool get hasNeuralSpeakerModel =>
+      _loadedPaths != null && _loadedPaths!.speakerModelPath.isNotEmpty;
+
+  void resetDiarization() => diarizer.resetSession();
+
+  Map<String, SpeakerProfile> get detectedSpeakers => diarizer.profiles;
 
   void _ensureBindings() {
     if (!_bindingsReady) {
@@ -169,6 +196,7 @@ class AsrService {
 
   static void _asrWorkerEntry(_LoadWorkerArgs args) {
     sherpa.OfflineRecognizer? recognizer;
+    sherpa.SpeakerEmbeddingExtractor? spkExtractor;
     try {
       sherpa.initBindings();
       final offlineModelConfig =
@@ -177,6 +205,17 @@ class AsrService {
       recognizer = sherpa.OfflineRecognizer(
         sherpa.OfflineRecognizerConfig(model: offlineModelConfig),
       );
+      if (args.paths.speakerModelPath.isNotEmpty &&
+          File(args.paths.speakerModelPath).existsSync()) {
+        spkExtractor = sherpa.SpeakerEmbeddingExtractor(
+          config: sherpa.SpeakerEmbeddingExtractorConfig(
+            model: args.paths.speakerModelPath,
+            numThreads: args.threads,
+            debug: false,
+            provider: 'cpu',
+          ),
+        );
+      }
     } catch (e) {
       args.readyPort.send(e.toString());
       return;
@@ -187,6 +226,8 @@ class AsrService {
 
     inbox.listen((message) {
       if (message == 'dispose') {
+        spkExtractor?.free();
+        spkExtractor = null;
         recognizer?.free();
         recognizer = null;
         inbox.close();
@@ -194,42 +235,68 @@ class AsrService {
       }
       if (message is _DecodeRequest && recognizer != null) {
         try {
+          final prepared = prepareSpeechForAsr(message.samples);
           final stream = recognizer!.createStream();
-          stream.acceptWaveform(samples: message.samples, sampleRate: 16000);
+          stream.acceptWaveform(samples: prepared, sampleRate: 16000);
           recognizer!.decode(stream);
           final text = recognizer!.getResult(stream).text.trim();
           stream.free();
-          message.replyPort.send(text);
+
+          Float32List? emb;
+          if (message.extractEmbedding &&
+              text.isNotEmpty &&
+              spkExtractor != null &&
+              message.samples.length >= 3200) {
+            final spkStream = spkExtractor!.createStream();
+            spkStream.acceptWaveform(
+              samples: message.samples,
+              sampleRate: 16000,
+            );
+            spkStream.inputFinished();
+            if (spkExtractor!.isReady(spkStream)) {
+              emb = spkExtractor!.compute(spkStream);
+            }
+            spkStream.free();
+          }
+          message.replyPort.send(_DecodeResponse(text: text, embedding: emb));
         } catch (e) {
-          message.replyPort.send('');
+          message.replyPort.send(_DecodeResponse(text: ''));
         }
       }
     });
   }
 
-  Future<String> _decodeInWorker(Float32List samples) async {
+  Future<({String text, Float32List? embedding})> _decodeInWorker(
+    Float32List rawSamples, {
+    bool extractEmbedding = true,
+  }) async {
     final port = _workerPort;
-    if (port == null) return '';
+    if (port == null) return (text: '', embedding: null);
     final reply = ReceivePort();
     port.send(
       _DecodeRequest(
         id: _nextReqId++,
-        samples: samples,
+        samples: rawSamples,
+        extractEmbedding: extractEmbedding,
         replyPort: reply.sendPort,
       ),
     );
     final res = await reply.first;
     reply.close();
-    return res is String ? _cleanAsrArtifacts(res) : '';
+    if (res is _DecodeResponse) {
+      return (text: _cleanAsrArtifacts(res.text), embedding: res.embedding);
+    }
+    return (text: '', embedding: null);
   }
 
   /// Accepts a 16kHz PCM16 byte chunk from either 'mic' or 'system', feeds it
-  /// through Silero VAD, and decodes completed speech segments.
+  /// through Silero VAD, decodes speech segments, and assigns voice-based speaker labels.
   Future<List<VadRecognizedSegment>> processAudioChunk({
     required String source,
     required Uint8List pcm16Bytes,
     String groqApiKey = '',
     bool useGroqBoost = false,
+    bool enableDiarization = true,
   }) async {
     final vad = source == 'system' ? _sysVad : _micVad;
     final buf = source == 'system' ? _sysWindowBuf : _micWindowBuf;
@@ -250,12 +317,14 @@ class AsrService {
       source,
       groqApiKey: groqApiKey,
       useGroqBoost: useGroqBoost,
+      enableDiarization: enableDiarization,
     );
   }
 
   Future<List<VadRecognizedSegment>> flushAll({
     String groqApiKey = '',
     bool useGroqBoost = false,
+    bool enableDiarization = true,
   }) async {
     final results = <VadRecognizedSegment>[];
     if (_micVad != null) {
@@ -266,6 +335,7 @@ class AsrService {
           'mic',
           groqApiKey: groqApiKey,
           useGroqBoost: useGroqBoost,
+          enableDiarization: enableDiarization,
         ),
       );
     }
@@ -277,6 +347,7 @@ class AsrService {
           'system',
           groqApiKey: groqApiKey,
           useGroqBoost: useGroqBoost,
+          enableDiarization: enableDiarization,
         ),
       );
     }
@@ -290,46 +361,73 @@ class AsrService {
     String source, {
     String groqApiKey = '',
     bool useGroqBoost = false,
+    bool enableDiarization = true,
   }) async {
     if (_workerPort == null) return const [];
 
     final out = <VadRecognizedSegment>[];
     while (!vad.isEmpty()) {
       final seg = vad.front();
+      final rawSamples = Float32List.fromList(seg.samples);
       vad.pop();
-      if (seg.samples.length < 3200) continue; // skip tiny <0.2s blips
+      if (rawSamples.length < 3200) continue;
 
-      final prepared = prepareSpeechForAsr(seg.samples);
+      final decoded = await _decodeInWorker(
+        rawSamples,
+        extractEmbedding: enableDiarization,
+      );
       var text = '';
       if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
         text = await transcribeFloatSamplesViaGroq(
-              prepared,
+              prepareSpeechForAsr(rawSamples),
               apiKey: groqApiKey.trim(),
             ) ??
             '';
       }
       if (text.isEmpty) {
-        text = await _decodeInWorker(prepared);
+        text = decoded.text;
       }
-      if (text.isNotEmpty) {
-        out.add(VadRecognizedSegment(source: source, text: text));
+      if (text.isEmpty) continue;
+
+      if (enableDiarization) {
+        final assign = diarizer.identifyFromSamplesAndEmbedding(
+          rawSamples,
+          neuralEmbedding: decoded.embedding,
+        );
+        out.add(VadRecognizedSegment(
+          source: source,
+          text: text,
+          speakerId: assign.speakerId,
+          speakerLabel: assign.speakerLabel,
+          confidence: assign.confidence,
+        ));
+      } else {
+        out.add(VadRecognizedSegment(
+          source: source,
+          text: text,
+          speakerId: '',
+          speakerLabel: '',
+          confidence: 1.0,
+        ));
       }
     }
     return out;
   }
 
   /// Transcribes an existing WAV file (any PCM16 rate/channels) offline
-  /// (or with optional Groq Whisper Large-v3-Turbo free boost).
+  /// with optional voice speaker diarization and Groq Whisper boost.
   Future<List<VadRecognizedSegment>> transcribeWavFile(
     String wavPath, {
     void Function(double progress)? onProgress,
     String groqApiKey = '',
     bool useGroqBoost = false,
+    bool enableDiarization = true,
   }) async {
     if (!isReady || _loadedPaths == null) {
       throw StateError('Speech recognition model is not loaded yet.');
     }
     _ensureBindings();
+    diarizer.resetSession();
 
     final wave = sherpa.readWave(wavPath);
     var samples = wave.samples;
@@ -353,32 +451,58 @@ class AsrService {
       }
       tempVad.flush();
 
-      final segments = <Float32List>[];
+      final rawSegments = <Float32List>[];
       while (!tempVad.isEmpty()) {
         final seg = tempVad.front();
+        final copy = Float32List.fromList(seg.samples);
         tempVad.pop();
-        if (seg.samples.length >= 3200) {
-          segments.add(prepareSpeechForAsr(seg.samples));
+        if (copy.length >= 3200) {
+          rawSegments.add(copy);
         }
       }
 
-      for (var i = 0; i < segments.length; i++) {
+      for (var i = 0; i < rawSegments.length; i++) {
+        final raw = rawSegments[i];
+        final decoded = await _decodeInWorker(
+          raw,
+          extractEmbedding: enableDiarization,
+        );
         var text = '';
         if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
           text = await transcribeFloatSamplesViaGroq(
-                segments[i],
+                prepareSpeechForAsr(raw),
                 apiKey: groqApiKey.trim(),
               ) ??
               '';
         }
         if (text.isEmpty) {
-          text = await _decodeInWorker(segments[i]);
+          text = decoded.text;
         }
         if (text.isNotEmpty) {
-          out.add(VadRecognizedSegment(source: 'file', text: text));
+          if (enableDiarization) {
+            final assign = diarizer.identifyFromSamplesAndEmbedding(
+              raw,
+              neuralEmbedding: decoded.embedding,
+            );
+            out.add(VadRecognizedSegment(
+              source: 'file',
+              text: text,
+              speakerId: assign.speakerId,
+              speakerLabel: assign.speakerLabel,
+              confidence: assign.confidence,
+            ));
+          } else {
+            out.add(VadRecognizedSegment(
+              source: 'video',
+              text: text,
+              speakerId: '',
+              speakerLabel: '',
+              confidence: 1.0,
+            ));
+          }
         }
-        if (segments.isNotEmpty) {
-          onProgress?.call(0.5 + ((i + 1) / segments.length) * 0.5);
+        if (rawSegments.isNotEmpty) {
+          onProgress?.call(0.5 + ((i + 1) / rawSegments.length) * 0.5);
         }
       }
     } finally {

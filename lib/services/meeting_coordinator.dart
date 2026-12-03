@@ -96,6 +96,14 @@ class MeetingCoordinator extends ChangeNotifier {
   String get statusBanner => _statusBanner;
   String get meetingsRootPath => _meetingsRootPath;
   bool get isAsrLoaded => _asr.isReady;
+  Map<String, SpeakerProfile> get liveSpeakerProfiles => _asr.detectedSpeakers;
+
+  MeetingRecord? _pendingSpeakerReview;
+  MeetingRecord? consumePendingSpeakerReview() {
+    final rec = _pendingSpeakerReview;
+    _pendingSpeakerReview = null;
+    return rec;
+  }
 
   Duration get elapsedDuration {
     if (_sessionStart == null) return Duration.zero;
@@ -154,6 +162,22 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setNoteMode(AppMode mode) async {
+    if (_status == ListenerStatus.listening ||
+        _status == ListenerStatus.paused ||
+        _status == ListenerStatus.standbyAutoDetect ||
+        _status == ListenerStatus.processingNotes) {
+      return;
+    }
+    var updated = _settings.copyWith(noteMode: mode);
+    if (mode == AppMode.video &&
+        updated.audioCaptureMode == AudioCaptureMode.systemAndMic &&
+        _capabilities.supportsSystemLoopback) {
+      updated = updated.withAudioCaptureMode(AudioCaptureMode.systemOnly);
+    }
+    await updateSettings(updated);
+  }
+
   Future<void> setAudioCaptureMode(AudioCaptureMode mode) async {
     await updateSettings(_settings.withAudioCaptureMode(mode));
   }
@@ -174,19 +198,35 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> loadSavedAsrModelIfAvailable() async {
-    final resolved = await _modelManager.resolveModelPaths(_settings.asrPreset);
-    if (resolved == null) {
+    final initialResolved = await _modelManager.resolveModelPaths(_settings.asrPreset);
+    if (initialResolved == null) {
       _modelStatusMessage =
           'Offline speech model not downloaded yet. Tap "Download Free Speech Model" in AI & Models.';
       notifyListeners();
       return;
     }
+    var resolved = initialResolved;
     try {
-      _modelStatusMessage = 'Loading offline speech model...';
+      _modelStatusMessage = 'Loading offline speech & speaker ID models...';
       notifyListeners();
+      if (_settings.enableSpeakerDiarization && resolved.speakerModelPath.isEmpty) {
+        try {
+          await _modelManager.ensureSpeakerModel(
+            onProgress: (p, msg) {
+              _modelStatusMessage = msg;
+              notifyListeners();
+            },
+          );
+          resolved =
+              await _modelManager.resolveModelPaths(_settings.asrPreset) ?? resolved;
+        } catch (_) {}
+      }
       await _asr.loadModels(resolved);
       final spec = ModelManagerService.presets[_settings.asrPreset]!;
-      _modelStatusMessage = '${spec.displayName} loaded & ready offline';
+      final spkTag = _asr.hasNeuralSpeakerModel
+          ? ' + TitaNet Speaker ID'
+          : ' + Acoustic Speaker ID';
+      _modelStatusMessage = '${spec.displayName}$spkTag ready offline';
     } catch (e) {
       _modelStatusMessage = 'Speech model load error: $e';
     }
@@ -254,10 +294,23 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> refreshMeetings() async {
-    _meetings = await _storage.loadAllMeetings(
+    final all = await _storage.loadAllMeetings(
       customRoot: _settings.customMeetingsRoot,
     );
+    final hidden = _settings.hiddenMeetingFolders.toSet();
+    _meetings = all.where((r) => !hidden.contains(r.folderName)).toList();
     notifyListeners();
+  }
+
+  Future<int> flushUiMeetings() async {
+    final hidden = Set<String>.from(_settings.hiddenMeetingFolders);
+    var count = 0;
+    for (final rec in _meetings) {
+      if (hidden.add(rec.folderName)) count++;
+    }
+    await updateSettings(_settings.copyWith(hiddenMeetingFolders: hidden.toList()));
+    await refreshMeetings();
+    return count;
   }
 
   Future<void> startListening({bool standbyAutoDetect = false}) async {
@@ -293,7 +346,9 @@ class MeetingCoordinator extends ChangeNotifier {
       _statusBanner = '';
     }
 
+    _asr.resetDiarization();
     _liveSegments.clear();
+    _pendingSpeakerReview = null;
     _autoSpeechFrames = 0;
     _lastSpeechTime = null;
 
@@ -390,11 +445,14 @@ class MeetingCoordinator extends ChangeNotifier {
       }
 
       if (_asr.isReady && chunk.pcm16.isNotEmpty) {
+        final isVideo = _settings.noteMode == AppMode.video;
+        final diarize = !isVideo && _settings.enableSpeakerDiarization;
         final recognized = await _asr.processAudioChunk(
           source: chunk.source,
           pcm16Bytes: chunk.pcm16,
           groqApiKey: _settings.groqApiKey,
           useGroqBoost: _settings.useGroqSttBoost,
+          enableDiarization: diarize,
         );
         if (recognized.isNotEmpty) {
           _lastSpeechTime = DateTime.now();
@@ -402,8 +460,11 @@ class MeetingCoordinator extends ChangeNotifier {
             _liveSegments.add(
               TranscriptSegment(
                 timestamp: DateTime.now(),
-                source: seg.source,
+                source: isVideo ? 'video' : seg.source,
                 text: seg.text,
+                speakerId: seg.speakerId,
+                speakerLabel: seg.speakerLabel,
+                confidence: seg.confidence,
               ),
             );
           }
@@ -412,6 +473,7 @@ class MeetingCoordinator extends ChangeNotifier {
               _draftFolder!,
               startedAt: _sessionStart ?? DateTime.now(),
               segments: _liveSegments,
+              noteMode: _settings.noteMode.name,
             );
           }
           notifyListeners();
@@ -478,17 +540,23 @@ class MeetingCoordinator extends ChangeNotifier {
       return null;
     }
 
+    final isVideo = _settings.noteMode == AppMode.video;
+    final diarize = !isVideo && _settings.enableSpeakerDiarization;
     if (_asr.isReady) {
       final remaining = await _asr.flushAll(
         groqApiKey: _settings.groqApiKey,
         useGroqBoost: _settings.useGroqSttBoost,
+        enableDiarization: diarize,
       );
       for (final seg in remaining) {
         _liveSegments.add(
           TranscriptSegment(
             timestamp: DateTime.now(),
-            source: seg.source,
+            source: isVideo ? 'video' : seg.source,
             text: seg.text,
+            speakerId: seg.speakerId,
+            speakerLabel: seg.speakerLabel,
+            confidence: seg.confidence,
           ),
         );
       }
@@ -517,15 +585,22 @@ class MeetingCoordinator extends ChangeNotifier {
     final endedAt = DateTime.now();
     final segmentsCopy = List<TranscriptSegment>.from(_liveSegments);
 
-    final analysis = await _llm.analyzeMeeting(segmentsCopy, _settings);
+    final analysis = await _llm.analyzeMeeting(
+      segmentsCopy,
+      _settings,
+      videoMode: isVideo,
+    );
+    final speakers = isVideo ? <String, SpeakerProfile>{} : _asr.detectedSpeakers;
     final record = await _storage.saveFinalMeeting(
       draftFolder: _draftFolder,
       startedAt: startedAt,
       endedAt: endedAt,
       segments: segmentsCopy,
       analysis: analysis,
+      speakers: speakers,
       audioWavPath: wavPath,
       customRoot: _settings.customMeetingsRoot,
+      noteMode: _settings.noteMode.name,
     );
 
     _draftFolder = null;
@@ -534,7 +609,12 @@ class MeetingCoordinator extends ChangeNotifier {
     _accumulatedElapsed = Duration.zero;
     _currentRms = 0.0;
     _status = ListenerStatus.idle;
-    _statusBanner = 'Saved 3 meeting files into "${record.folderName}"';
+    _statusBanner = isVideo
+        ? 'Saved Video Notes "${record.title}" (3 Markdown files)'
+        : 'Saved "${record.title}" (${record.speakers.length} speakers)';
+    if (!isVideo && record.speakers.isNotEmpty && record.segments.isNotEmpty) {
+      _pendingSpeakerReview = record;
+    }
 
     await refreshMeetings();
     notifyListeners();
@@ -545,7 +625,7 @@ class MeetingCoordinator extends ChangeNotifier {
     return record;
   }
 
-  /// Imports an existing .wav meeting recording and creates the 3-file folder.
+  /// Imports an existing .wav recording (with voice speaker ID or speaker-free Video Mode).
   Future<MeetingRecord> importWavRecording(String wavPath) async {
     if (!_asr.isReady) {
       await loadSavedAsrModelIfAvailable();
@@ -556,8 +636,12 @@ class MeetingCoordinator extends ChangeNotifier {
       );
     }
 
+    final isVideo = _settings.noteMode == AppMode.video;
+    final diarize = !isVideo && _settings.enableSpeakerDiarization;
     _status = ListenerStatus.processingNotes;
-    _statusBanner = 'Transcribing audio file offline...';
+    _statusBanner = isVideo
+        ? 'Transcribing audio in Video Note-Taker mode...'
+        : 'Transcribing & identifying speakers offline...';
     notifyListeners();
 
     try {
@@ -565,6 +649,7 @@ class MeetingCoordinator extends ChangeNotifier {
         wavPath,
         groqApiKey: _settings.groqApiKey,
         useGroqBoost: _settings.useGroqSttBoost,
+        enableDiarization: diarize,
         onProgress: (p) {
           _statusBanner =
               'Transcribing audio file (${(p * 100).toStringAsFixed(0)}%)...';
@@ -573,22 +658,41 @@ class MeetingCoordinator extends ChangeNotifier {
       );
       final now = DateTime.now();
       final segments = recognized
-          .map((r) => TranscriptSegment(timestamp: now, source: 'file', text: r.text))
+          .map(
+            (r) => TranscriptSegment(
+              timestamp: now,
+              source: isVideo ? 'video' : 'file',
+              text: r.text,
+              speakerId: r.speakerId,
+              speakerLabel: r.speakerLabel,
+              confidence: r.confidence,
+            ),
+          )
           .toList();
 
-      _statusBanner = 'Summarizing & extracting action items...';
+      _statusBanner = 'Summarizing & extracting important points...';
       notifyListeners();
 
-      final analysis = await _llm.analyzeMeeting(segments, _settings);
+      final analysis = await _llm.analyzeMeeting(
+        segments,
+        _settings,
+        videoMode: isVideo,
+      );
+      final speakers = isVideo ? <String, SpeakerProfile>{} : _asr.detectedSpeakers;
       final record = await _storage.saveFinalMeeting(
         draftFolder: null,
         startedAt: now,
         endedAt: DateTime.now(),
         segments: segments,
         analysis: analysis,
+        speakers: speakers,
         customRoot: _settings.customMeetingsRoot,
+        noteMode: _settings.noteMode.name,
       );
       _statusBanner = 'Saved 3 files in "${record.folderName}"';
+      if (!isVideo && record.speakers.isNotEmpty && record.segments.isNotEmpty) {
+        _pendingSpeakerReview = record;
+      }
       await refreshMeetings();
       return record;
     } finally {
@@ -632,8 +736,66 @@ class MeetingCoordinator extends ChangeNotifier {
     }
   }
 
+  Future<MeetingRecord> applySpeakerUpdates(
+    MeetingRecord record,
+    Map<String, String> renameMap, {
+    Map<String, String>? segmentOverrides,
+    bool reanalyze = false,
+  }) async {
+    MeetingAnalysisResult? newAnalysis;
+    if (reanalyze) {
+      // Pre-update labels before re-running LLM/NLP analysis
+      final updatedSegs = List<TranscriptSegment>.from(record.segments);
+      if (segmentOverrides != null) {
+        for (final s in updatedSegs) {
+          final nv = segmentOverrides[s.segmentId];
+          if (nv != null && nv.isNotEmpty) s.speakerId = nv;
+        }
+      }
+      newAnalysis = await _llm.analyzeMeeting(
+        updatedSegs,
+        _settings,
+        videoMode: record.noteMode == 'video',
+      );
+    }
+    final updated = await _storage.applySpeakerUpdates(
+      record: record,
+      renameMap: renameMap,
+      segmentOverrides: segmentOverrides,
+      updatedAnalysis: newAnalysis,
+    );
+    await refreshMeetings();
+    return updated;
+  }
+
+  Future<MeetingRecord> reassignSegmentSpeaker(
+    MeetingRecord record,
+    String segmentId,
+    String targetSpeakerId,
+  ) async {
+    var tid = targetSpeakerId;
+    if (tid == '__new__') {
+      final nums = record.speakers.keys
+          .where((k) => k.startsWith('spk_') && k != uncertainSpeakerId)
+          .map((k) => int.tryParse(k.split('_').last) ?? 0)
+          .toList();
+      final nextNum = nums.isEmpty ? 1 : (nums.reduce((a, b) => a > b ? a : b) + 1);
+      tid = 'spk_$nextNum';
+    }
+    return applySpeakerUpdates(
+      record,
+      const {},
+      segmentOverrides: {segmentId: tid},
+      reanalyze: true,
+    );
+  }
+
   Future<MeetingRecord> resummarizeMeeting(MeetingRecord existing) async {
-    final analysis = await _llm.analyzeMeeting(existing.segments, _settings);
+    final analysis = await _llm.analyzeMeeting(
+      existing.segments,
+      _settings,
+      videoMode: existing.noteMode == 'video',
+    );
     final updated = await _storage.updateSummaryFiles(
       existing: existing,
       analysis: analysis,

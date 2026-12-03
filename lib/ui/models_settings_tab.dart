@@ -16,6 +16,7 @@ class ModelsSettingsTab extends StatefulWidget {
 
 class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
   late TextEditingController _ollamaUrlCtrl;
+  late TextEditingController _nvidiaKeyCtrl;
   late TextEditingController _geminiKeyCtrl;
   late TextEditingController _groqKeyCtrl;
 
@@ -24,6 +25,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
     super.initState();
     final s = widget.coordinator.settings;
     _ollamaUrlCtrl = TextEditingController(text: s.ollamaUrl);
+    _nvidiaKeyCtrl = TextEditingController(text: s.nvidiaApiKey);
     _geminiKeyCtrl = TextEditingController(text: s.geminiApiKey);
     _groqKeyCtrl = TextEditingController(text: s.groqApiKey);
   }
@@ -31,6 +33,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
   @override
   void dispose() {
     _ollamaUrlCtrl.dispose();
+    _nvidiaKeyCtrl.dispose();
     _geminiKeyCtrl.dispose();
     _groqKeyCtrl.dispose();
     super.dispose();
@@ -94,6 +97,17 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                       );
                     }).toList(),
                   ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Automatic Speaker Diarization (Person 1, Person 2, ...)'),
+                  subtitle: const Text(
+                    'Identifies distinct speakers by voice using NVIDIA TitaNet (38 MB) on-device',
+                  ),
+                  value: s.enableSpeakerDiarization,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(enableSpeakerDiarization: v)),
                 ),
                 const SizedBox(height: 10),
                 if (c.isDownloadingModel) ...[
@@ -225,12 +239,16 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     DropdownMenuItem(
                       value: LlmBackendMode.auto,
                       child: Text(
-                        'Auto (Ollama -> On-Device LLM -> Free API -> Offline ML)',
+                        'Auto (Ollama -> On-Device Nemotron/Qwen -> NIM -> Free API -> Offline ML)',
                       ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.onDeviceLlm,
-                      child: Text('On-Device Neural LLM (Qwen 2.5 GGUF)'),
+                      child: Text('On-Device Neural LLM (Nemotron 4B / Qwen GGUF)'),
+                    ),
+                    DropdownMenuItem(
+                      value: LlmBackendMode.nvidiaNim,
+                      child: Text('NVIDIA NIM Cloud API (Nemotron Super 49B)'),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.ollama,
@@ -302,6 +320,18 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 const SizedBox(height: 14),
+                TextField(
+                  controller: _nvidiaKeyCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Optional Free NVIDIA NIM API Key (Nemotron Cloud)',
+                    hintText: 'build.nvidia.com free key (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(nvidiaApiKey: v.trim())),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _geminiKeyCtrl,
                   obscureText: true,
