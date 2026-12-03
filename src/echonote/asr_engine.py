@@ -25,6 +25,7 @@ class VadSegmentResult:
     speaker_label: str
     confidence: float
     text: str
+    offset_seconds: float = 0.0
 
 
 _TAG_RE = re.compile(r"<\|[^>]*\|>")
@@ -279,6 +280,7 @@ class AsrEngine:
         groq_api_key: str,
         use_groq_boost: bool,
         enable_diarization: bool,
+        base_offset_seconds: float = 0.0,
     ) -> list[VadSegmentResult]:
         turns = (
             self.diarizer.split_on_speaker_changes(samples)
@@ -286,7 +288,10 @@ class AsrEngine:
             else [samples]
         )
         out: list[VadSegmentResult] = []
+        consumed_samples = 0
         for turn in turns:
+            turn_offset = base_offset_seconds + (consumed_samples / 16000.0)
+            consumed_samples += len(turn)
             text = self._decode_samples(turn, groq_api_key, use_groq_boost)
             if not text:
                 continue
@@ -304,6 +309,7 @@ class AsrEngine:
                     speaker_label=slabel,
                     confidence=conf,
                     text=text,
+                    offset_seconds=turn_offset,
                 )
             )
         return out
@@ -319,12 +325,18 @@ class AsrEngine:
         out: list[VadSegmentResult] = []
         while not vad.empty():
             samples = np.asarray(vad.front.samples, dtype=np.float32).copy()
+            start_sample = getattr(vad.front, "start", 0)
             vad.pop()
             if len(samples) < 3200:
                 continue
             out.extend(
                 self._emit_turn(
-                    samples, source, groq_api_key, use_groq_boost, enable_diarization
+                    samples,
+                    source,
+                    groq_api_key,
+                    use_groq_boost,
+                    enable_diarization,
+                    base_offset_seconds=max(0.0, start_sample / 16000.0),
                 )
             )
         return out
@@ -349,18 +361,24 @@ class AsrEngine:
                 on_progress((i / len(samples)) * 0.45)
         vad.flush()
 
-        segments: list[np.ndarray] = []
+        segments: list[tuple[int, np.ndarray]] = []
         while not vad.empty():
             arr = np.asarray(vad.front.samples, dtype=np.float32).copy()
+            start_sample = getattr(vad.front, "start", 0)
             vad.pop()
             if len(arr) >= 3200:
-                segments.append(arr)
+                segments.append((start_sample, arr))
 
         out: list[VadSegmentResult] = []
-        for idx, arr in enumerate(segments):
+        for idx, (start_sample, arr) in enumerate(segments):
             out.extend(
                 self._emit_turn(
-                    arr, source, groq_api_key, use_groq_boost, enable_diarization
+                    arr,
+                    source,
+                    groq_api_key,
+                    use_groq_boost,
+                    enable_diarization,
+                    base_offset_seconds=max(0.0, start_sample / 16000.0),
                 )
             )
             if on_progress and segments:

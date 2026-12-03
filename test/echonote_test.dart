@@ -773,5 +773,79 @@ void main() {
         if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
       }
     });
+
+    test('Video & Meeting elapsed timestamps format as MM:SS / HH:MM:SS and persist across modes', () async {
+      final t0 = DateTime(2026, 12, 3, 16, 30, 12);
+      final s0 = TranscriptSegment(
+        timestamp: t0,
+        source: 'video',
+        text: 'Video intro starts right now.',
+        offsetSeconds: 0.0,
+      );
+      final s1 = TranscriptSegment(
+        timestamp: t0.add(const Duration(seconds: 84)),
+        source: 'system',
+        speakerId: 'spk_1',
+        speakerLabel: 'Person 1',
+        text: 'Latency dropped below twenty milliseconds.',
+        offsetSeconds: 84.4,
+      );
+      final s2 = TranscriptSegment(
+        timestamp: t0.add(const Duration(seconds: 3661)),
+        source: 'video',
+        text: 'Wrapping up the final Q&A section.',
+        offsetSeconds: 3661.0,
+      );
+      final legacy = TranscriptSegment.fromJson({
+        'timestamp': '2026-12-03T16:45:09.000',
+        'source': 'mic',
+        'text': 'Legacy meeting line.',
+      });
+
+      expect(s0.clockLabel, '00:00');
+      expect(s1.clockLabel, '01:24');
+      expect(s2.clockLabel, '01:01:01');
+      expect(legacy.offsetSeconds, isNull);
+      expect(legacy.clockLabel, '16:45:09');
+
+      final rt = TranscriptSegment.fromJson(s1.toJson());
+      expect(rt.offsetSeconds, closeTo(84.4, 0.01));
+      expect(rt.clockLabel, '01:24');
+
+      final storage = MeetingStorageService();
+      final nlp = NlpSummarizerService();
+      final tmp = await Directory.systemTemp.createTemp('echonote_ts_');
+      try {
+        final recVideo = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: t0,
+          endedAt: t0.add(const Duration(seconds: 3661)),
+          segments: [s0, s2],
+          analysis: nlp.analyze([s0, s2]),
+          customRoot: tmp.path,
+          noteMode: AppMode.video.name,
+        );
+        final videoMd = await File(recVideo.fullNotesPath).readAsString();
+        expect(videoMd, contains('**[00:00]**'));
+        expect(videoMd, contains('**[01:01:01]**'));
+        expect(videoMd, isNot(contains('**[16:30:12]**')));
+
+        final recMtg = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: t0,
+          endedAt: t0.add(const Duration(minutes: 2)),
+          segments: [s1],
+          analysis: nlp.analyze([s1]),
+          customRoot: tmp.path,
+          noteMode: AppMode.meeting.name,
+        );
+        final mtgMd = await File(recMtg.fullNotesPath).readAsString();
+        expect(mtgMd, contains('**[01:24] Person 1:**'));
+        expect(mtgMd, isNot(contains('**[16:31:24]')));
+        expect(mtgMd, isNot(contains('**[16:31:36]')));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
   });
 }

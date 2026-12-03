@@ -775,6 +775,82 @@ def test_diarizer_global_recluster_merges_edge_duplicates_and_guards_short_turns
     assert [s.speaker_id for s in merged_segs] == ["spk_1", "spk_2", "spk_1"]
 
 
+def test_video_and_meeting_elapsed_timestamps(tmp_path: Path) -> None:
+    """Verifies video & live-meeting elapsed timestamps (MM:SS / HH:MM:SS) and legacy JSON fallback."""
+    from dataclasses import asdict
+    from echonote.models import AppMode
+
+    s0 = TranscriptSegment(
+        timestamp="2026-12-03T16:30:12",
+        source="video",
+        text="Welcome to the architecture walkthrough.",
+        offset_seconds=0.0,
+    )
+    s1 = TranscriptSegment(
+        timestamp="2026-12-03T16:31:36",
+        source="system",
+        speaker_id="spk_1",
+        speaker_label="Person 1",
+        text="Latency dropped below twenty milliseconds.",
+        offset_seconds=84.4,
+    )
+    s2 = TranscriptSegment(
+        timestamp="2026-12-03T17:31:13",
+        source="video",
+        text="Wrapping up the final Q&A section.",
+        offset_seconds=3661.0,
+    )
+    legacy = TranscriptSegment(
+        **{"timestamp": "2026-12-03T16:45:09", "source": "mic", "text": "Legacy note."}
+    )
+
+    assert s0.clock_str == "00:00"
+    assert s1.clock_str == "01:24"
+    assert s2.clock_str == "01:01:01"
+    assert legacy.offset_seconds is None
+    assert legacy.clock_str == "16:45:09"
+
+    # Dict round-trip preserves offset_seconds
+    rt = TranscriptSegment(**asdict(s1))
+    assert rt.offset_seconds == pytest.approx(84.4)
+    assert rt.clock_str == "01:24"
+
+    # Storage 3-file persistence uses video/elapsed timestamps in both Video & Meeting modes
+    storage = MeetingStorage()
+    summarizer = SummarizerService()
+    started = datetime(2026, 12, 3, 16, 30, 0)
+    rec_video = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=started,
+        ended_at=started + timedelta(seconds=3661),
+        segments=[s0, s2],
+        analysis=summarizer.analyze([s0, s2], EchoNoteSettings(note_mode=AppMode.VIDEO), video_mode=True),
+        speakers={},
+        custom_root=str(tmp_path),
+        note_mode=AppMode.VIDEO.value,
+    )
+    video_md = Path(rec_video.full_notes_path).read_text(encoding="utf-8")
+    assert "**[00:00]**" in video_md
+    assert "**[01:01:01]**" in video_md
+    assert "**[16:30:12]**" not in video_md
+
+    rec_mtg = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=started,
+        ended_at=started + timedelta(seconds=120),
+        segments=[s1],
+        analysis=summarizer.analyze([s1], EchoNoteSettings(note_mode=AppMode.MEETING), video_mode=False),
+        speakers={},
+        custom_root=str(tmp_path),
+        note_mode=AppMode.MEETING.value,
+    )
+    mtg_md = Path(rec_mtg.full_notes_path).read_text(encoding="utf-8")
+    assert "**[01:24] Person 1:**" in mtg_md
+    assert "**[16:31:36]" not in mtg_md
+    reloaded = storage.load_all(custom_root=str(tmp_path))
+    assert any(r.id == rec_mtg.id and r.segments[0].clock_str == "01:24" for r in reloaded)
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

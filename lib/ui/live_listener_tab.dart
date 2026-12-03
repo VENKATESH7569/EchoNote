@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/meeting_models.dart';
@@ -734,7 +733,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                                     ),
                                   const Spacer(),
                                   Text(
-                                    DateFormat('HH:mm:ss').format(seg.timestamp),
+                                    seg.clockLabel,
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: cs.onSurfaceVariant,

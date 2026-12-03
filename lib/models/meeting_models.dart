@@ -122,6 +122,7 @@ class TranscriptSegment {
     String speakerLabel = '',
     this.confidence = 1.0,
     String? segmentId,
+    this.offsetSeconds,
   })  : _explicitSpeakerLabel = speakerLabel,
         segmentId = (segmentId != null && segmentId.isNotEmpty)
             ? segmentId
@@ -134,6 +135,26 @@ class TranscriptSegment {
   String _explicitSpeakerLabel;
   double confidence;
   final String segmentId;
+  final double? offsetSeconds;
+
+  String get clockLabel {
+    if (offsetSeconds != null && offsetSeconds! >= 0) {
+      final total = offsetSeconds!.round();
+      final h = total ~/ 3600;
+      final m = (total % 3600) ~/ 60;
+      final s = total % 60;
+      final mm = m.toString().padLeft(2, '0');
+      final ss = s.toString().padLeft(2, '0');
+      if (h > 0) {
+        return '${h.toString().padLeft(2, '0')}:$mm:$ss';
+      }
+      return '$mm:$ss';
+    }
+    final hh = timestamp.hour.toString().padLeft(2, '0');
+    final mm = timestamp.minute.toString().padLeft(2, '0');
+    final ss = timestamp.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
 
   String get speakerLabel {
     if (_explicitSpeakerLabel.isNotEmpty) return _explicitSpeakerLabel;
@@ -159,6 +180,7 @@ class TranscriptSegment {
         'speakerLabel': speakerLabel,
         'confidence': confidence,
         'segmentId': segmentId,
+        if (offsetSeconds != null) 'offsetSeconds': offsetSeconds,
       };
 
   factory TranscriptSegment.fromJson(Map<String, dynamic> json) {
@@ -172,6 +194,7 @@ class TranscriptSegment {
       speakerLabel: json['speakerLabel'] as String? ?? '',
       confidence: (json['confidence'] as num?)?.toDouble() ?? 1.0,
       segmentId: json['segmentId'] as String?,
+      offsetSeconds: (json['offsetSeconds'] as num?)?.toDouble(),
     );
   }
 }

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -265,7 +264,7 @@ class _InteractiveNotesPane extends StatelessWidget {
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (ctx, i) {
         final seg = record.segments[i];
-        final ts = DateFormat('HH:mm:ss').format(seg.timestamp);
+        final ts = seg.clockLabel;
         final prof = record.speakers[seg.speakerId];
         final spkColor = prof != null
             ? Color(prof.colorArgb)

@@ -19,6 +19,7 @@ class VadRecognizedSegment {
     this.speakerId = 'spk_1',
     this.speakerLabel = 'Person 1',
     this.confidence = 1.0,
+    this.offsetSeconds = 0.0,
   });
 
   final String source;
@@ -26,6 +27,7 @@ class VadRecognizedSegment {
   String speakerId;
   String speakerLabel;
   double confidence;
+  final double offsetSeconds;
 }
 
 class _DecodeRequest {
@@ -372,6 +374,7 @@ class AsrService {
     while (!vad.isEmpty()) {
       final seg = vad.front();
       final rawSamples = Float32List.fromList(seg.samples);
+      final offsetSec = math.max(0.0, seg.start / 16000.0);
       vad.pop();
       if (rawSamples.length < 3200) continue;
 
@@ -403,6 +406,7 @@ class AsrService {
           speakerId: assign.speakerId,
           speakerLabel: assign.speakerLabel,
           confidence: assign.confidence,
+          offsetSeconds: offsetSec,
         ));
       } else {
         out.add(VadRecognizedSegment(
@@ -411,6 +415,7 @@ class AsrService {
           speakerId: '',
           speakerLabel: '',
           confidence: 1.0,
+          offsetSeconds: offsetSec,
         ));
       }
     }
@@ -454,18 +459,20 @@ class AsrService {
       }
       tempVad.flush();
 
-      final rawSegments = <Float32List>[];
+      final rawSegments = <({Float32List samples, double offsetSec})>[];
       while (!tempVad.isEmpty()) {
         final seg = tempVad.front();
         final copy = Float32List.fromList(seg.samples);
+        final offsetSec = math.max(0.0, seg.start / 16000.0);
         tempVad.pop();
         if (copy.length >= 3200) {
-          rawSegments.add(copy);
+          rawSegments.add((samples: copy, offsetSec: offsetSec));
         }
       }
 
       for (var i = 0; i < rawSegments.length; i++) {
-        final raw = rawSegments[i];
+        final item = rawSegments[i];
+        final raw = item.samples;
         final decoded = await _decodeInWorker(
           raw,
           extractEmbedding: enableDiarization,
@@ -493,6 +500,7 @@ class AsrService {
               speakerId: assign.speakerId,
               speakerLabel: assign.speakerLabel,
               confidence: assign.confidence,
+              offsetSeconds: item.offsetSec,
             ));
           } else {
             out.add(VadRecognizedSegment(
@@ -501,6 +509,7 @@ class AsrService {
               speakerId: '',
               speakerLabel: '',
               confidence: 1.0,
+              offsetSeconds: item.offsetSec,
             ));
           }
         }

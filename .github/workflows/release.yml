@@ -177,7 +177,8 @@ jobs:
           - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 4).
 
           ### Core Features
-          - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment) and speaker-free continuous **3-file Video Notes**.
+          - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment, verified across 20 × 15-min Indian English meetings) and speaker-free continuous **3-file Video Notes**.
+          - **Video & Elapsed Timestamps (`MM:SS` / `HH:MM:SS`)**: Transcripts and Markdown notes use actual video/playback elapsed timestamps (`00:00`, `01:24`, `01:01:01`) and accurate total media duration in both Video / YouTube Note-Taker and Meeting Notes Taker across Windows, Android, macOS, and iOS.
           - **NVIDIA Nemotron 4 Summarization & Key Points**: Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline summarization, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
           - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
 

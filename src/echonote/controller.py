@@ -4,7 +4,7 @@ import queue
 import shutil
 import threading
 import wave
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -97,13 +97,16 @@ class EchoNoteController(QObject):
         self.refresh_library()
         self.load_saved_asr_async()
 
-    def elapsed_seconds(self) -> int:
+    def _elapsed_offset_seconds(self) -> float:
         if self._session_start is None:
-            return 0
+            return 0.0
         if self.status == ListenerStatus.PAUSED or self._active_segment_start is None:
-            return int(self._accumulated_elapsed_s)
+            return max(0.0, self._accumulated_elapsed_s)
         delta = (datetime.now() - self._active_segment_start).total_seconds()
-        return int(self._accumulated_elapsed_s + max(0.0, delta))
+        return max(0.0, self._accumulated_elapsed_s + max(0.0, delta))
+
+    def elapsed_seconds(self) -> int:
+        return int(self._elapsed_offset_seconds())
 
     def live_speaker_profiles(self) -> dict[str, SpeakerProfile]:
         return self.asr.get_detected_speakers()
@@ -346,6 +349,7 @@ class EchoNoteController(QObject):
                     use_groq_boost=self.settings.use_groq_stt_boost,
                     enable_diarization=diarize,
                 )
+                offset_s = self._elapsed_offset_seconds()
                 for r in rem:
                     seg = TranscriptSegment(
                         timestamp=datetime.now().isoformat(),
@@ -354,6 +358,7 @@ class EchoNoteController(QObject):
                         speaker_label=r.speaker_label,
                         confidence=r.confidence,
                         text=r.text,
+                        offset_seconds=offset_s,
                     )
                     self.segments.append(seg)
                     self.transcript_added.emit(seg)
@@ -454,14 +459,16 @@ class EchoNoteController(QObject):
                     source="video" if is_video else "file",
                 )
                 now = datetime.now()
+                media_duration_s = max(1, int(round(len(samples) / 16000.0)))
                 segs = [
                     TranscriptSegment(
-                        timestamp=now.isoformat(),
+                        timestamp=(now + timedelta(seconds=r.offset_seconds)).isoformat(),
                         source=r.source,
                         speaker_id=r.speaker_id,
                         speaker_label=r.speaker_label,
                         confidence=r.confidence,
                         text=r.text,
+                        offset_seconds=r.offset_seconds,
                     )
                     for r in res
                 ]
@@ -477,7 +484,7 @@ class EchoNoteController(QObject):
                 record = self.storage.save_final_meeting(
                     draft_folder=None,
                     started_at=now,
-                    ended_at=datetime.now(),
+                    ended_at=now + timedelta(seconds=media_duration_s),
                     segments=segs,
                     analysis=analysis,
                     speakers=speakers,
@@ -660,6 +667,7 @@ class EchoNoteController(QObject):
             )
             if recognized:
                 self._last_speech_time = datetime.now()
+                offset_s = self._elapsed_offset_seconds()
                 for r in recognized:
                     seg = TranscriptSegment(
                         timestamp=datetime.now().isoformat(),
@@ -668,6 +676,7 @@ class EchoNoteController(QObject):
                         speaker_label=r.speaker_label,
                         confidence=r.confidence,
                         text=r.text,
+                        offset_seconds=offset_s,
                     )
                     self.segments.append(seg)
                     self.transcript_added.emit(seg)

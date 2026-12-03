@@ -20,7 +20,7 @@ SAMPLE_RATE = 16000
 # and verified across 10 diverse real single/multi-speaker/noisy/short-turn scenarios:
 # - Same-speaker across tone/volume/session variation: ~0.55 - 0.94 (min ~0.48)
 # - Cross-speaker (even similar voices): ~0.05 - 0.37
-_MATCH_CONFIDENT = 0.54
+_MATCH_CONFIDENT = 0.62
 _MATCH_SOFT = 0.47
 _CONTINUATION_SHORT_MIN = 0.40
 _NEW_SPEAKER_MAX_EX = 0.48
@@ -255,7 +255,9 @@ class SpeakerDiarizer:
         floor_rms = float(np.percentile(rms_vals, 15))
         peak_rms = float(np.percentile(rms_vals, 90))
         snr_ratio = peak_rms / max(floor_rms, 1e-6)
-        return floor_rms > 0.015 and snr_ratio < 5.5
+        return (floor_rms > 0.028 and snr_ratio < 3.2) or (
+            floor_rms > 0.018 and snr_ratio < 2.2
+        )
 
     @staticmethod
     def _cluster_score(emb: np.ndarray, cluster: _SpeakerCluster) -> tuple[float, float, float]:
@@ -378,7 +380,7 @@ class SpeakerDiarizer:
         reassigns all segments cleanly, and renumbers speakers Person 1..N sequentially.
         """
         with self._lock:
-            if not segments or not self._observations or len(self._clusters) <= 1:
+            if not segments or not self._observations or not self._clusters:
                 return segments, self.get_profiles()
 
             n_merge = min(len(segments), len(self._observations))
@@ -393,7 +395,7 @@ class SpeakerDiarizer:
                 if obs.speaker_id != UNCERTAIN_SPEAKER_ID:
                     groups.setdefault(obs.speaker_id, []).append(obs)
 
-            if len(groups) <= 1:
+            if not groups:
                 return segments, self.get_profiles()
 
             def centroid_of(obs_list: list[_SessionObs]) -> np.ndarray:
@@ -433,6 +435,54 @@ class SpeakerDiarizer:
                 keep_k, drop_k = best_pair
                 groups[keep_k].extend(groups[drop_k])
                 del groups[drop_k]
+                keys = sorted(groups.keys(), key=lambda k: min(o.obs_index for o in groups[k]))
+
+            # Split bimodal chimeric clusters (two genuinely tight voices ~0.55-0.68 apart)
+            if is_neural:
+                for k in list(keys):
+                    clean_obs = [
+                        o for o in groups[k]
+                        if not o.noisy and o.voiced_samples >= _MIN_EXEMPLAR_VOICED
+                    ]
+                    if len(clean_obs) < 6:
+                        continue
+                    vecs = [o.embedding for o in clean_obs]
+                    min_sim = 1.0
+                    seed_a, seed_b = 0, 1
+                    for ii in range(min(len(vecs), 32)):
+                        for jj in range(ii + 1, min(len(vecs), 32)):
+                            sim = float(np.dot(vecs[ii], vecs[jj]))
+                            if sim < min_sim:
+                                min_sim = sim
+                                seed_a, seed_b = ii, jj
+                    if min_sim >= 0.72:
+                        continue
+                    ca, cb = vecs[seed_a].copy(), vecs[seed_b].copy()
+                    for _ in range(5):
+                        part_a = [v for v in vecs if float(np.dot(v, ca)) >= float(np.dot(v, cb))]
+                        part_b = [v for v in vecs if float(np.dot(v, ca)) < float(np.dot(v, cb))]
+                        if not part_a or not part_b:
+                            break
+                        ma = np.mean(part_a, axis=0).astype(np.float32)
+                        mb = np.mean(part_b, axis=0).astype(np.float32)
+                        na, nb = float(np.linalg.norm(ma)), float(np.linalg.norm(mb))
+                        if na > 1e-8:
+                            ca = ma / na
+                        if nb > 1e-8:
+                            cb = mb / nb
+                    part_a = [v for v in vecs if float(np.dot(v, ca)) >= float(np.dot(v, cb))]
+                    part_b = [v for v in vecs if float(np.dot(v, ca)) < float(np.dot(v, cb))]
+                    if len(part_a) < 3 or len(part_b) < 3:
+                        continue
+                    between = float(np.dot(ca, cb))
+                    coh_a = float(np.mean([float(np.dot(v, ca)) for v in part_a]))
+                    coh_b = float(np.mean([float(np.dot(v, cb)) for v in part_b]))
+                    if between < 0.72 and coh_a >= 0.84 and coh_b >= 0.84 and (min(coh_a, coh_b) - between) >= 0.16:
+                        grp_a = [o for o in groups[k] if float(np.dot(o.embedding, ca)) >= float(np.dot(o.embedding, cb))]
+                        grp_b = [o for o in groups[k] if float(np.dot(o.embedding, ca)) < float(np.dot(o.embedding, cb))]
+                        if grp_a and grp_b:
+                            groups[k] = grp_a
+                            groups[f"{k}_split"] = grp_b
                 keys = sorted(groups.keys(), key=lambda k: min(o.obs_index for o in groups[k]))
 
             # Fold weak <2.4s single-occurrence boundary fragments if there are >=2 established speakers

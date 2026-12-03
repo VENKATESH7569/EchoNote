@@ -95,14 +95,20 @@ class TranscriptSegment:
     speaker_label: str = "Person 1"
     confidence: float = 1.0
     segment_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+    offset_seconds: float | None = None
 
     @property
     def clock_str(self) -> str:
+        if self.offset_seconds is not None and self.offset_seconds >= 0:
+            total = int(round(self.offset_seconds))
+            h, rem = divmod(total, 3600)
+            m, s = divmod(rem, 60)
+            return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
         try:
             dt = datetime.fromisoformat(self.timestamp)
             return dt.strftime("%H:%M:%S")
         except Exception:
-            return "00:00:00"
+            return "00:00"
 
 
 @dataclass

@@ -52,7 +52,7 @@ class _SessionObs {
 class SpeakerDiarizer {
   static const int sampleRate = 16000;
 
-  static const double _matchConfident = 0.54;
+  static const double _matchConfident = 0.62;
   static const double _matchSoft = 0.47;
   static const double _continuationShortMin = 0.40;
   static const double _newSpeakerMaxEx = 0.48;
@@ -171,7 +171,8 @@ class SpeakerDiarizer {
     final peakRms =
         rmsVals[(rmsVals.length * 0.90).floor().clamp(0, rmsVals.length - 1)];
     final snr = peakRms / math.max(floorRms, 1e-6);
-    return floorRms > 0.015 && snr < 5.5;
+    return (floorRms > 0.028 && snr < 3.2) ||
+        (floorRms > 0.018 && snr < 2.2);
   }
 
   static double _rms(Float32List samples) {
@@ -371,7 +372,7 @@ class SpeakerDiarizer {
   /// Post-meeting global agglomerative clustering eliminating duplicate speaker labels
   /// and renumbering active speakers sequentially (Person 1, Person 2, ...).
   Map<String, SpeakerProfile> reclusterSegments(List<TranscriptSegment> segments) {
-    if (segments.isEmpty || _observations.isEmpty || _clusters.length <= 1) {
+    if (segments.isEmpty || _observations.isEmpty || _clusters.isEmpty) {
       return profiles;
     }
     final remapped = _runGlobalRecluster(segments.length);
@@ -401,7 +402,7 @@ class SpeakerDiarizer {
         groups.putIfAbsent(obs.speakerId, () => []).add(obs);
       }
     }
-    if (groups.length <= 1) {
+    if (groups.isEmpty) {
       return (assignments: const [], profiles: profiles);
     }
 
@@ -476,6 +477,97 @@ class SpeakerDiarizer {
       groups[keepK]!.addAll(groups[dropK]!);
       groups[keepK]!.sort((a, b) => a.obsIndex.compareTo(b.obsIndex));
       groups.remove(dropK);
+      keys = sortedKeys();
+    }
+
+    if (isNeural) {
+      for (final k in List<String>.from(keys)) {
+        final cleanObs = [
+          for (final o in groups[k]!)
+            if (!o.noisy && o.voicedSamples >= _minExemplarVoiced) o,
+        ];
+        if (cleanObs.length < 6) continue;
+        final vecs = [for (final o in cleanObs) o.embedding];
+        double minSim = 1.0;
+        var seedA = 0;
+        var seedB = 1;
+        final searchCap = math.min(vecs.length, 32);
+        for (var ii = 0; ii < searchCap; ii++) {
+          for (var jj = ii + 1; jj < searchCap; jj++) {
+            final sim = _dot(vecs[ii], vecs[jj]);
+            if (sim < minSim) {
+              minSim = sim;
+              seedA = ii;
+              seedB = jj;
+            }
+          }
+        }
+        if (minSim >= 0.72) continue;
+
+        var ca = Float32List.fromList(vecs[seedA]);
+        var cb = Float32List.fromList(vecs[seedB]);
+        for (var iter = 0; iter < 5; iter++) {
+          final partA = <Float32List>[];
+          final partB = <Float32List>[];
+          for (final v in vecs) {
+            if (_dot(v, ca) >= _dot(v, cb)) {
+              partA.add(v);
+            } else {
+              partB.add(v);
+            }
+          }
+          if (partA.isEmpty || partB.isEmpty) break;
+          Float32List? avg(List<Float32List> pts) {
+            final dim = pts.first.length;
+            final sum = Float64List(dim);
+            for (final p in pts) {
+              for (var d = 0; d < dim; d++) {
+                sum[d] += p[d];
+              }
+            }
+            final out = Float32List(dim);
+            for (var d = 0; d < dim; d++) {
+              out[d] = (sum[d] / pts.length).toDouble();
+            }
+            return normalizeEmbedding(out);
+          }
+
+          ca = avg(partA) ?? ca;
+          cb = avg(partB) ?? cb;
+        }
+        final partA = <Float32List>[];
+        final partB = <Float32List>[];
+        for (final v in vecs) {
+          if (_dot(v, ca) >= _dot(v, cb)) {
+            partA.add(v);
+          } else {
+            partB.add(v);
+          }
+        }
+        if (partA.length < 3 || partB.length < 3) continue;
+        final between = _dot(ca, cb);
+        final cohA =
+            partA.fold<double>(0.0, (s, v) => s + _dot(v, ca)) / partA.length;
+        final cohB =
+            partB.fold<double>(0.0, (s, v) => s + _dot(v, cb)) / partB.length;
+        if (between < 0.72 &&
+            cohA >= 0.84 &&
+            cohB >= 0.84 &&
+            (math.min(cohA, cohB) - between) >= 0.16) {
+          final grpA = [
+            for (final o in groups[k]!)
+              if (_dot(o.embedding, ca) >= _dot(o.embedding, cb)) o,
+          ];
+          final grpB = [
+            for (final o in groups[k]!)
+              if (_dot(o.embedding, ca) < _dot(o.embedding, cb)) o,
+          ];
+          if (grpA.isNotEmpty && grpB.isNotEmpty) {
+            groups[k] = grpA;
+            groups['${k}_split'] = grpB;
+          }
+        }
+      }
       keys = sortedKeys();
     }
 

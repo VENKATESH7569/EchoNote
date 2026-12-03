@@ -136,7 +136,7 @@ class MeetingStorageService {
       ..writeln();
 
     for (final seg in segments) {
-      final t = DateFormat('HH:mm:ss').format(seg.timestamp);
+      final t = seg.clockLabel;
       if (isVideo || seg.speakerLabel.isEmpty) {
         buf.writeln('- **[$t]** ${seg.text}');
       } else {
@@ -529,7 +529,7 @@ class MeetingStorageService {
       buf.writeln('_No speech transcript was recorded._');
     } else {
       for (final seg in segments) {
-        final ts = DateFormat('HH:mm:ss').format(seg.timestamp);
+        final ts = seg.clockLabel;
         if (isVideo || seg.speakerLabel.isEmpty) {
           buf.writeln('- **[$ts]** ${seg.text}');
         } else {

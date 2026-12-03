@@ -513,6 +513,7 @@ class MeetingCoordinator extends ChangeNotifier {
         );
         if (recognized.isNotEmpty) {
           _lastSpeechTime = DateTime.now();
+          final elapsedSec = elapsedDuration.inMilliseconds / 1000.0;
           for (final seg in recognized) {
             _liveSegments.add(
               TranscriptSegment(
@@ -522,6 +523,7 @@ class MeetingCoordinator extends ChangeNotifier {
                 speakerId: seg.speakerId,
                 speakerLabel: seg.speakerLabel,
                 confidence: seg.confidence,
+                offsetSeconds: elapsedSec,
               ),
             );
           }
@@ -605,6 +607,7 @@ class MeetingCoordinator extends ChangeNotifier {
         useGroqBoost: _settings.useGroqSttBoost,
         enableDiarization: diarize,
       );
+      final finalElapsed = elapsedDuration.inMilliseconds / 1000.0;
       for (final seg in remaining) {
         _liveSegments.add(
           TranscriptSegment(
@@ -614,6 +617,7 @@ class MeetingCoordinator extends ChangeNotifier {
             speakerId: seg.speakerId,
             speakerLabel: seg.speakerLabel,
             confidence: seg.confidence,
+            offsetSeconds: finalElapsed,
           ),
         );
       }
@@ -724,15 +728,22 @@ class MeetingCoordinator extends ChangeNotifier {
       final segments = recognized
           .map(
             (r) => TranscriptSegment(
-              timestamp: now,
+              timestamp: now.add(Duration(milliseconds: (r.offsetSeconds * 1000).round())),
               source: isVideo ? 'video' : 'file',
               text: r.text,
               speakerId: r.speakerId,
               speakerLabel: r.speakerLabel,
               confidence: r.confidence,
+              offsetSeconds: r.offsetSeconds,
             ),
           )
           .toList();
+      final maxOffsetSec = recognized.isEmpty
+          ? 1
+          : recognized
+              .map((r) => r.offsetSeconds.ceil())
+              .reduce((a, b) => a > b ? a : b)
+              .clamp(1, 86400);
 
       _statusBanner = 'Summarizing & extracting important points...';
       notifyListeners();
@@ -748,7 +759,7 @@ class MeetingCoordinator extends ChangeNotifier {
       final record = await _storage.saveFinalMeeting(
         draftFolder: null,
         startedAt: now,
-        endedAt: DateTime.now(),
+        endedAt: now.add(Duration(seconds: maxOffsetSec)),
         segments: segments,
         analysis: analysis,
         speakers: speakers,
