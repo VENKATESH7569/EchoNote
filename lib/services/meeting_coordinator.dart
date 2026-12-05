@@ -156,6 +156,11 @@ class MeetingCoordinator extends ChangeNotifier {
     }
 
     _capabilities = await _platform.getCapabilities();
+    if (!_capabilities.supportsSystemLoopback &&
+        (Platform.isIOS || _capabilities.platform == 'ios') &&
+        !_settings.captureMic) {
+      _settings = _settings.withAudioCaptureMode(AudioCaptureMode.micOnly);
+    }
     await _platform.setHideOnClose(_settings.hideToTrayOnClose);
 
     final rootDir = await _storage.resolveMeetingsRoot(
@@ -235,6 +240,14 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> setAudioCaptureMode(AudioCaptureMode mode) async {
+    if ((Platform.isIOS || _capabilities.platform == 'ios') &&
+        !_capabilities.supportsSystemLoopback &&
+        mode == AudioCaptureMode.systemOnly) {
+      _statusBanner =
+          'iOS blocks recording other apps directly; switched to Microphone Only (or import video/audio files).';
+      await updateSettings(_settings.withAudioCaptureMode(AudioCaptureMode.micOnly));
+      return;
+    }
     await updateSettings(_settings.withAudioCaptureMode(mode));
   }
 

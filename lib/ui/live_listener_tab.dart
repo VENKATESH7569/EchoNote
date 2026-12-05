@@ -254,12 +254,20 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                 ButtonSegment<AppMode>(
                   value: AppMode.meeting,
                   icon: Icon(Icons.groups_outlined, size: 18),
-                  label: Text('Meeting (Speakers)'),
+                  label: Text(
+                    'Meeting (Speakers)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 ButtonSegment<AppMode>(
                   value: AppMode.video,
                   icon: Icon(Icons.ondemand_video_outlined, size: 18),
-                  label: Text('Video Note-Taker'),
+                  label: Text(
+                    'Video Note-Taker',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
               selected: {c.settings.noteMode},
@@ -282,21 +290,34 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
             ),
             const SizedBox(height: 6),
             SegmentedButton<AudioCaptureMode>(
-              segments: const [
+              segments: [
                 ButtonSegment<AudioCaptureMode>(
                   value: AudioCaptureMode.systemOnly,
-                  icon: Icon(Icons.volume_up_outlined, size: 18),
-                  label: Text('System Only'),
+                  enabled: !Platform.isIOS,
+                  icon: const Icon(Icons.volume_up_outlined, size: 18),
+                  label: const Text(
+                    'System Only',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                ButtonSegment<AudioCaptureMode>(
+                const ButtonSegment<AudioCaptureMode>(
                   value: AudioCaptureMode.systemAndMic,
                   icon: Icon(Icons.record_voice_over_outlined, size: 18),
-                  label: Text('System + Mic'),
+                  label: Text(
+                    'System + Mic',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                ButtonSegment<AudioCaptureMode>(
+                const ButtonSegment<AudioCaptureMode>(
                   value: AudioCaptureMode.micOnly,
                   icon: Icon(Icons.mic_none_outlined, size: 18),
-                  label: Text('Mic Only'),
+                  label: Text(
+                    'Mic Only',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
               selected: {c.settings.audioCaptureMode},
@@ -415,10 +436,11 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
       required IconData icon,
       required String title,
       required String subtitle,
+      bool allowed = true,
     }) {
       final selected = current == mode;
       return ListTile(
-        enabled: !isActive,
+        enabled: !isActive && allowed,
         selected: selected,
         leading: Icon(
           selected ? Icons.radio_button_checked : Icons.radio_button_off,
@@ -432,7 +454,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
           ),
         ),
         subtitle: Text(subtitle),
-        onTap: isActive ? null : () => c.setAudioCaptureMode(mode),
+        onTap: (!isActive && allowed) ? () => c.setAudioCaptureMode(mode) : null,
       );
     }
 
@@ -452,6 +474,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
           buildModeTile(
             mode: AudioCaptureMode.systemOnly,
             icon: Icons.speaker_group_outlined,
+            allowed: !Platform.isIOS,
             title: 'Listen Only System Audio (No Mic / Room Noise)',
             subtitle: Platform.isWindows
                 ? 'Records only Zoom, Teams, Meet & browser audio. Your mic & background noise are completely off.'

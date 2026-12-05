@@ -512,18 +512,32 @@ class ModelManagerService {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw HttpException('Download failed with HTTP ${response.statusCode}');
       }
+      final finalUrl = response.request?.url;
+      if (finalUrl != null) {
+        SecurityService.validateHttpsDownloadUrl(finalUrl.toString());
+      }
       final total = response.contentLength ?? 0;
       var received = 0;
+      var bytesSinceFlush = 0;
       final sink = dest.openWrite();
-      await for (final chunk in response.stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (total > 0) {
-          onProgress((received / total).clamp(0.0, 1.0));
+      try {
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          received += chunk.length;
+          bytesSinceFlush += chunk.length;
+          // Flush every 4 MB so 460 MB-2.57 GB downloads never accumulate IOSink RAM.
+          if (bytesSinceFlush >= 4 * 1024 * 1024) {
+            await sink.flush();
+            bytesSinceFlush = 0;
+          }
+          if (total > 0) {
+            onProgress((received / total).clamp(0.0, 1.0));
+          }
         }
+        await sink.flush();
+      } finally {
+        await sink.close();
       }
-      await sink.flush();
-      await sink.close();
     } finally {
       client.close();
     }

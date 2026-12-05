@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -153,7 +155,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Runs a real GGUF neural LLM directly on your device (Windows & Android) with zero API keys. Reads the full meeting and writes original summaries & action points in its own words.',
+                  'Runs a real GGUF neural LLM directly on your device (Windows, Android, macOS & iOS) with zero API keys. Reads the full meeting and writes original summaries & action points in its own words.',
                 ),
                 const SizedBox(height: 12),
                 RadioGroup<LocalLlmPreset>(
@@ -230,6 +232,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 DropdownButtonFormField<LlmBackendMode>(
+                  isExpanded: true,
                   initialValue: s.llmBackend,
                   decoration: const InputDecoration(
                     labelText: 'AI Summarizer Mode',
@@ -240,31 +243,57 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                       value: LlmBackendMode.auto,
                       child: Text(
                         'Auto (Ollama -> On-Device Nemotron/Qwen -> NIM -> Free API -> Offline ML)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                       ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.onDeviceLlm,
-                      child: Text('On-Device Neural LLM (Nemotron 4B / Qwen GGUF)'),
+                      child: Text(
+                        'On-Device Neural LLM (Nemotron 4B / Qwen GGUF)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.nvidiaNim,
-                      child: Text('NVIDIA NIM Cloud API (Nemotron Super 49B)'),
+                      child: Text(
+                        'NVIDIA NIM Cloud API (Nemotron Super 49B)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.ollama,
-                      child: Text('Ollama (100% Free Local LLM)'),
+                      child: Text(
+                        'Ollama (100% Free Local LLM)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.offlineMlOnly,
-                      child: Text('Offline ML/NLP Only (No LLM Download Needed)'),
+                      child: Text(
+                        'Offline ML/NLP Only (No LLM Download Needed)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.geminiFree,
-                      child: Text('Google Gemini (Free API Key)'),
+                      child: Text(
+                        'Google Gemini (Free API Key)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: LlmBackendMode.groqFree,
-                      child: Text('Groq Llama 3.3 (Free API Key)'),
+                      child: Text(
+                        'Groq Llama 3.3 (Free API Key)',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
                     ),
                   ],
                   onChanged: (v) {
@@ -298,6 +327,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                 const SizedBox(height: 10),
                 if (c.ollamaModels.isNotEmpty)
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: c.ollamaModels.contains(s.ollamaModel)
                         ? s.ollamaModel
                         : c.ollamaModels.first,
@@ -306,7 +336,16 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                       border: OutlineInputBorder(),
                     ),
                     items: c.ollamaModels
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(
+                              m,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) {
                       if (v != null) {
@@ -390,16 +429,18 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                 onChanged: (v) =>
                     c.updateSettings(s.copyWith(saveAudioBackup: v)),
               ),
-              const Divider(height: 1),
-              SwitchListTile(
-                title: const Text('Hide to System Tray on Close (Windows)'),
-                subtitle: const Text(
-                  'Closing the window keeps EchoNote listening in the background tray',
+              if (Platform.isWindows || Platform.isMacOS) ...[
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Hide to System Tray / Menu Bar on Close'),
+                  subtitle: const Text(
+                    'Closing the window keeps EchoNote listening in the background tray',
+                  ),
+                  value: s.hideToTrayOnClose,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(hideToTrayOnClose: v)),
                 ),
-                value: s.hideToTrayOnClose,
-                onChanged: (v) =>
-                    c.updateSettings(s.copyWith(hideToTrayOnClose: v)),
-              ),
+              ],
               const Divider(height: 1),
               ListTile(
                 title: const Text('Meetings Output Root Folder'),

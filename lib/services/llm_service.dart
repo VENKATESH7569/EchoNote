@@ -101,8 +101,8 @@ Return ONLY valid JSON:
         .where((s) => s.text.trim().isNotEmpty)
         .map(
           (s) => isVideo || s.speakerLabel.isEmpty
-              ? '[${_fmtClock(s.timestamp)}] ${s.text.trim()}'
-              : '[${_fmtClock(s.timestamp)}] ${s.speakerLabel}: ${s.text.trim()}',
+              ? '[${s.clockLabel}] ${s.text.trim()}'
+              : '[${s.clockLabel}] ${s.speakerLabel}: ${s.text.trim()}',
         )
         .join('\n');
 
@@ -674,12 +674,5 @@ Return ONLY valid JSON:
 
   String _normalizeUrl(String url) {
     return SecurityService.validateOllamaUrl(url);
-  }
-
-  String _fmtClock(DateTime dt) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    final s = dt.second.toString().padLeft(2, '0');
-    return '$h:$m:$s';
   }
 }

@@ -15,6 +15,7 @@ import 'package:echonote/services/nlp_summarizer_service.dart';
 import 'package:echonote/services/security_service.dart';
 import 'package:echonote/services/speaker_diarizer.dart';
 import 'package:echonote/ui/live_listener_tab.dart';
+import 'package:echonote/ui/models_settings_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -846,6 +847,96 @@ void main() {
       } finally {
         if (await tmp.exists()) await tmp.delete(recursive: true);
       }
+    });
+
+    test('Streaming tar.bz2 extraction handles multi-MB nested weights cleanly', () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_stream_');
+      try {
+        final payload = Uint8List(4 * 1024 * 1024);
+        for (var i = 0; i < payload.length; i++) {
+          payload[i] = i & 0xff;
+        }
+        final archive = Archive()
+          ..addFile(ArchiveFile('./model/encoder.int8.onnx', payload.length, payload))
+          ..addFile(ArchiveFile.string('./model/tokens.txt', '<blk> 0\nhello 1\n'));
+        final bz2Bytes = BZip2Encoder().encode(TarEncoder().encode(archive));
+        final bz2File = File('${tmp.path}${Platform.pathSeparator}weights.tar.bz2');
+        await bz2File.writeAsBytes(bz2Bytes);
+
+        final outDir = Directory('${tmp.path}${Platform.pathSeparator}extracted');
+        await extractTarBz2InIsolate(bz2File.path, outDir.path);
+
+        final onnx = File(
+          '${outDir.path}${Platform.pathSeparator}model${Platform.pathSeparator}encoder.int8.onnx',
+        );
+        final tokens = File(
+          '${outDir.path}${Platform.pathSeparator}model${Platform.pathSeparator}tokens.txt',
+        );
+        expect(onnx.existsSync(), isTrue);
+        expect(onnx.lengthSync(), payload.length);
+        expect(tokens.existsSync(), isTrue);
+        expect(await tokens.readAsString(), contains('<blk> 0'));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    testWidgets('ModelsSettingsTab renders cleanly at 360x800 narrow phone width without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final tempRoot = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('echonote_mobile_ui_'),
+      );
+      final fakePlatform = _FakeAudioPlatform();
+      final coordinator = (await tester.runAsync(() async {
+        final c = MeetingCoordinator(
+          platform: fakePlatform,
+          modelManager: _FakeModelManager(tempRoot!),
+        );
+        await c.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tempRoot.path,
+            llmBackend: LlmBackendMode.auto,
+          ),
+        );
+        return c;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: coordinator,
+              builder: (_, _) => ModelsSettingsTab(coordinator: coordinator),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await tester.scrollUntilVisible(
+        find.text('AI Summarizer Mode'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('AI Summarizer Mode'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await fakePlatform.chunkController.close();
+        coordinator.dispose();
+        if (await tempRoot!.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
     });
   });
 }

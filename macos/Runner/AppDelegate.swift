@@ -370,8 +370,9 @@ final class EchoNoteMacAudioBridge: NSObject, NSWindowDelegate {
         config.excludesCurrentProcessAudio = true
         config.sampleRate = 48000
         config.channelCount = 2
-        config.width = 2
-        config.height = 2
+        config.width = 16
+        config.height = 16
+        config.queueDepth = 4
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
 
         let stream = SCStream(filter: filter, configuration: config, delegate: nil)
@@ -422,8 +423,10 @@ final class EchoNoteMacAudioBridge: NSObject, NSWindowDelegate {
       stream.stopCapture { _ in }
     }
     #endif
-    scConverter = nil
-    scSourceFormat = nil
+    audioQueue.async { [weak self] in
+      self?.scConverter = nil
+      self?.scSourceFormat = nil
+    }
 
     if emitEvent {
       emitControl("stopped")
@@ -469,7 +472,8 @@ final class EchoNoteMacAudioBridge: NSObject, NSWindowDelegate {
     let data = Data(bytes: samplesPtr, count: frames * MemoryLayout<Int16>.size)
 
     DispatchQueue.main.async { [weak self] in
-      self?.audioSink?([
+      guard let self = self, self.isCapturing, !self.isPaused else { return }
+      self.audioSink?([
         "source": sourceName,
         "pcm16": FlutterStandardTypedData(bytes: data),
         "rms": rms,
@@ -539,6 +543,7 @@ private enum EchoNoteMacKeychainVault {
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: account,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
       kSecValueData as String: data,
     ]
     SecItemAdd(query as CFDictionary, nil)

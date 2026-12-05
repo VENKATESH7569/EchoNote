@@ -171,8 +171,13 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
               title: const Row(
                 children: [
                   Icon(Icons.graphic_eq_rounded),
-                  SizedBox(width: 10),
-                  Text('EchoNote'),
+                  SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'EchoNote',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
               actions: [
@@ -180,14 +185,18 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
                     _coordinator.status == ListenerStatus.paused ||
                     _coordinator.status == ListenerStatus.standbyAutoDetect)
                   Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.only(right: 6),
                     child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
                       onPressed: _coordinator.togglePause,
                       icon: Icon(
                         _coordinator.status == ListenerStatus.paused
                             ? Icons.play_arrow_rounded
                             : Icons.pause_rounded,
-                        size: 18,
+                        size: 16,
                       ),
                       label: Text(
                         _coordinator.status == ListenerStatus.paused
@@ -197,18 +206,19 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
                     ),
                   ),
                 Padding(
-                  padding: const EdgeInsets.only(right: 14),
+                  padding: const EdgeInsets.only(right: 10),
                   child: Chip(
+                    visualDensity: VisualDensity.compact,
                     avatar: Icon(
                       _coordinator.isAsrLoaded
                           ? Icons.offline_bolt
                           : Icons.cloud_off,
-                      size: 16,
+                      size: 15,
                     ),
                     label: Text(
                       _coordinator.isAsrLoaded
-                          ? 'Offline AI Ready'
-                          : 'Setup Model',
+                          ? (isWide ? 'Offline AI Ready' : 'Ready')
+                          : (isWide ? 'Setup Model' : 'Setup'),
                     ),
                   ),
                 ),

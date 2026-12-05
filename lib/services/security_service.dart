@@ -74,42 +74,58 @@ class SecurityService {
     }
     final rootUri = rootDir.uri.normalizePath().path;
 
-    final compressed = File(archivePath).readAsBytesSync();
-    final tarBytes = BZip2Decoder().decodeBytes(compressed);
-    final archive = TarDecoder().decodeBytes(tarBytes);
+    // Stream bzip2 -> tar entry-by-entry directly from disk to disk so large
+    // neural model archives (460-540 MB) extract in <16 MB RAM without OOM.
+    final input = InputFileStream(archivePath);
+    try {
+      final tarStream = BZip2Decoder().decodeLazy(input, verify: true);
+      TarDecoder().decodeStream(
+        tarStream,
+        verify: false,
+        throwOnError: true,
+        keepEntries: false,
+        callback: (file) {
+          if (file.isSymbolicLink) {
+            return;
+          }
+          final rel = file.name.replaceAll('\\', '/').trim();
+          if (rel.isEmpty ||
+              rel.startsWith('/') ||
+              rel.contains('..') ||
+              rel.contains(':')) {
+            throw PathAccessException(
+              rel,
+              const OSError('Blocked unsafe archive entry path'),
+            );
+          }
 
-    for (final file in archive) {
-      if (file.isSymbolicLink) {
-        continue;
-      }
-      final rel = file.name.replaceAll('\\', '/').trim();
-      if (rel.isEmpty ||
-          rel.startsWith('/') ||
-          rel.contains('..') ||
-          rel.contains(':')) {
-        throw PathAccessException(
-          rel,
-          const OSError('Blocked unsafe archive entry path'),
-        );
-      }
+          final targetPath =
+              '${rootDir.path}${Platform.pathSeparator}${rel.replaceAll('/', Platform.pathSeparator)}';
+          final normalizedTarget =
+              File(targetPath).absolute.uri.normalizePath().path;
+          if (!normalizedTarget.startsWith(rootUri)) {
+            throw PathAccessException(
+              rel,
+              const OSError('Blocked archive path traversal outside target root'),
+            );
+          }
 
-      final targetPath =
-          '${rootDir.path}${Platform.pathSeparator}${rel.replaceAll('/', Platform.pathSeparator)}';
-      final normalizedTarget = File(targetPath).absolute.uri.normalizePath().path;
-      if (!normalizedTarget.startsWith(rootUri)) {
-        throw PathAccessException(
-          rel,
-          const OSError('Blocked archive path traversal outside target root'),
-        );
-      }
-
-      if (file.isFile) {
-        final outFile = File(targetPath);
-        outFile.parent.createSync(recursive: true);
-        outFile.writeAsBytesSync(file.content as List<int>);
-      } else {
-        Directory(targetPath).createSync(recursive: true);
-      }
+          if (file.isFile) {
+            final outFile = File(targetPath);
+            outFile.parent.createSync(recursive: true);
+            final outStream = OutputFileStream(targetPath);
+            try {
+              file.writeContent(outStream, freeMemory: true);
+            } finally {
+              outStream.closeSync();
+            }
+          } else {
+            Directory(targetPath).createSync(recursive: true);
+          }
+        },
+      );
+    } finally {
+      input.closeSync();
     }
   }
 

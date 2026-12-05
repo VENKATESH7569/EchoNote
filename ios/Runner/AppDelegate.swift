@@ -53,6 +53,7 @@ private final class EchoNoteAudioBridge: NSObject {
   private var isCapturing = false
   private var isPaused = false
   private var interruptionObserver: NSObjectProtocol?
+  private var routeChangeObserver: NSObjectProtocol?
 
   private let targetFormat = AVAudioFormat(
     commonFormat: .pcmFormatInt16,
@@ -227,6 +228,23 @@ private final class EchoNoteAudioBridge: NSObject {
       }
     }
 
+    routeChangeObserver = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification,
+      object: session,
+      queue: .main
+    ) { [weak self] note in
+      guard let self = self, self.isCapturing,
+            let info = note.userInfo,
+            let rawReason = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+            let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+      if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable {
+        let wasPaused = self.isPaused
+        if self.beginAudioEngine() && wasPaused {
+          self.isPaused = true
+        }
+      }
+    }
+
     do {
       try engine.start()
       audioEngine = engine
@@ -248,6 +266,10 @@ private final class EchoNoteAudioBridge: NSObject {
     if let obs = interruptionObserver {
       NotificationCenter.default.removeObserver(obs)
       interruptionObserver = nil
+    }
+    if let routeObs = routeChangeObserver {
+      NotificationCenter.default.removeObserver(routeObs)
+      routeChangeObserver = nil
     }
     if let engine = audioEngine {
       engine.inputNode.removeTap(onBus: 0)
@@ -298,7 +320,8 @@ private final class EchoNoteAudioBridge: NSObject {
     let data = Data(bytes: samplesPtr, count: frames * MemoryLayout<Int16>.size)
 
     DispatchQueue.main.async { [weak self] in
-      self?.audioSink?([
+      guard let self = self, self.isCapturing, !self.isPaused else { return }
+      self.audioSink?([
         "source": "mic",
         "pcm16": FlutterStandardTypedData(bytes: data),
         "rms": rms,
