@@ -105,7 +105,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Automatic Speaker Diarization (Person 1, Person 2, ...)'),
                   subtitle: const Text(
-                    'Identifies distinct speakers by voice using NVIDIA TitaNet (38 MB) on-device',
+                    'Identifies distinct speakers by voice using NVIDIA NeMo TitaNet-Large (97 MB) on-device',
                   ),
                   value: s.enableSpeakerDiarization,
                   onChanged: (v) =>
@@ -124,17 +124,29 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
-                FilledButton.icon(
-                  onPressed:
-                      c.isDownloadingModel ? null : c.downloadSelectedModel,
-                  icon: Icon(
-                    isPresetDownloaded ? Icons.refresh : Icons.download_rounded,
-                  ),
-                  label: Text(
-                    isPresetDownloaded
-                        ? 'Re-download ${selectedSpec.displayName}'
-                        : 'Download Free Speech Model (${selectedSpec.approxSizeLabel})',
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed:
+                          c.isDownloadingModel ? null : c.downloadSelectedModel,
+                      icon: Icon(
+                        isPresetDownloaded ? Icons.refresh : Icons.download_rounded,
+                      ),
+                      label: Text(
+                        isPresetDownloaded
+                            ? 'Re-download ${selectedSpec.displayName}'
+                            : 'Download Free Speech Model (${selectedSpec.approxSizeLabel})',
+                      ),
+                    ),
+                    if (isPresetDownloaded && !c.isDownloadingModel)
+                      OutlinedButton.icon(
+                        onPressed: c.uninstallSelectedAsrModel,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Remove Model'),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -201,17 +213,29 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
-                FilledButton.icon(
-                  onPressed:
-                      c.isDownloadingLlm ? null : c.downloadSelectedLlmModel,
-                  icon: Icon(
-                    isLlmDownloaded ? Icons.refresh : Icons.download_rounded,
-                  ),
-                  label: Text(
-                    isLlmDownloaded
-                        ? 'Re-download ${selectedLlmSpec.displayName}'
-                        : 'Download Free Summarizer LLM (${selectedLlmSpec.approxSizeLabel})',
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed:
+                          c.isDownloadingLlm ? null : c.downloadSelectedLlmModel,
+                      icon: Icon(
+                        isLlmDownloaded ? Icons.refresh : Icons.download_rounded,
+                      ),
+                      label: Text(
+                        isLlmDownloaded
+                            ? 'Re-download ${selectedLlmSpec.displayName}'
+                            : 'Download Free Summarizer LLM (${selectedLlmSpec.approxSizeLabel})',
+                      ),
+                    ),
+                    if (isLlmDownloaded && !c.isDownloadingLlm)
+                      OutlinedButton.icon(
+                        onPressed: c.uninstallSelectedLlmModel,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Remove LLM'),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -455,6 +479,86 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     }
                   },
                   child: const Text('Change'),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: Text('AI Models Storage Folder (${c.modelsStorageLabel} used)'),
+                subtitle: Text(
+                  c.modelsRootPath.isEmpty
+                      ? 'Default app storage (select a custom folder or free space below)'
+                      : c.modelsRootPath,
+                ),
+                trailing: OutlinedButton(
+                  onPressed: (c.isDownloadingModel || c.isDownloadingLlm)
+                      ? null
+                      : () async {
+                          final uri = await FilePicker.pickDirectory();
+                          if (uri != null && uri.scheme == 'file') {
+                            await c.updateSettings(
+                              s.copyWith(customModelsRoot: uri.toFilePath()),
+                            );
+                          } else if (uri != null && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'This OS folder uses a virtual URI. Use "Clear All Models" or choose a lighter model (Moonshine Base 106 MB).',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                  child: const Text('Change'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: (c.isDownloadingModel || c.isDownloadingLlm)
+                          ? null
+                          : () async {
+                              final msg = await c.clearModelCacheAndStorage(
+                                removeAll: false,
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(msg)),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                      label: const Text('Clear Temp Downloads'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: (c.isDownloadingModel || c.isDownloadingLlm)
+                          ? null
+                          : () async {
+                              final msg = await c.clearModelCacheAndStorage(
+                                removeAll: true,
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(msg)),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                      label: const Text('Clear All Models (Free Space)'),
+                    ),
+                    if (s.customModelsRoot.isNotEmpty)
+                      TextButton(
+                        onPressed: (c.isDownloadingModel || c.isDownloadingLlm)
+                            ? null
+                            : () => c.updateSettings(
+                                  s.copyWith(customModelsRoot: ''),
+                                ),
+                        child: const Text('Reset Models Folder'),
+                      ),
+                  ],
                 ),
               ),
             ],

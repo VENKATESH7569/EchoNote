@@ -324,6 +324,7 @@ class EchoNoteSettings {
     this.saveAudioBackup = false,
     this.hideToTrayOnClose = true,
     this.customMeetingsRoot = '',
+    this.customModelsRoot = '',
     this.asrPreset = AsrModelPreset.parakeetTdtV2,
     this.useGroqSttBoost = false,
     this.enableSpeakerDiarization = true,
@@ -347,6 +348,7 @@ class EchoNoteSettings {
   final bool saveAudioBackup;
   final bool hideToTrayOnClose;
   final String customMeetingsRoot;
+  final String customModelsRoot;
   final AsrModelPreset asrPreset;
   final bool useGroqSttBoost;
   final bool enableSpeakerDiarization;
@@ -394,6 +396,7 @@ class EchoNoteSettings {
     bool? saveAudioBackup,
     bool? hideToTrayOnClose,
     String? customMeetingsRoot,
+    String? customModelsRoot,
     AsrModelPreset? asrPreset,
     bool? useGroqSttBoost,
     bool? enableSpeakerDiarization,
@@ -417,6 +420,7 @@ class EchoNoteSettings {
       saveAudioBackup: saveAudioBackup ?? this.saveAudioBackup,
       hideToTrayOnClose: hideToTrayOnClose ?? this.hideToTrayOnClose,
       customMeetingsRoot: customMeetingsRoot ?? this.customMeetingsRoot,
+      customModelsRoot: customModelsRoot ?? this.customModelsRoot,
       asrPreset: asrPreset ?? this.asrPreset,
       useGroqSttBoost: useGroqSttBoost ?? this.useGroqSttBoost,
       enableSpeakerDiarization:
@@ -443,6 +447,7 @@ class EchoNoteSettings {
         'saveAudioBackup': saveAudioBackup,
         'hideToTrayOnClose': hideToTrayOnClose,
         'customMeetingsRoot': customMeetingsRoot,
+        'customModelsRoot': customModelsRoot,
         'asrPreset': asrPreset.name,
         'useGroqSttBoost': useGroqSttBoost,
         'enableSpeakerDiarization': enableSpeakerDiarization,
@@ -474,6 +479,7 @@ class EchoNoteSettings {
       saveAudioBackup: json['saveAudioBackup'] as bool? ?? false,
       hideToTrayOnClose: json['hideToTrayOnClose'] as bool? ?? true,
       customMeetingsRoot: json['customMeetingsRoot'] as String? ?? '',
+      customModelsRoot: json['customModelsRoot'] as String? ?? '',
       asrPreset: AsrModelPreset.values.firstWhere(
         (e) => e.name == json['asrPreset'],
         orElse: () => AsrModelPreset.parakeetTdtV2,

@@ -68,6 +68,8 @@ class MeetingCoordinator extends ChangeNotifier {
   String _llmStatusMessage = '';
   String _statusBanner = '';
   String _meetingsRootPath = '';
+  String _modelsRootPath = '';
+  int _modelsStorageBytes = 0;
 
   StreamSubscription<NativeAudioChunk>? _audioSub;
   StreamSubscription<String>? _eventSub;
@@ -99,6 +101,15 @@ class MeetingCoordinator extends ChangeNotifier {
       _llmPresetReadyMap.values.any((installed) => installed);
   String get statusBanner => _statusBanner;
   String get meetingsRootPath => _meetingsRootPath;
+  String get modelsRootPath => _modelsRootPath;
+  String get modelsStorageLabel {
+    if (_modelsStorageBytes <= 0) return '0 MB';
+    final mb = _modelsStorageBytes / (1024 * 1024);
+    if (mb >= 1024) {
+      return '${(mb / 1024).toStringAsFixed(2)} GB';
+    }
+    return '${mb.toStringAsFixed(0)} MB';
+  }
   bool get isAsrLoaded => _asr.isReady;
   Map<String, SpeakerProfile> get liveSpeakerProfiles => _asr.detectedSpeakers;
 
@@ -163,6 +174,7 @@ class MeetingCoordinator extends ChangeNotifier {
     }
     await _platform.setHideOnClose(_settings.hideToTrayOnClose);
 
+    _modelManager.customModelsRoot = _settings.customModelsRoot;
     final rootDir = await _storage.resolveMeetingsRoot(
       customRoot: _settings.customMeetingsRoot,
     );
@@ -179,8 +191,10 @@ class MeetingCoordinator extends ChangeNotifier {
 
   Future<void> updateSettings(EchoNoteSettings updated) async {
     final rootChanged = updated.customMeetingsRoot != _settings.customMeetingsRoot;
+    final modelsRootChanged = updated.customModelsRoot != _settings.customModelsRoot;
     final presetChanged = updated.asrPreset != _settings.asrPreset;
     _settings = updated;
+    _modelManager.customModelsRoot = _settings.customModelsRoot;
 
     await _security.saveSecrets({
       'nvidiaApiKey': _settings.nvidiaApiKey,
@@ -204,7 +218,10 @@ class MeetingCoordinator extends ChangeNotifier {
       _meetingsRootPath = rootDir.path;
       await refreshMeetings();
     }
-    if (presetChanged) {
+    if (modelsRootChanged) {
+      await refreshModelsStatus();
+      await loadSavedAsrModelIfAvailable();
+    } else if (presetChanged) {
       await loadSavedAsrModelIfAvailable();
     }
     notifyListeners();
@@ -263,6 +280,11 @@ class MeetingCoordinator extends ChangeNotifier {
       llmMap[preset] = await _modelManager.isLlmPresetReady(preset);
     }
     _llmPresetReadyMap = llmMap;
+    try {
+      final mRoot = await _modelManager.getModelsRoot();
+      _modelsRootPath = mRoot.path;
+      _modelsStorageBytes = await _modelManager.getModelsStorageBytes();
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -322,7 +344,8 @@ class MeetingCoordinator extends ChangeNotifier {
       await refreshModelsStatus();
       await loadSavedAsrModelIfAvailable();
     } catch (e) {
-      _modelStatusMessage = 'Download failed: $e';
+      await refreshModelsStatus();
+      _modelStatusMessage = 'Download failed: ${formatFriendlyDownloadError(e)}';
     } finally {
       _isDownloadingModel = false;
       notifyListeners();
@@ -347,11 +370,75 @@ class MeetingCoordinator extends ChangeNotifier {
       );
       await refreshModelsStatus();
     } catch (e) {
-      _llmStatusMessage = 'LLM download failed: $e';
+      await refreshModelsStatus();
+      _llmStatusMessage = 'LLM download failed: ${formatFriendlyDownloadError(e)}';
     } finally {
       _isDownloadingLlm = false;
       notifyListeners();
     }
+  }
+
+  Future<void> uninstallSelectedAsrModel() async {
+    if (_isDownloadingModel) return;
+    await _modelManager.deleteAsrPreset(_settings.asrPreset);
+    _asr.dispose();
+    await refreshModelsStatus();
+    await loadSavedAsrModelIfAvailable();
+    _statusBanner = 'Removed selected speech model to free device storage.';
+    notifyListeners();
+  }
+
+  Future<void> uninstallSelectedLlmModel() async {
+    if (_isDownloadingLlm) return;
+    await _modelManager.deleteLlmPreset(_settings.localLlmPreset);
+    await _llm.dispose();
+    await refreshModelsStatus();
+    _statusBanner = 'Removed selected local LLM to free device storage.';
+    notifyListeners();
+  }
+
+  Future<String> clearModelCacheAndStorage({bool removeAll = false}) async {
+    if (_isDownloadingModel || _isDownloadingLlm) {
+      return 'Wait for the active model download to finish first.';
+    }
+    int freed;
+    if (removeAll) {
+      _asr.dispose();
+      await _llm.dispose();
+      freed = await _modelManager.clearAllModels();
+      await refreshModelsStatus();
+      await loadSavedAsrModelIfAvailable();
+    } else {
+      freed = await _modelManager.cleanupStaleTempFiles();
+      await refreshModelsStatus();
+    }
+    final mb = (freed / (1024 * 1024)).toStringAsFixed(1);
+    final msg = removeAll
+        ? 'Cleared all downloaded models ($mb MB freed from device storage).'
+        : 'Cleaned temporary model archives ($mb MB freed).';
+    _statusBanner = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  static String formatFriendlyDownloadError(Object error) {
+    var msg = SecurityService.redactSensitiveText(error.toString());
+    // Strip signed query parameters (e.g. GitHub/Azure SAS tokens) from URIs in UI errors.
+    msg = msg.replaceAll(RegExp(r'\?[^\s,)]+'), '');
+    final lower = msg.toLowerCase();
+    if (lower.contains('no space left') ||
+        lower.contains('disk full') ||
+        lower.contains('errno = 28') ||
+        lower.contains('errno = 112')) {
+      return 'Not enough free device storage to install this model. '
+          'Clear unused models below, pick a custom Models Folder, or select Moonshine v2 Base (106 MB) / Tiny (29 MB).';
+    }
+    if (lower.contains('connection closed') ||
+        lower.contains('socketexception') ||
+        lower.contains('timed out')) {
+      return 'Network interrupted during download ($msg). Partial data was preserved—tap Download again to resume.';
+    }
+    return msg;
   }
 
   Future<void> refreshOllamaModels() async {

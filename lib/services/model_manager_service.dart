@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
@@ -208,7 +208,19 @@ class ModelManagerService {
     ),
   };
 
+  String customModelsRoot = '';
+
   Future<Directory> getModelsRoot() async {
+    final custom = customModelsRoot.trim();
+    if (custom.isNotEmpty) {
+      try {
+        final customDir = Directory(custom);
+        if (!await customDir.exists()) {
+          await customDir.create(recursive: true);
+        }
+        return customDir;
+      } catch (_) {}
+    }
     final support = await getApplicationSupportDirectory();
     final dir =
         Directory('${support.path}${Platform.pathSeparator}echonote_models');
@@ -216,6 +228,80 @@ class ModelManagerService {
       await dir.create(recursive: true);
     }
     return dir;
+  }
+
+  /// Removes orphaned `.tar.bz2`, `.tar`, and `.part` temp archives (except [keepFilePath]).
+  Future<int> cleanupStaleTempFiles({String? keepFilePath}) async {
+    final root = await getModelsRoot();
+    var freed = 0;
+    final normKeep = keepFilePath ?? '';
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final p = entity.path;
+      if (p == normKeep) continue;
+      final lower = p.toLowerCase();
+      if (lower.endsWith('.tar.bz2') ||
+          lower.endsWith('.tar.bz2.part') ||
+          lower.endsWith('.tar') ||
+          lower.endsWith('.part')) {
+        try {
+          freed += await entity.length();
+          await entity.delete();
+        } catch (_) {}
+      }
+    }
+    return freed;
+  }
+
+  /// Returns total bytes currently used on disk by installed speech, speaker, and LLM models.
+  Future<int> getModelsStorageBytes() async {
+    final root = await getModelsRoot();
+    if (!await root.exists()) return 0;
+    var total = 0;
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        try {
+          total += await entity.length();
+        } catch (_) {}
+      }
+    }
+    return total;
+  }
+
+  Future<void> deleteAsrPreset(AsrModelPreset preset) async {
+    final root = await getModelsRoot();
+    final spec = presets[preset]!;
+    final modelDir =
+        Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
+    if (await modelDir.exists()) {
+      await modelDir.delete(recursive: true);
+    }
+    await cleanupStaleTempFiles();
+  }
+
+  Future<void> deleteLlmPreset(LocalLlmPreset preset) async {
+    final root = await getModelsRoot();
+    final spec = llmPresets[preset]!;
+    final file = File(
+      '${root.path}${Platform.pathSeparator}llm${Platform.pathSeparator}${spec.fileName}',
+    );
+    if (await file.exists()) {
+      await file.delete();
+    }
+    await cleanupStaleTempFiles();
+  }
+
+  Future<int> clearAllModels() async {
+    final before = await getModelsStorageBytes();
+    final root = await getModelsRoot();
+    if (await root.exists()) {
+      await for (final entity in root.list(followLinks: false)) {
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {}
+      }
+    }
+    return before;
   }
 
   Future<bool> isPresetReady(AsrModelPreset preset) async {
@@ -429,13 +515,16 @@ class ModelManagerService {
     final spec = presets[preset]!;
     final modelDir =
         Directory('${root.path}${Platform.pathSeparator}${spec.folderName}');
+    final tmpArchive =
+        File('${root.path}${Platform.pathSeparator}${spec.folderName}.tar.bz2');
+    final tmpPart = File('${tmpArchive.path}.part');
+    await cleanupStaleTempFiles(keepFilePath: tmpPart.path);
+
     if (await modelDir.exists()) {
       await modelDir.delete(recursive: true);
     }
     await modelDir.create(recursive: true);
 
-    final tmpArchive =
-        File('${root.path}${Platform.pathSeparator}${spec.folderName}.tar.bz2');
     try {
       onProgress(0.08,
           'Downloading ${spec.displayName} (${spec.approxSizeLabel})...');
@@ -458,6 +547,9 @@ class ModelManagerService {
       if (await tmpArchive.exists()) {
         await tmpArchive.delete();
       }
+      if (await tmpPart.exists()) {
+        await tmpPart.delete();
+      }
     }
   }
 
@@ -476,6 +568,7 @@ class ModelManagerService {
         File('${llmDir.path}${Platform.pathSeparator}${spec.fileName}');
     final tmpFile =
         File('${llmDir.path}${Platform.pathSeparator}${spec.fileName}.part');
+    await cleanupStaleTempFiles(keepFilePath: tmpFile.path);
 
     try {
       onProgress(0.02,
@@ -492,11 +585,63 @@ class ModelManagerService {
       await tmpFile.rename(finalFile.path);
       onProgress(1.0, '${spec.displayName} ready offline!');
       return finalFile.path;
-    } finally {
-      if (await tmpFile.exists()) {
-        await tmpFile.delete();
+    } catch (_) {
+      // Keep partial download for resumable retry unless storage error occurs.
+      rethrow;
+    }
+  }
+
+  static int? parseTotalSizeFromHeaders(
+    HttpHeaders headers, {
+    required int statusCode,
+    required int resumeOffset,
+  }) {
+    final cr = headers.value(HttpHeaders.contentRangeHeader);
+    if (statusCode == 206 && cr != null) {
+      final slash = cr.lastIndexOf('/');
+      if (slash != -1) {
+        final totalStr = cr.substring(slash + 1).trim();
+        final parsed = int.tryParse(totalStr);
+        if (parsed != null && parsed > 0) return parsed;
       }
     }
+    final cl = headers.contentLength;
+    if (cl > 0) {
+      return statusCode == 206 ? resumeOffset + cl : cl;
+    }
+    return null;
+  }
+
+  Future<HttpClientResponse> _openResumableResponse(
+    HttpClient client,
+    String initialUrl,
+    int offset,
+  ) async {
+    var currentUri = SecurityService.validateHttpsDownloadUrl(initialUrl);
+    for (var hop = 0; hop < 6; hop++) {
+      final req = await client.getUrl(currentUri);
+      req.followRedirects = false;
+      if (offset > 0) {
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
+      }
+      final resp = await req.close();
+      if (resp.statusCode == HttpStatus.movedPermanently ||
+          resp.statusCode == HttpStatus.found ||
+          resp.statusCode == HttpStatus.seeOther ||
+          resp.statusCode == HttpStatus.temporaryRedirect ||
+          resp.statusCode == HttpStatus.permanentRedirect) {
+        await resp.drain<void>();
+        final loc = resp.headers.value(HttpHeaders.locationHeader);
+        if (loc == null || loc.isEmpty) {
+          throw HttpException('Redirect missing Location header (${resp.statusCode})');
+        }
+        currentUri = currentUri.resolve(loc);
+        currentUri = SecurityService.validateHttpsDownloadUrl(currentUri.toString());
+        continue;
+      }
+      return resp;
+    }
+    throw const HttpException('Too many redirects while downloading model.');
   }
 
   Future<void> _downloadToFile(
@@ -504,43 +649,108 @@ class ModelManagerService {
     File dest,
     void Function(double progress) onProgress,
   ) async {
-    final safeUri = SecurityService.validateHttpsDownloadUrl(url);
-    final client = http.Client();
-    try {
-      final request = http.Request('GET', safeUri);
-      final response = await client.send(request);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('Download failed with HTTP ${response.statusCode}');
-      }
-      final finalUrl = response.request?.url;
-      if (finalUrl != null) {
-        SecurityService.validateHttpsDownloadUrl(finalUrl.toString());
-      }
-      final total = response.contentLength ?? 0;
-      var received = 0;
-      var bytesSinceFlush = 0;
-      final sink = dest.openWrite();
-      try {
-        await for (final chunk in response.stream) {
-          sink.add(chunk);
-          received += chunk.length;
-          bytesSinceFlush += chunk.length;
-          // Flush every 4 MB so 460 MB-2.57 GB downloads never accumulate IOSink RAM.
-          if (bytesSinceFlush >= 4 * 1024 * 1024) {
-            await sink.flush();
-            bytesSinceFlush = 0;
-          }
-          if (total > 0) {
-            onProgress((received / total).clamp(0.0, 1.0));
-          }
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-    } finally {
-      client.close();
+    SecurityService.validateHttpsDownloadUrl(url);
+    final partFile = dest.path.endsWith('.part') ? dest : File('${dest.path}.part');
+    if (!await partFile.parent.exists()) {
+      await partFile.parent.create(recursive: true);
     }
+
+    const maxAttempts = 10;
+    Object? lastError;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 25)
+        ..idleTimeout = const Duration(seconds: 45);
+      try {
+        var received = await partFile.exists() ? await partFile.length() : 0;
+        final resp = await _openResumableResponse(client, url, received);
+
+        if (resp.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
+            received > 0) {
+          await resp.drain<void>();
+          if (partFile.path != dest.path) {
+            if (await dest.exists()) await dest.delete();
+            await partFile.rename(dest.path);
+          }
+          onProgress(1.0);
+          return;
+        }
+
+        if (resp.statusCode != HttpStatus.ok &&
+            resp.statusCode != HttpStatus.partialContent) {
+          await resp.drain<void>();
+          throw HttpException('Download failed with HTTP ${resp.statusCode}');
+        }
+
+        final isPartial = resp.statusCode == HttpStatus.partialContent;
+        if (!isPartial && received > 0) {
+          received = 0;
+        }
+
+        final total = parseTotalSizeFromHeaders(
+              resp.headers,
+              statusCode: resp.statusCode,
+              resumeOffset: received,
+            ) ??
+            0;
+
+        var bytesSinceFlush = 0;
+        final sink = partFile.openWrite(
+          mode: isPartial ? FileMode.append : FileMode.writeOnly,
+        );
+        try {
+          await for (final chunk in resp) {
+            sink.add(chunk);
+            received += chunk.length;
+            bytesSinceFlush += chunk.length;
+            // Flush every 4 MB so 460 MB-2.57 GB downloads keep RAM < 8 MB.
+            if (bytesSinceFlush >= 4 * 1024 * 1024) {
+              await sink.flush();
+              bytesSinceFlush = 0;
+            }
+            if (total > 0) {
+              onProgress((received / total).clamp(0.0, 1.0));
+            }
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
+
+        if (total > 0 && received < total) {
+          throw HttpException(
+            'Incomplete download ($received/$total bytes); resuming...',
+          );
+        }
+
+        if (partFile.path != dest.path) {
+          if (await dest.exists()) {
+            await dest.delete();
+          }
+          await partFile.rename(dest.path);
+        }
+        onProgress(1.0);
+        return;
+      } catch (e) {
+        lastError = e;
+        final msg = e.toString().toLowerCase();
+        // Do not retry blocked hosts, HTTP 4xx, or out-of-disk-space errors.
+        final nonRetryable = msg.contains('blocked') ||
+            msg.contains('no space left') ||
+            msg.contains('disk full') ||
+            msg.contains('errno = 28') ||
+            msg.contains('errno = 112') ||
+            msg.contains('http 40');
+        if (nonRetryable || attempt == maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(seconds: attempt.clamp(1, 5)));
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw lastError ?? const HttpException('Model download failed after retries.');
   }
 }
 

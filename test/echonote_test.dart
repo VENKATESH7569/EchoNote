@@ -938,5 +938,52 @@ void main() {
         }
       });
     });
+
+    test('ModelManagerService cleanup, disk usage accounting, custom root, and error formatting',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_mstore_');
+      try {
+        final mgr = _DirModelManager(tmp);
+        final stalePart = File('${tmp.path}${Platform.pathSeparator}big.tar.bz2.part');
+        await stalePart.writeAsBytes(List.filled(2048, 7));
+        final keptPart = File('${tmp.path}${Platform.pathSeparator}active.gguf.part');
+        await keptPart.writeAsBytes(List.filled(1024, 9));
+
+        final presetDir = Directory('${tmp.path}${Platform.pathSeparator}parakeet_tdt_06b_v2');
+        await presetDir.create(recursive: true);
+        await File('${presetDir.path}${Platform.pathSeparator}tokens.txt')
+            .writeAsString('<blk> 0\n');
+        await File('${presetDir.path}${Platform.pathSeparator}encoder.int8.onnx')
+            .writeAsBytes(List.filled(4096, 1));
+
+        expect(await mgr.getModelsStorageBytes(), greaterThanOrEqualTo(2048 + 1024 + 4096));
+
+        final freedTemp = await mgr.cleanupStaleTempFiles(keepFilePath: keptPart.path);
+        expect(freedTemp, 2048);
+        expect(stalePart.existsSync(), isFalse);
+        expect(keptPart.existsSync(), isTrue);
+
+        await mgr.deleteAsrPreset(AsrModelPreset.parakeetTdtV2);
+        expect(presetDir.existsSync(), isFalse);
+
+        final customDir = Directory('${tmp.path}${Platform.pathSeparator}custom_models');
+        final realMgr = ModelManagerService()..customModelsRoot = customDir.path;
+        expect((await realMgr.getModelsRoot()).path, customDir.path);
+        expect(customDir.existsSync(), isTrue);
+
+        final friendlyClosed = MeetingCoordinator.formatFriendlyDownloadError(
+          'ClientException: Connection closed while receiving data, uri=https://release-assets.githubusercontent.com/a/b.tar.bz2?sp=r&sig=SECRET123',
+        );
+        expect(friendlyClosed, isNot(contains('sig=SECRET123')));
+        expect(friendlyClosed.toLowerCase(), contains('resume'));
+
+        final friendlySpace = MeetingCoordinator.formatFriendlyDownloadError(
+          const FileSystemException('Write failed', '', OSError('No space left on device', 28)),
+        );
+        expect(friendlySpace.toLowerCase(), contains('free device storage'));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
   });
 }
