@@ -57,9 +57,16 @@ class MeetingStorage:
 
     def create_draft_folder(self, started_at: datetime, custom_root: str = "") -> Path:
         root = self.resolve_root(custom_root)
-        draft = root / f"{started_at.strftime('%Y-%m-%d_%H-%M-%S')}_Active_Meeting"
-        draft.mkdir(parents=True, exist_ok=True)
-        return draft
+        name = f"{started_at.strftime('%Y-%m-%d_%H-%M-%S')}_Active_Meeting"
+        draft = root / name
+        suffix = 2
+        while True:
+            try:
+                draft.mkdir()
+                return draft
+            except FileExistsError:
+                draft = root / f"{name}_{suffix}"
+                suffix += 1
 
     def write_incremental_notes(
         self,
