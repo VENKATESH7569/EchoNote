@@ -172,6 +172,10 @@ class OutlineAudit(Record):
     corrections: list[Correction]
 
 
+class FactVerdict(Record):
+    verdict: Literal["consistent", "contradicted", "insufficient_evidence"]
+
+
 class Review(Record):
     issues: list[Text]
 
@@ -250,11 +254,15 @@ def check_evidence(notes, source):
     def demonstration(evidence):
         narration = re.search(
             r"\b(?:let me (?:show|open|click)|here is the (?:file|source)|"
-            r"right[ -]click|as you can see)\b", evidence, re.I
+            r"right[ -]click|as you can see)\b",
+            evidence,
+            re.I,
         )
         commitment = re.search(
             r"\b(?:will|shall|agreed|decided|assigned|by tomorrow|follow[ -]up)\b"
-            r"|['’]ll\b", evidence, re.I
+            r"|['’]ll\b",
+            evidence,
+            re.I,
         )
         return narration and not commitment
 
@@ -264,8 +272,16 @@ def check_evidence(notes, source):
         concept.source_line > len(source.splitlines()) for concept in notes.concepts
     ):
         raise ValueError("Use a line number from the current section.")
-    notes.decisions = [item for item in notes.decisions if present(item.evidence) and not demonstration(item.evidence)]
-    notes.actions = [item for item in notes.actions if present(item.evidence) and not demonstration(item.evidence)]
+    notes.decisions = [
+        item
+        for item in notes.decisions
+        if present(item.evidence) and not demonstration(item.evidence)
+    ]
+    notes.actions = [
+        item
+        for item in notes.actions
+        if present(item.evidence) and not demonstration(item.evidence)
+    ]
     for item in notes.actions:
         for field in ("owner", "deadline", "status"):
             value = getattr(item, field)
@@ -381,7 +397,8 @@ def build_guide(
     def audit_outline(draft):
         def check(audit):
             audit.corrections = [
-                change for change in audit.corrections
+                change
+                for change in audit.corrections
                 if change.draft_quote.strip() != change.replacement.strip()
             ]
             for correction in audit.corrections:
@@ -415,10 +432,23 @@ def build_guide(
                 change.field,
                 original.replace(change.draft_quote, change.replacement, 1),
             )
-        if audit_outline(outline).corrections:
-            raise GuideError(
-                "The meeting overview still conflicts with the source notes."
+        for disputed in audit_outline(outline).corrections:
+            verdict = ask(
+                complete,
+                FactVerdict,
+                "Evaluate the meaning of the claim using the quoted source and its context. "
+                "Choose consistent when the claim accurately paraphrases the evidence. "
+                "Use contradicted for opposing meanings or insufficient_evidence for unsupported claims.",
+                {
+                    "claim": disputed.draft_quote,
+                    "source_quote": disputed.source_quote,
+                    "context": items,
+                },
             )
+            if verdict.verdict != "consistent":
+                raise GuideError(
+                    "The meeting overview still conflicts with the source notes."
+                )
     lessons = []
     if options.format not in (FORMATS[4], FORMATS[5]):
         for subject in outline.subjects:

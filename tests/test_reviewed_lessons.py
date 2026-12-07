@@ -16,9 +16,15 @@ def test_demonstration_is_not_a_follow_up():
     demonstration = "Let me open the source file."
     agreement = "We agreed that Ana will right-click the item during tomorrow's demo."
     notes = Notes(
-        concepts=[], uncertainties=[],
-        actions=[Commitment(task=text, evidence=text) for text in (demonstration, agreement)],
-        decisions=[Decision(decision=text, evidence=text) for text in (demonstration, agreement)],
+        concepts=[],
+        uncertainties=[],
+        actions=[
+            Commitment(task=text, evidence=text) for text in (demonstration, agreement)
+        ],
+        decisions=[
+            Decision(decision=text, evidence=text)
+            for text in (demonstration, agreement)
+        ],
     )
     check_evidence(notes, demonstration + " " + agreement)
     assert [item.task for item in notes.actions] == [agreement]
@@ -136,6 +142,61 @@ def test_invalid_responses_never_export_as_lessons():
         build_guide(
             "The topic was inventory reconciliation.", GuideOptions(), lambda *_: "{}"
         )
+
+
+@pytest.mark.parametrize(
+    "verdict", ["consistent", "contradicted", "insufficient_evidence"]
+)
+def test_repeated_outline_dispute_requires_factual_support(verdict):
+    source = "A refresh reads the source data again."
+
+    def complete(prompt, payload):
+        kind = prompt.schema["title"]
+        if kind == "Notes":
+            return json.dumps(
+                dict(
+                    concepts=[dict(fact=source, source_line=1)],
+                    uncertainties=[],
+                    actions=[],
+                    decisions=[],
+                )
+            )
+        if kind == "Outline":
+            return json.dumps(
+                dict(
+                    title="Refreshing source data",
+                    overview=source,
+                    summary=source,
+                    subjects=[dict(title="Refreshing source data", sections=[1])],
+                )
+            )
+        if kind == "OutlineAudit":
+            title = json.loads(payload)["outline"]["title"]
+            return json.dumps(
+                dict(
+                    corrections=[
+                        dict(
+                            field="title",
+                            draft_quote=title,
+                            source_quote=source,
+                            replacement=title + " during refresh",
+                        )
+                    ]
+                )
+            )
+        assert kind == "FactVerdict"
+        return json.dumps(dict(verdict=verdict))
+
+    if verdict == "consistent":
+        assert (
+            build_guide(
+                source, GuideOptions(format="Executive Summary"), complete
+            ).outline.summary
+            == source
+        )
+    else:
+        with pytest.raises(GuideError, match="conflicts"):
+            build_guide(source, GuideOptions(format="Executive Summary"), complete)
 
 
 def test_topics_in_last_section_survive_global_consolidation():
