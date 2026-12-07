@@ -103,21 +103,25 @@ class EchoNoteController(QObject):
 
     def initialize(self) -> None:
         self.refresh_library()
-        self.load_saved_asr_async()
         if self._auto_download_missing:
             self._auto_download_missing_models()
+        else:
+            self.load_saved_asr_async()
 
     def _auto_download_missing_models(self) -> None:
-        asr_missing = not self.model_manager.is_preset_ready(self.settings.asr_preset)
+        asr_missing = not self.model_manager.is_ready(self.settings.asr_preset)
         spk_missing = (
             self.settings.enable_speaker_diarization
             and not self.model_manager.resolve_speaker_model()
         )
         if asr_missing or spk_missing:
             self.download_selected_model(auto_llm_after=True, silent_errors=True)
-        elif not self.model_manager.is_llm_ready(self.settings.local_llm_preset):
+            return
+
+        self.load_saved_asr_async()
+        if not self.model_manager.is_llm_ready(self.settings.local_llm_preset):
             try:
-                free_b = shutil.disk_usage(self.model_manager.models_root).free
+                free_b = shutil.disk_usage(self.model_manager.get_models_root()).free
                 if free_b >= 4 * 1024 * 1024 * 1024:
                     self.download_selected_llm_model(silent_errors=True)
             except Exception:
@@ -217,6 +221,7 @@ class EchoNoteController(QObject):
 
     def download_selected_model(
         self,
+        _checked: bool = False,
         *,
         auto_llm_after: bool = False,
         silent_errors: bool = False,
@@ -253,7 +258,7 @@ class EchoNoteController(QObject):
                 and not self.model_manager.is_llm_ready(self.settings.local_llm_preset)
             ):
                 try:
-                    free_b = shutil.disk_usage(self.model_manager.models_root).free
+                    free_b = shutil.disk_usage(self.model_manager.get_models_root()).free
                     if free_b >= 4 * 1024 * 1024 * 1024:
                         self.download_selected_llm_model(silent_errors=True)
                 except Exception:
@@ -261,7 +266,9 @@ class EchoNoteController(QObject):
 
         threading.Thread(target=job, daemon=True).start()
 
-    def download_selected_llm_model(self, *, silent_errors: bool = False) -> None:
+    def download_selected_llm_model(
+        self, _checked: bool = False, *, silent_errors: bool = False
+    ) -> None:
         if self.is_downloading_llm:
             return
         self.is_downloading_llm = True

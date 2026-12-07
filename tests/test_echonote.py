@@ -979,37 +979,24 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
     assert "Person 1" not in updated_content
 
 
-def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp) -> None:
-    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.md & auto-download runs on init."""
+def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp, monkeypatch) -> None:
+    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.md & real ModelManager auto-download runs on init."""
     import time
-    from echonote.models import AsrPreset, LocalLlmPreset
+    from echonote.models import AsrPreset
 
-    class _SpyModelManager(ModelManager):
-        def __init__(self, root: Path) -> None:
-            super().__init__(models_root=root)
-            self.downloaded_asr: list[AsrPreset] = []
-            self.downloaded_llm: list[LocalLlmPreset] = []
+    # Exercise the REAL ModelManager (never stubbing is_ready/get_models_root) and block only network download
+    attempted_urls: list[str] = []
 
-        def is_preset_ready(self, preset: AsrPreset) -> bool:
-            return preset in self.downloaded_asr
+    def fake_download(url: str, dest: Path, on_progress) -> None:
+        attempted_urls.append(url)
+        raise RuntimeError("offline test stub stop")
 
-        def resolve_speaker_model(self) -> str:
-            return ""
+    mm = ModelManager(models_root=tmp_path)
+    monkeypatch.setattr(mm, "_search_roots", lambda: [tmp_path])
+    monkeypatch.setattr(mm, "_download_file", fake_download)
 
-        def is_llm_ready(self, preset: LocalLlmPreset) -> bool:
-            return preset in self.downloaded_llm
-
-        def download_preset(self, preset: AsrPreset, on_progress=None, include_speaker_model: bool = True):
-            self.downloaded_asr.append(preset)
-            raise RuntimeError("offline stub stop after recording request")
-
-        def download_llm_preset(self, preset: LocalLlmPreset, on_progress=None):
-            self.downloaded_llm.append(preset)
-            return tmp_path / "stub.gguf"
-
-    spy_mm = _SpyModelManager(tmp_path)
     ctrl = EchoNoteController(
-        model_manager=spy_mm,
+        model_manager=mm,
         storage=MeetingStorage(),
         auto_download_missing=True,
     )
@@ -1018,11 +1005,12 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp)
         llm_backend=LlmBackendMode.OFFLINE_ML,
     )
     ctrl.initialize()
-    deadline = time.time() + 2.0
-    while not spy_mm.downloaded_asr and time.time() < deadline:
+    deadline = time.time() + 3.0
+    while not attempted_urls and time.time() < deadline:
         qapp.processEvents()
         time.sleep(0.02)
-    assert AsrPreset.PARAKEET_TDT_V2 in spy_mm.downloaded_asr
+    assert len(attempted_urls) >= 1
+    assert any("silero" in u.lower() or "parakeet" in u.lower() or "titanet" in u.lower() for u in attempted_urls)
 
     # Now test uploading 01_Full_Meeting_Notes.md -> creates explaination.md & PNG workflows
     notes_md = tmp_path / "01_Full_Meeting_Notes.md"
