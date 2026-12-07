@@ -103,11 +103,13 @@ def test_reviewed_lessons_repair_and_export(tmp_path):
             )
         if kind == "Lesson":
             return json.dumps(lesson)
+        if kind == "RevisionVerdict":
+            return json.dumps(dict(requires_change="Clarify" in payload))
         return json.dumps(
             dict(
                 issues=["Clarify the order and parcel relationship."]
                 if seen.count("Review") == 1
-                else []
+                else ["The corrected lesson accurately explains the relationship."]
             )
         )
 

@@ -180,6 +180,10 @@ class Review(Record):
     issues: list[Text]
 
 
+class RevisionVerdict(Record):
+    requires_change: bool
+
+
 class Guide(Record):
     outline: Outline
     notes: list[Notes]
@@ -529,7 +533,20 @@ def build_guide(
                 "results, diagram direction, uncertainty and format preferences. List specific corrections or return empty issues.",
                 {**context, "lesson": lesson.model_dump(exclude_defaults=True)},
             )
-            if review.issues:
+
+            def requires_revision(review):
+                if not review.issues:
+                    return False
+                return ask(
+                    complete,
+                    RevisionVerdict,
+                    "Do these reviewer comments identify a defect, omission or requested correction? "
+                    "Answer false if all comments simply affirm that the lesson is correct or complete. "
+                    "Answer true if any comment describes a problem.",
+                    {"reviewer_comments": review.issues},
+                ).requires_change
+
+            if requires_revision(review):
                 lesson = ask(
                     complete,
                     Lesson,
@@ -551,7 +568,7 @@ def build_guide(
                         "lesson": lesson.model_dump(exclude_defaults=True),
                     },
                 )
-                if checked.issues:
+                if requires_revision(checked):
                     raise GuideError("Review still found problems in " + subject.title)
             lessons.append(lesson)
     return Guide(outline=outline, notes=notes, lessons=lessons)
