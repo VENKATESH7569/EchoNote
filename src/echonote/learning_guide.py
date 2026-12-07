@@ -161,6 +161,17 @@ def bounded_groups(items, limit=10000):
         yield group
 
 
+class Correction(Record):
+    field: Literal["title", "overview", "summary"]
+    draft_quote: Text
+    source_quote: Text
+    replacement: Text
+
+
+class OutlineAudit(Record):
+    corrections: list[Correction]
+
+
 class Review(Record):
     issues: list[Text]
 
@@ -295,7 +306,7 @@ def build_guide(
     ]
     progress("Identifying topics")
 
-    def plan(items, corrections=None):
+    def plan(items):
         allowed = {i for item in items for i in item["sections"]}
 
         def check(outline):
@@ -318,9 +329,8 @@ def build_guide(
             Outline,
             "Consolidate related concepts across all sections, preserving distinct subjects and source section numbers. "
             "Write descriptive concept headings, an accurate meeting overview and an executive summary. "
-            "Use only the evidence provided. Merge keywords about one mechanism into one lesson. Capture negation, scope and limitations exactly. Avoid generic keywords."
-            + (" Rewrite the overview and summary to resolve every mandatory edit. Delete unsupported claims rather than extending them." if corrections else ""),
-            {"source_sections": items, "mandatory_edits": corrections} if corrections else items,
+            "Use only the evidence provided. Merge keywords about one mechanism into one lesson. Capture negation, scope and limitations exactly. Avoid generic keywords.",
+            items,
             check,
         )
 
@@ -358,19 +368,41 @@ def build_guide(
     progress("Validating meeting overview")
 
     def audit_outline(draft):
+        def check(audit):
+            for correction in audit.corrections:
+                if correction.draft_quote not in getattr(draft, correction.field):
+                    raise ValueError(
+                        "Quote the exact words in the selected draft field."
+                    )
+                if correction.source_quote not in source:
+                    raise ValueError(
+                        "Cite the exact source words that contradict the claim."
+                    )
+                if correction.draft_quote == correction.replacement:
+                    raise ValueError("A correction must change the contradicted claim.")
+
         return ask(
             complete,
-            Review,
-            "Check that the title, summary and headings accurately reflect the evidence. Reject reversed "
-            "claims, including missing negations. Check the scope of each claim against its quoted source; a limit on one destination does not imply isolation from every downstream consumer. Merge bare labels for the same mechanism. Flag omitted "
-            "subjects. Return only consequential issues. The notes can contain transcription errors.",
+            OutlineAudit,
+            "Fact-check the title, overview and summary. Only correct material factual contradictions. "
+            "For each correction quote the contradicted draft text and the source words that establish "
+            "the error, then supply the shortest accurate replacement. Ignore stylistic preferences and "
+            "synonymous descriptions. Do not infer why a product was designed a certain way. "
+            "If the key facts agree, return an empty corrections list.",
             {"evidence": items, "outline": draft.model_dump()},
+            check,
         )
 
     audit = audit_outline(outline)
-    if audit.issues:
-        outline = plan(items, audit.issues)
-        if audit_outline(outline).issues:
+    if audit.corrections:
+        for change in audit.corrections:
+            original = getattr(outline, change.field)
+            setattr(
+                outline,
+                change.field,
+                original.replace(change.draft_quote, change.replacement, 1),
+            )
+        if audit_outline(outline).corrections:
             raise GuideError(
                 "The meeting overview still conflicts with the source notes."
             )

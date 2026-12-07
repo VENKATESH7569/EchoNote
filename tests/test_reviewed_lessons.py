@@ -43,8 +43,8 @@ def test_reviewed_lessons_repair_and_export(tmp_path):
 
     def complete(prompt, payload):
         kind = prompt.schema["title"]
-        if kind == "Review" and "outline" in json.loads(payload):
-            return json.dumps({"issues": []})
+        if kind == "OutlineAudit":
+            return json.dumps({"corrections": []})
         seen.append(kind)
         if kind == "Notes":
             current = json.loads(payload)["current"]
@@ -168,7 +168,7 @@ def test_topics_in_last_section_survive_global_consolidation():
                     ],
                 }
             )
-        return '{"issues":[]}'
+        return '{"corrections":[]}' if kind == "OutlineAudit" else '{"issues":[]}'
 
     guide = build_guide(source, GuideOptions(format="Executive Summary"), complete)
     assert len(mapped) > 8
