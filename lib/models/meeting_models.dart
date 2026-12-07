@@ -45,7 +45,7 @@ enum AsrModelPreset {
 }
 
 enum LocalLlmPreset {
-  nemotron4Mini4B,
+  nemotron3Nano4B,
   qwen25OneHalfB,
   qwen25HalfB,
 }
@@ -199,6 +199,45 @@ class TranscriptSegment {
   }
 }
 
+class TopicExplanation {
+  const TopicExplanation({
+    required this.topic,
+    required this.timestampRange,
+    required this.simpleMeaning,
+    required this.howSpeakerExplained,
+    required this.realExample,
+    this.workflowSteps = const [],
+  });
+
+  final String topic;
+  final String timestampRange;
+  final String simpleMeaning;
+  final String howSpeakerExplained;
+  final String realExample;
+  final List<String> workflowSteps;
+
+  Map<String, dynamic> toJson() => {
+        'topic': topic,
+        'timestampRange': timestampRange,
+        'simpleMeaning': simpleMeaning,
+        'howSpeakerExplained': howSpeakerExplained,
+        'realExample': realExample,
+        'workflowSteps': workflowSteps,
+      };
+
+  factory TopicExplanation.fromJson(Map<String, dynamic> json) =>
+      TopicExplanation(
+        topic: json['topic'] as String? ?? 'Core Topic',
+        timestampRange: json['timestampRange'] as String? ?? '00:00',
+        simpleMeaning: json['simpleMeaning'] as String? ?? '',
+        howSpeakerExplained: json['howSpeakerExplained'] as String? ?? '',
+        realExample: json['realExample'] as String? ?? '',
+        workflowSteps: (json['workflowSteps'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+      );
+}
+
 class MeetingAnalysisResult {
   MeetingAnalysisResult({
     required this.meetingTitle,
@@ -210,6 +249,8 @@ class MeetingAnalysisResult {
     required this.actionItems,
     required this.risksAndBlockers,
     required this.engineUsed,
+    this.classOverview = '',
+    this.topicExplanations = const [],
   });
 
   final String meetingTitle;
@@ -221,6 +262,8 @@ class MeetingAnalysisResult {
   final List<String> actionItems;
   final List<String> risksAndBlockers;
   final String engineUsed;
+  final String classOverview;
+  final List<TopicExplanation> topicExplanations;
 }
 
 class MeetingRecord {
@@ -237,6 +280,7 @@ class MeetingRecord {
     required this.fullNotesPath,
     required this.summaryPath,
     required this.highlightsPath,
+    this.explanationPath = '',
     this.noteMode = 'meeting',
     this.audioWavPath,
     this.segments = const [],
@@ -255,6 +299,7 @@ class MeetingRecord {
   final String fullNotesPath;
   final String summaryPath;
   final String highlightsPath;
+  final String explanationPath;
   final String noteMode;
   final String? audioWavPath;
   final List<TranscriptSegment> segments;
@@ -273,6 +318,7 @@ class MeetingRecord {
         'fullNotesPath': fullNotesPath,
         'summaryPath': summaryPath,
         'highlightsPath': highlightsPath,
+        'explanationPath': explanationPath,
         'noteMode': noteMode,
         'audioWavPath': audioWavPath,
         'segments': segments.map((s) => s.toJson()).toList(),
@@ -307,6 +353,7 @@ class MeetingRecord {
       fullNotesPath: json['fullNotesPath'] as String? ?? '',
       summaryPath: json['summaryPath'] as String? ?? '',
       highlightsPath: json['highlightsPath'] as String? ?? '',
+      explanationPath: json['explanationPath'] as String? ?? '',
       noteMode: json['noteMode'] as String? ?? 'meeting',
       audioWavPath: json['audioWavPath'] as String?,
       segments: segList,
@@ -328,12 +375,12 @@ class EchoNoteSettings {
     this.asrPreset = AsrModelPreset.parakeetTdtV2,
     this.useGroqSttBoost = false,
     this.enableSpeakerDiarization = true,
-    this.localLlmPreset = LocalLlmPreset.nemotron4Mini4B,
+    this.localLlmPreset = LocalLlmPreset.nemotron3Nano4B,
     this.llmBackend = LlmBackendMode.auto,
     this.ollamaUrl = 'http://localhost:11434',
     this.ollamaModel = 'llama3.2:latest',
     this.nvidiaApiKey = '',
-    this.nvidiaModel = 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+    this.nvidiaModel = 'nvidia/nemotron-3-ultra-550b-a55b',
     this.geminiApiKey = '',
     this.geminiModel = 'gemini-2.5-flash',
     this.groqApiKey = '',
@@ -468,6 +515,12 @@ class EchoNoteSettings {
 
   factory EchoNoteSettings.fromJsonString(String raw) {
     final json = jsonDecode(raw) as Map<String, dynamic>;
+    final rawNvidiaModel = (json['nvidiaModel'] as String? ?? '').trim();
+    final upgradedNvidiaModel = (rawNvidiaModel.isEmpty ||
+            rawNvidiaModel == 'nvidia/llama-3.3-nemotron-super-49b-v1.5')
+        ? 'nvidia/nemotron-3-ultra-550b-a55b'
+        : rawNvidiaModel;
+    final rawLlmPreset = json['localLlmPreset'] as String? ?? '';
     return EchoNoteSettings(
       noteMode: AppMode.values.firstWhere(
         (e) => e.name == json['noteMode'],
@@ -480,17 +533,16 @@ class EchoNoteSettings {
       hideToTrayOnClose: json['hideToTrayOnClose'] as bool? ?? true,
       customMeetingsRoot: json['customMeetingsRoot'] as String? ?? '',
       customModelsRoot: json['customModelsRoot'] as String? ?? '',
-      asrPreset: AsrModelPreset.values.firstWhere(
-        (e) => e.name == json['asrPreset'],
-        orElse: () => AsrModelPreset.parakeetTdtV2,
-      ),
+      asrPreset: AsrModelPreset.parakeetTdtV2,
       useGroqSttBoost: json['useGroqSttBoost'] as bool? ?? false,
       enableSpeakerDiarization:
           json['enableSpeakerDiarization'] as bool? ?? true,
-      localLlmPreset: LocalLlmPreset.values.firstWhere(
-        (e) => e.name == json['localLlmPreset'],
-        orElse: () => LocalLlmPreset.nemotron4Mini4B,
-      ),
+      localLlmPreset: rawLlmPreset == 'nemotron4Mini4B'
+          ? LocalLlmPreset.nemotron3Nano4B
+          : LocalLlmPreset.values.firstWhere(
+              (e) => e.name == rawLlmPreset,
+              orElse: () => LocalLlmPreset.nemotron3Nano4B,
+            ),
       llmBackend: LlmBackendMode.values.firstWhere(
         (e) => e.name == json['llmBackend'],
         orElse: () => LlmBackendMode.auto,
@@ -498,8 +550,7 @@ class EchoNoteSettings {
       ollamaUrl: json['ollamaUrl'] as String? ?? 'http://localhost:11434',
       ollamaModel: json['ollamaModel'] as String? ?? 'llama3.2:latest',
       nvidiaApiKey: json['nvidiaApiKey'] as String? ?? '',
-      nvidiaModel: json['nvidiaModel'] as String? ??
-          'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+      nvidiaModel: upgradedNvidiaModel,
       geminiApiKey: json['geminiApiKey'] as String? ?? '',
       geminiModel: json['geminiModel'] as String? ?? 'gemini-2.5-flash',
       groqApiKey: json['groqApiKey'] as String? ?? '',

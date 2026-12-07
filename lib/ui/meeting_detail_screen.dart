@@ -13,10 +13,12 @@ class MeetingDetailScreen extends StatefulWidget {
     super.key,
     required this.record,
     required this.coordinator,
+    this.initialTabIndex = 0,
   });
 
   final MeetingRecord record;
   final MeetingCoordinator coordinator;
+  final int initialTabIndex;
 
   @override
   State<MeetingDetailScreen> createState() => _MeetingDetailScreenState();
@@ -27,6 +29,7 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
   String _fullNotes = '';
   String _summary = '';
   String _highlights = '';
+  String _explanation = '';
   bool _loading = true;
   bool _resummarizing = false;
 
@@ -42,6 +45,10 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     _fullNotes = await _readSafe(_record.fullNotesPath);
     _summary = await _readSafe(_record.summaryPath);
     _highlights = await _readSafe(_record.highlightsPath);
+    final expPath = _record.explanationPath.isNotEmpty
+        ? _record.explanationPath
+        : '${_record.folderPath}${Platform.pathSeparator}explaination.md';
+    _explanation = await _readSafe(expPath);
     if (mounted) setState(() => _loading = false);
   }
 
@@ -71,12 +78,16 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     }
   }
 
-  Future<void> _shareThreeFiles() async {
+  Future<void> _shareAllFiles() async {
     final files = <XFile>[];
+    final expPath = _record.explanationPath.isNotEmpty
+        ? _record.explanationPath
+        : '${_record.folderPath}${Platform.pathSeparator}explaination.md';
     for (final p in [
       _record.fullNotesPath,
       _record.summaryPath,
       _record.highlightsPath,
+      expPath,
     ]) {
       if (await File(p).exists()) {
         files.add(XFile(p));
@@ -110,9 +121,10 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isVideo = _record.noteMode == 'video';
-    final tabCount = isVideo ? 3 : 4;
+    final tabCount = isVideo ? 4 : 5;
     return DefaultTabController(
       length: tabCount,
+      initialIndex: widget.initialTabIndex.clamp(0, tabCount - 1),
       child: Scaffold(
         appBar: AppBar(
           title: Text(_record.title),
@@ -133,9 +145,9 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                 onPressed: _resummarize,
               ),
             IconButton(
-              tooltip: 'Share 3 Markdown files',
+              tooltip: 'Share 4 Markdown files',
               icon: const Icon(Icons.share_outlined),
-              onPressed: _shareThreeFiles,
+              onPressed: _shareAllFiles,
             ),
             if (Platform.isWindows || Platform.isMacOS)
               IconButton(
@@ -155,7 +167,7 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                   builder: (ctx) => AlertDialog(
                     title: const Text('Delete Meeting Folder?'),
                     content: Text(
-                      'This permanently deletes "${_record.folderName}" and its 3 Markdown files.',
+                      'This permanently deletes "${_record.folderName}" and its 4 Markdown files & diagrams.',
                     ),
                     actions: [
                       TextButton(
@@ -183,7 +195,8 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
               const Tab(text: '1. Full Notes'),
               const Tab(text: '2. Summary'),
               const Tab(text: '3. Points & To-Dos'),
-              if (!isVideo) const Tab(text: '4. Manage Speakers'),
+              const Tab(text: '4. Explanation'),
+              if (!isVideo) const Tab(text: '5. Manage Speakers'),
             ],
           ),
         ),
@@ -199,10 +212,17 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                   _MarkdownPane(
                     fileName: '02_Meeting_Summary.md',
                     content: _summary,
+                    baseDirPath: _record.folderPath,
                   ),
                   _MarkdownPane(
                     fileName: '03_Important_Points_And_Todos.md',
                     content: _highlights,
+                    baseDirPath: _record.folderPath,
+                  ),
+                  _MarkdownPane(
+                    fileName: 'explaination.md',
+                    content: _explanation,
+                    baseDirPath: _record.folderPath,
                   ),
                   if (!isVideo)
                     Padding(
@@ -338,13 +358,21 @@ class _InteractiveNotesPane extends StatelessWidget {
 }
 
 class _MarkdownPane extends StatelessWidget {
-  const _MarkdownPane({required this.fileName, required this.content});
+  const _MarkdownPane({
+    required this.fileName,
+    required this.content,
+    this.baseDirPath,
+  });
 
   final String fileName;
   final String content;
+  final String? baseDirPath;
 
   @override
   Widget build(BuildContext context) {
+    final imageDir = (baseDirPath != null && baseDirPath!.isNotEmpty)
+        ? Uri.directory(baseDirPath!).toString()
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -360,6 +388,7 @@ class _MarkdownPane extends StatelessWidget {
           child: Markdown(
             data: content,
             selectable: true,
+            imageDirectory: imageDir,
             padding: const EdgeInsets.all(16),
           ),
         ),

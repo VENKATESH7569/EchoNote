@@ -29,7 +29,7 @@ class EchoNoteMainWindow(FluentWindow):
         setTheme(Theme.DARK)
         setThemeColor(QColor("#6366F1"))
 
-        self.setWindowTitle("EchoNote v1.0.2 — AI Meeting & Video Note Assistant")
+        self.setWindowTitle("EchoNote v1.0.3 — AI Meeting & Video Note Assistant")
         self.resize(1200, 790)
         self.setMinimumSize(920, 620)
         if icon is not None and not icon.isNull():
@@ -59,8 +59,10 @@ class EchoNoteMainWindow(FluentWindow):
         ctrl.initialize()
 
     def _on_meeting_saved(self, record: MeetingRecord) -> None:
+        tab = "explanation" if getattr(self.ctrl, "_open_explanation_next", False) else None
+        self.ctrl._open_explanation_next = False
         self.switchTo(self.library_page)
-        self.library_page.select_meeting_by_id(record.id)
+        self.library_page.select_meeting_by_id(record.id, tab=tab)
 
     def _open_manage_speakers_modal(self, record: MeetingRecord) -> None:
         dlg = ManageSpeakersDialog(

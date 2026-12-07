@@ -451,8 +451,11 @@ def test_ui_main_window_and_manage_speakers_dialog_render(tmp_path: Path, qapp) 
     from echonote.ui.speaker_widgets import ManageSpeakersDialog
 
     storage = MeetingStorage()
-    summarizer = SummarizerService()
-    settings = EchoNoteSettings(custom_meetings_root=str(tmp_path))
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
     started = datetime(2026, 12, 3, 10, 0, 0)
     segs = [
         TranscriptSegment(
@@ -487,8 +490,10 @@ def test_ui_main_window_and_manage_speakers_dialog_render(tmp_path: Path, qapp) 
     win.show()
     qapp.processEvents()
 
-    assert win.windowTitle().startswith("EchoNote")
-    assert len(win.library_page.doc_tabs.items) == 4
+    assert win.windowTitle().startswith("EchoNote v1.0.3")
+    assert len(win.library_page.doc_tabs.items) == 5
+    assert not hasattr(win.models_page, "cmb_asr")
+    assert not hasattr(win.models_page, "cmb_local_llm")
 
     applied_maps: list[dict[str, str]] = []
     dlg = ManageSpeakersDialog(rec, on_apply_cb=applied_maps.append, parent=win)
@@ -528,8 +533,12 @@ def test_video_note_taker_mode_3files_without_speakers_and_ui_switch(tmp_path: P
     assert hint == "course intro"
 
     storage = MeetingStorage()
-    summarizer = SummarizerService()
-    settings = EchoNoteSettings(custom_meetings_root=str(tmp_path), note_mode=AppMode.VIDEO)
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        note_mode=AppMode.VIDEO,
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
     now = datetime(2026, 12, 3, 11, 0, 0)
 
     video_segs = [
@@ -583,7 +592,7 @@ def test_video_note_taker_mode_3files_without_speakers_and_ui_switch(tmp_path: P
     win.show()
     qapp.processEvents()
 
-    assert "v1.0.2" in win.windowTitle()
+    assert "v1.0.3" in win.windowTitle()
     ctrl.set_note_mode(AppMode.VIDEO)
     win.listener_page.refresh()
     qapp.processEvents()
@@ -617,22 +626,39 @@ def test_video_note_taker_mode_3files_without_speakers_and_ui_switch(tmp_path: P
     win.quit_app()
 
 
-def test_nemotron_presets_and_nvidia_nim_settings(tmp_path: Path) -> None:
-    """Verifies NVIDIA Nemotron 4 Mini-4B GGUF preset, resolution, and NIM summarization wiring."""
+def test_nemotron_presets_and_nvidia_nim_settings(tmp_path: Path, monkeypatch) -> None:
+    """Verifies NVIDIA Nemotron 3 Ultra NIM & Nemotron 3 Nano 4B GGUF auto-selection & wiring."""
+    import json
     from echonote.model_manager import LLM_PRESETS
-    from echonote.models import LocalLlmPreset
+    from echonote.models import AsrPreset, LocalLlmPreset
 
-    spec = LLM_PRESETS[LocalLlmPreset.NEMOTRON_4_MINI_4B]
-    assert "Nemotron" in spec.display_name
-    assert spec.file_name == "Nemotron-Mini-4B-Instruct-Q4_K_M.gguf"
+    spec = LLM_PRESETS[LocalLlmPreset.NEMOTRON_3_NANO_4B]
+    assert "Nemotron 3" in spec.display_name
+    assert spec.file_name == "NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf"
+
+    # Legacy config auto-upgrades to Parakeet TDT v2 + Nemotron 3 Nano 4B + Nemotron 3 Ultra 550B
+    cfg_file = tmp_path / "settings.json"
+    cfg_file.write_text(
+        json.dumps({
+            "asr_preset": "whisperTinyEn",
+            "local_llm_preset": "nemotron4Mini4B",
+            "nvidia_model": "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(EchoNoteSettings, "config_path", staticmethod(lambda: cfg_file))
+    migrated = EchoNoteSettings.load()
+    assert migrated.asr_preset == AsrPreset.PARAKEET_TDT_V2
+    assert migrated.local_llm_preset == LocalLlmPreset.NEMOTRON_3_NANO_4B
+    assert migrated.nvidia_model == "nvidia/nemotron-3-ultra-550b-a55b"
 
     mm = ModelManager(models_root=tmp_path)
     llm_dir = tmp_path / "llm"
     llm_dir.mkdir(parents=True, exist_ok=True)
     fake_gguf = llm_dir / spec.file_name
     fake_gguf.write_bytes(b"GGUF" + b"\x00" * 10_000_050)
-    assert mm.is_llm_ready(LocalLlmPreset.NEMOTRON_4_MINI_4B)
-    assert mm.resolve_llm_model(LocalLlmPreset.NEMOTRON_4_MINI_4B) == str(fake_gguf)
+    assert mm.is_llm_ready(LocalLlmPreset.NEMOTRON_3_NANO_4B)
+    assert mm.resolve_llm_model(LocalLlmPreset.NEMOTRON_3_NANO_4B) == str(fake_gguf)
 
     # Verify NVIDIA NIM backend falls back cleanly to Offline ML when key is blank / unreachable
     summarizer = SummarizerService(model_manager=mm)
@@ -647,7 +673,7 @@ def test_nemotron_presets_and_nvidia_nim_settings(tmp_path: Path) -> None:
             source="system",
             speaker_id="spk_1",
             speaker_label="Person 1",
-            text="I will benchmark Nemotron summarization quality across action items by Friday.",
+            text="I will benchmark Nemotron 3 Ultra summarization quality across action items by Friday.",
         )
     ]
     res = summarizer.analyze(segs, settings)
@@ -817,14 +843,18 @@ def test_video_and_meeting_elapsed_timestamps(tmp_path: Path) -> None:
 
     # Storage 3-file persistence uses video/elapsed timestamps in both Video & Meeting modes
     storage = MeetingStorage()
-    summarizer = SummarizerService()
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
     started = datetime(2026, 12, 3, 16, 30, 0)
     rec_video = storage.save_final_meeting(
         draft_folder=None,
         started_at=started,
         ended_at=started + timedelta(seconds=3661),
         segments=[s0, s2],
-        analysis=summarizer.analyze([s0, s2], EchoNoteSettings(note_mode=AppMode.VIDEO), video_mode=True),
+        analysis=summarizer.analyze(
+            [s0, s2],
+            EchoNoteSettings(note_mode=AppMode.VIDEO, llm_backend=LlmBackendMode.OFFLINE_ML),
+            video_mode=True,
+        ),
         speakers={},
         custom_root=str(tmp_path),
         note_mode=AppMode.VIDEO.value,
@@ -839,7 +869,11 @@ def test_video_and_meeting_elapsed_timestamps(tmp_path: Path) -> None:
         started_at=started,
         ended_at=started + timedelta(seconds=120),
         segments=[s1],
-        analysis=summarizer.analyze([s1], EchoNoteSettings(note_mode=AppMode.MEETING), video_mode=False),
+        analysis=summarizer.analyze(
+            [s1],
+            EchoNoteSettings(note_mode=AppMode.MEETING, llm_backend=LlmBackendMode.OFFLINE_ML),
+            video_mode=False,
+        ),
         speakers={},
         custom_root=str(tmp_path),
         note_mode=AppMode.MEETING.value,
@@ -849,6 +883,167 @@ def test_video_and_meeting_elapsed_timestamps(tmp_path: Path) -> None:
     assert "**[16:31:36]" not in mtg_md
     reloaded = storage.load_all(custom_root=str(tmp_path))
     assert any(r.id == rec_mtg.id and r.segments[0].clock_str == "01:24" for r in reloaded)
+
+
+def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path, qapp) -> None:
+    """Verifies explaination.md covers every topic, simple meanings, speaker flow, examples & PNG workflow diagrams."""
+    storage = MeetingStorage()
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    started = datetime(2026, 12, 7, 10, 0, 0)
+    segs = [
+        TranscriptSegment(
+            timestamp=started.isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Person 1",
+            offset_seconds=0.0,
+            text="First topic is neural tokenization, which splits raw sentences into subword numbers so transformers can process text.",
+        ),
+        TranscriptSegment(
+            timestamp=(started + timedelta(seconds=65)).isoformat(),
+            source="system",
+            speaker_id="spk_2",
+            speaker_label="Person 2",
+            offset_seconds=65.0,
+            text="For example, the word transformers splits into transform and ers with token IDs 4201 and 88.",
+        ),
+        TranscriptSegment(
+            timestamp=(started + timedelta(seconds=180)).isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Person 1",
+            offset_seconds=180.0,
+            text="Second topic is self-attention, where each token looks at every other word in the window to resolve context and pronouns.",
+        ),
+        TranscriptSegment(
+            timestamp=(started + timedelta(seconds=260)).isoformat(),
+            source="system",
+            speaker_id="spk_2",
+            speaker_label="Person 2",
+            offset_seconds=260.0,
+            text="Suppose a class sentence mentions battery drain 30 percent, attention links percent directly back to battery.",
+        ),
+        TranscriptSegment(
+            timestamp=(started + timedelta(seconds=390)).isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Person 1",
+            offset_seconds=390.0,
+            text="Third topic is quantization like Q4_K_M, which shrinks 4-billion-parameter weights to 2.6 GB so laptops run offline.",
+        ),
+    ]
+    analysis = summarizer.analyze(
+        segs,
+        EchoNoteSettings(custom_meetings_root=str(tmp_path), llm_backend=LlmBackendMode.OFFLINE_ML),
+    )
+    assert len(analysis.topic_explanations) >= 3
+
+    rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=started,
+        ended_at=started + timedelta(minutes=7),
+        segments=segs,
+        analysis=analysis,
+        custom_root=str(tmp_path),
+    )
+
+    exp_file = Path(rec.folder_path) / "explaination.md"
+    assert rec.explanation_path == str(exp_file)
+    assert exp_file.exists()
+    content = exp_file.read_text(encoding="utf-8")
+    assert "## Visual Class Concept Workflow" in content
+    assert "## All Topics Explained Simply" in content
+    assert "In Simple Words:" in content
+    assert "How It Was Explained in Class:" in content
+    assert "Worked / Real-World Example:" in content
+    assert "Step-by-Step Workflow:" in content
+    assert "```mermaid" in content
+    assert "tokenization" in content.lower()
+    assert "attention" in content.lower()
+    assert "quantization" in content.lower()
+
+    wf_img = Path(rec.folder_path) / "diagrams" / "class_workflow.png"
+    spk_img = Path(rec.folder_path) / "diagrams" / "speaker_journey.png"
+    assert wf_img.exists() and wf_img.stat().st_size > 1000
+    assert spk_img.exists() and spk_img.stat().st_size > 1000
+    assert "diagrams/class_workflow.png" in content
+    assert "diagrams/speaker_journey.png" in content
+
+    # Renaming Person 1 -> Prof. Priya must propagate cleanly inside explaination.md
+    updated = storage.apply_speaker_updates(
+        record=rec,
+        rename_map={"spk_1": "Prof. Priya"},
+    )
+    updated_content = Path(updated.explanation_path).read_text(encoding="utf-8")
+    assert "Prof. Priya" in updated_content
+    assert "Person 1" not in updated_content
+
+
+def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp) -> None:
+    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.md & auto-download runs on init."""
+    import time
+    from echonote.models import AsrPreset, LocalLlmPreset
+
+    class _SpyModelManager(ModelManager):
+        def __init__(self, root: Path) -> None:
+            super().__init__(models_root=root)
+            self.downloaded_asr: list[AsrPreset] = []
+            self.downloaded_llm: list[LocalLlmPreset] = []
+
+        def is_preset_ready(self, preset: AsrPreset) -> bool:
+            return preset in self.downloaded_asr
+
+        def resolve_speaker_model(self) -> str:
+            return ""
+
+        def is_llm_ready(self, preset: LocalLlmPreset) -> bool:
+            return preset in self.downloaded_llm
+
+        def download_preset(self, preset: AsrPreset, on_progress=None, include_speaker_model: bool = True):
+            self.downloaded_asr.append(preset)
+            raise RuntimeError("offline stub stop after recording request")
+
+        def download_llm_preset(self, preset: LocalLlmPreset, on_progress=None):
+            self.downloaded_llm.append(preset)
+            return tmp_path / "stub.gguf"
+
+    spy_mm = _SpyModelManager(tmp_path)
+    ctrl = EchoNoteController(
+        model_manager=spy_mm,
+        storage=MeetingStorage(),
+        auto_download_missing=True,
+    )
+    ctrl.settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
+    ctrl.initialize()
+    deadline = time.time() + 2.0
+    while not spy_mm.downloaded_asr and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert AsrPreset.PARAKEET_TDT_V2 in spy_mm.downloaded_asr
+
+    # Now test uploading 01_Full_Meeting_Notes.md -> creates explaination.md & PNG workflows
+    notes_md = tmp_path / "01_Full_Meeting_Notes.md"
+    notes_md.write_text(
+        "# Distributed Systems Class\n\n"
+        "- **Started:** 2026-12-07 10:00:00\n\n"
+        "---\n\n"
+        "## Complete Transcript\n\n"
+        "- **[00:00] Person 1:** Today we explain Raft consensus leader election with heartbeat timers of 150 ms.\n"
+        "- **[02:10] Person 2:** For example, if Node B times out after 150 ms it becomes a candidate and requests votes.\n"
+        "- **[04:45] Person 1:** Second topic is log replication so committed entries survive up to one node failure cleanly.\n",
+        encoding="utf-8",
+    )
+    rec = ctrl.create_from_notes_markdown(notes_md)
+    assert rec.explanation_path and Path(rec.explanation_path).exists()
+    exp_txt = Path(rec.explanation_path).read_text(encoding="utf-8")
+    assert "raft" in exp_txt.lower()
+    assert "replication" in exp_txt.lower()
+    assert "Person 1" in exp_txt
+    assert (Path(rec.folder_path) / "diagrams" / "class_workflow.png").exists()
+    ctrl.shutdown()
 
 
 @pytest.fixture(scope="session")

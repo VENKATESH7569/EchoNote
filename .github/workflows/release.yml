@@ -173,15 +173,16 @@ jobs:
             - **Or via `.dmg`**: Drag **EchoNote.app** into **Applications**, then open **System Settings -> Privacy & Security -> Open Anyway** (or run `xattr -cr /Applications/EchoNote.app`).
 
           ### Cross-Platform Downloads
-          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + TitaNet diarization + Nemotron 4 + DPAPI vault).
-          - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + TitaNet diarization + Nemotron 4 + R8 + AndroidKeyStore).
-          - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain).
-          - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 4).
+          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + auto-selected Parakeet v2 + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + visual `explaination.md` + DPAPI vault).
+          - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + auto-selected top ASR + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.md` + R8 + AndroidKeyStore).
+          - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain + `explaination.md`).
+          - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.md`).
 
           ### Core Features
-          - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment, verified across 20 × 15-min Indian English meetings) and speaker-free continuous **3-file Video Notes**.
-          - **Video & Elapsed Timestamps (`MM:SS` / `HH:MM:SS`)**: Transcripts and Markdown notes use actual video/playback elapsed timestamps (`00:00`, `01:24`, `01:01:01`) and accurate total media duration in both Video / YouTube Note-Taker and Meeting Notes Taker across Windows, Android, macOS, and iOS.
-          - **NVIDIA Nemotron 4 Summarization & Key Points**: Download **NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)** directly in **AI & Models** for 100% offline summarization, or connect a free **NVIDIA NIM** API key (`build.nvidia.com`).
+          - **Zero-Friction Auto-Selected Top Models**: Automatically selects **NVIDIA Parakeet TDT 0.6B v2** + **Silero VAD** + **NVIDIA NeMo TitaNet-Large (97 MB)** + **NVIDIA Nemotron 3 Ultra (550B NIM)** / **NVIDIA Nemotron 3 Nano 4B (GGUF)** with no confusing model pickers.
+          - **Visual Class & Meeting Explanation (`explaination.md`)**: Generates **4 Markdown files + visual PNG/SVG workflow diagrams** (`diagrams/class_workflow.png` & `diagrams/speaker_journey.png`), explaining **all topics** chronologically in simple words with concrete worked examples, step-by-step workflows, and **how each speaker explained every concept** in class.
+          - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment) and speaker-free continuous **4-file Video Notes** with elapsed playback timestamps (`MM:SS` / `HH:MM:SS`).
+          - **NVIDIA Nemotron 3 Ultra & Nemotron 3 Nano 4B**: Connect a free **NVIDIA NIM** API key (`build.nvidia.com`) powered by **`nvidia/nemotron-3-ultra-550b-a55b`**, or download official **NVIDIA Nemotron 3 Nano 4B (Q4_K_M GGUF, 2.64 GB)** directly in **AI & Models** for 100% offline summarization.
           - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
 
           ### Verified SHA-256 Checksums (`EchoNote-__VER__-SHA256SUMS.txt`)

@@ -162,30 +162,30 @@ class SpeakerDiarizer:
             return [samples]
 
         win = int(1.5 * SAMPLE_RATE)
-        step = int(0.6 * SAMPLE_RATE)
+        step = win // 2  # 0.75s half-stride -> window[k] and window[k+2] are non-overlapping!
         turn_sim = _TURN_CHANGE_SIM if self._extractor is not None else 0.72
         min_turn = int(1.5 * SAMPLE_RATE)
 
-        boundaries: list[tuple[int, float]] = []
-        pos = win
+        # Compute each overlapping window embedding ONCE (2.5x fewer extractor passes)
+        win_embs: list[tuple[int, np.ndarray | None]] = []
+        pos = 0
         while pos + win <= len(samples):
-            left = samples[pos - win : pos]
-            right = samples[pos : pos + win]
-            prep_l, rms_l = self.prepare_speech_for_embedding(left)
-            prep_r, rms_r = self.prepare_speech_for_embedding(right)
-            if (
-                rms_l >= _MIN_CLEAN_RMS
-                and rms_r >= _MIN_CLEAN_RMS
-                and len(prep_l) >= int(1.0 * SAMPLE_RATE)
-                and len(prep_r) >= int(1.0 * SAMPLE_RATE)
-            ):
-                el = self._compute_embedding(prep_l)
-                er = self._compute_embedding(prep_r)
-                if el is not None and er is not None:
-                    cos = float(np.dot(el, er))
-                    if cos < turn_sim:
-                        boundaries.append((pos, cos))
+            chunk = samples[pos : pos + win]
+            prep, rms = self.prepare_speech_for_embedding(chunk)
+            emb: np.ndarray | None = None
+            if rms >= _MIN_CLEAN_RMS and len(prep) >= int(1.0 * SAMPLE_RATE):
+                emb = self._compute_embedding(prep)
+            win_embs.append((pos, emb))
             pos += step
+
+        boundaries: list[tuple[int, float]] = []
+        for idx in range(len(win_embs) - 2):
+            el = win_embs[idx][1]
+            er = win_embs[idx + 2][1]
+            if el is not None and er is not None:
+                cos = float(np.dot(el, er))
+                if cos < turn_sim:
+                    boundaries.append((win_embs[idx + 2][0], cos))
 
         if not boundaries:
             return [samples]
@@ -380,7 +380,7 @@ class SpeakerDiarizer:
         reassigns all segments cleanly, and renumbers speakers Person 1..N sequentially.
         """
         with self._lock:
-            if not segments or not self._observations or not self._clusters:
+            if not segments or not self._observations:
                 return segments, self.get_profiles()
 
             n_merge = min(len(segments), len(self._observations))
@@ -394,6 +394,50 @@ class SpeakerDiarizer:
             for obs in self._observations[:n_merge]:
                 if obs.speaker_id != UNCERTAIN_SPEAKER_ID:
                     groups.setdefault(obs.speaker_id, []).append(obs)
+
+            # Recover recurring distinct voices that were gated as Uncertain during noisy/short turns
+            promo_idx = 0
+            uncertain_candidates = [
+                o
+                for o in self._observations[:n_merge]
+                if o.speaker_id == UNCERTAIN_SPEAKER_ID
+                and not o.noisy
+                and o.voiced_samples >= int(1.35 * SAMPLE_RATE)
+                and o.rms >= 0.011
+            ]
+            promo_min_sim = 0.56 if is_neural else 0.80
+            for u_obs in uncertain_candidates:
+                # Skip if already close to an established cluster
+                near_existing = False
+                for g_list in groups.values():
+                    c_g = np.mean([x.embedding for x in g_list], axis=0).astype(np.float32)
+                    n_g = float(np.linalg.norm(c_g))
+                    if n_g > 1e-8 and float(np.dot(u_obs.embedding, c_g / n_g)) >= assign_min + 0.04:
+                        near_existing = True
+                        break
+                if near_existing:
+                    continue
+                placed = False
+                for gk, g_list in list(groups.items()):
+                    if gk.startswith("spk_promo_"):
+                        c_p = np.mean([x.embedding for x in g_list], axis=0).astype(np.float32)
+                        n_p = float(np.linalg.norm(c_p))
+                        if n_p > 1e-8 and float(np.dot(u_obs.embedding, c_p / n_p)) >= promo_min_sim:
+                            g_list.append(u_obs)
+                            placed = True
+                            break
+                if not placed:
+                    promo_idx += 1
+                    groups[f"spk_promo_{promo_idx}"] = [u_obs]
+
+            # Discard singleton promoted clusters if another established cluster exists
+            has_established = any(not k.startswith("spk_promo_") for k in groups)
+            for gk in list(groups.keys()):
+                if gk.startswith("spk_promo_"):
+                    pts = groups[gk]
+                    total_v = sum(o.voiced_samples for o in pts)
+                    if has_established and len(pts) < 2 and total_v < int(2.2 * SAMPLE_RATE):
+                        del groups[gk]
 
             if not groups:
                 return segments, self.get_profiles()

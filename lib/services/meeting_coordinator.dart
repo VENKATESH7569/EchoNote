@@ -20,6 +20,8 @@ class MeetingCoordinator extends ChangeNotifier {
     LlmService? llm,
     MeetingStorageService? storage,
     SecurityService? security,
+    this.autoDownloadMissingModels = true,
+    this.forceAutoDownloadInTests = false,
   })  : _platform = platform ?? AudioPlatformService(),
         _modelManager = modelManager ?? ModelManagerService(),
         _asr = asr ?? AsrService(),
@@ -28,6 +30,9 @@ class MeetingCoordinator extends ChangeNotifier {
         _security = security ?? SecurityService();
 
   static const String _prefsKey = 'echonote_settings_v1';
+
+  final bool autoDownloadMissingModels;
+  final bool forceAutoDownloadInTests;
 
   final AudioPlatformService _platform;
   final ModelManagerService _modelManager;
@@ -187,6 +192,27 @@ class MeetingCoordinator extends ChangeNotifier {
     await refreshOllamaModels();
     await refreshMeetings();
     notifyListeners();
+
+    final inTest = Platform.environment.containsKey('FLUTTER_TEST');
+    if (autoDownloadMissingModels && (!inTest || forceAutoDownloadInTests)) {
+      unawaited(_autoDownloadMissingModelsInternal());
+    }
+  }
+
+  Future<void> _autoDownloadMissingModelsInternal() async {
+    final asrReady = _presetReadyMap[_settings.asrPreset] ?? false;
+    final resolved = await _modelManager.resolveModelPaths(_settings.asrPreset);
+    final spkMissing = _settings.enableSpeakerDiarization &&
+        (resolved == null ||
+            !resolved.speakerModelPath.toLowerCase().contains('titanet_large'));
+    if (!asrReady || spkMissing) {
+      await downloadSelectedModel(silentErrors: true);
+    }
+
+    final llmReady = _llmPresetReadyMap[_settings.localLlmPreset] ?? false;
+    if (!llmReady) {
+      await downloadSelectedLlmModel(silentErrors: true);
+    }
   }
 
   Future<void> updateSettings(EchoNoteSettings updated) async {
@@ -325,7 +351,7 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> downloadSelectedModel() async {
+  Future<void> downloadSelectedModel({bool silentErrors = false}) async {
     if (_isDownloadingModel) return;
     _isDownloadingModel = true;
     _modelDownloadProgress = 0.0;
@@ -345,14 +371,16 @@ class MeetingCoordinator extends ChangeNotifier {
       await loadSavedAsrModelIfAvailable();
     } catch (e) {
       await refreshModelsStatus();
-      _modelStatusMessage = 'Download failed: ${formatFriendlyDownloadError(e)}';
+      _modelStatusMessage = silentErrors
+          ? 'Auto-download paused (${formatFriendlyDownloadError(e)})'
+          : 'Download failed: ${formatFriendlyDownloadError(e)}';
     } finally {
       _isDownloadingModel = false;
       notifyListeners();
     }
   }
 
-  Future<void> downloadSelectedLlmModel() async {
+  Future<void> downloadSelectedLlmModel({bool silentErrors = false}) async {
     if (_isDownloadingLlm) return;
     _isDownloadingLlm = true;
     _llmDownloadProgress = 0.0;
@@ -371,7 +399,9 @@ class MeetingCoordinator extends ChangeNotifier {
       await refreshModelsStatus();
     } catch (e) {
       await refreshModelsStatus();
-      _llmStatusMessage = 'LLM download failed: ${formatFriendlyDownloadError(e)}';
+      _llmStatusMessage = silentErrors
+          ? 'Summarizer auto-download paused (${formatFriendlyDownloadError(e)})'
+          : 'LLM download failed: ${formatFriendlyDownloadError(e)}';
     } finally {
       _isDownloadingLlm = false;
       notifyListeners();
@@ -866,7 +896,7 @@ class MeetingCoordinator extends ChangeNotifier {
         customRoot: _settings.customMeetingsRoot,
         noteMode: _settings.noteMode.name,
       );
-      _statusBanner = 'Saved 3 files in "${record.folderName}"';
+      _statusBanner = 'Saved 4 files in "${record.folderName}"';
       if (!isVideo && record.speakers.isNotEmpty && record.segments.isNotEmpty) {
         _pendingSpeakerReview = record;
       }
@@ -878,10 +908,10 @@ class MeetingCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Processes a pasted or manual transcript directly into the 3-file folder.
+  /// Processes a pasted or manual transcript directly into the 4-file folder.
   Future<MeetingRecord> createFromTranscriptText(String rawText) async {
     _status = ListenerStatus.processingNotes;
-    _statusBanner = 'Analyzing transcript & generating 3 meeting files...';
+    _statusBanner = 'Analyzing transcript & generating 4 meeting files...';
     notifyListeners();
 
     try {
@@ -904,7 +934,80 @@ class MeetingCoordinator extends ChangeNotifier {
         analysis: analysis,
         customRoot: _settings.customMeetingsRoot,
       );
-      _statusBanner = 'Saved 3 files in "${record.folderName}"';
+      _statusBanner = 'Saved 4 files in "${record.folderName}"';
+      await refreshMeetings();
+      return record;
+    } finally {
+      _status = ListenerStatus.idle;
+      notifyListeners();
+    }
+  }
+
+  /// Converts an uploaded Full Notes / Markdown file into a full folder with
+  /// `explaination.md` and visual workflow diagrams.
+  Future<MeetingRecord> createFromNotesMarkdown(
+    String filePath, {
+    String? rawOverride,
+  }) async {
+    _status = ListenerStatus.processingNotes;
+    _statusBanner = 'Converting uploaded notes into explaination.md & visual workflows...';
+    notifyListeners();
+
+    try {
+      final now = DateTime.now();
+      final raw = rawOverride ?? await File(filePath).readAsString();
+      final parsed = MeetingStorageService.parseNotesMarkdownSegments(
+        raw,
+        startedAt: now,
+      );
+      if (parsed.segments.isEmpty) {
+        throw StateError('Uploaded Markdown file contains no readable notes.');
+      }
+
+      final isVideo = parsed.noteMode == 'video';
+      final analysisResult = await _llm.analyzeMeeting(
+        parsed.segments,
+        _settings,
+        videoMode: isVideo,
+      );
+      final title = parsed.titleHint.isNotEmpty &&
+              analysisResult.meetingTitle == 'Meeting Notes'
+          ? parsed.titleHint
+          : (parsed.titleHint.isNotEmpty
+              ? parsed.titleHint
+              : analysisResult.meetingTitle);
+      final finalAnalysis = MeetingAnalysisResult(
+        meetingTitle: title,
+        folderSlug: analysisResult.folderSlug,
+        executiveSummary: analysisResult.executiveSummary,
+        topicsDiscussed: analysisResult.topicsDiscussed,
+        decisionsMade: analysisResult.decisionsMade,
+        importantPoints: analysisResult.importantPoints,
+        actionItems: analysisResult.actionItems,
+        risksAndBlockers: analysisResult.risksAndBlockers,
+        engineUsed: analysisResult.engineUsed,
+        classOverview: analysisResult.classOverview,
+        topicExplanations: analysisResult.topicExplanations,
+      );
+
+      final maxOffsetSec = parsed.segments.fold<int>(
+        60,
+        (prev, s) => s.offsetSeconds != null && s.offsetSeconds! > prev
+            ? s.offsetSeconds!.round()
+            : prev,
+      );
+
+      final record = await _storage.saveFinalMeeting(
+        draftFolder: null,
+        startedAt: now,
+        endedAt: now.add(Duration(seconds: maxOffsetSec)),
+        segments: parsed.segments,
+        analysis: finalAnalysis,
+        speakers: isVideo ? const {} : parsed.speakers,
+        customRoot: _settings.customMeetingsRoot,
+        noteMode: parsed.noteMode,
+      );
+      _statusBanner = 'Created explaination.md & workflows in "${record.folderName}"';
       await refreshMeetings();
       return record;
     } finally {

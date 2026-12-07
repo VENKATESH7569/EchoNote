@@ -51,6 +51,13 @@ class _DecodeResponse {
   final Float32List? embedding;
 }
 
+class _ProbeEmbeddingRequest {
+  _ProbeEmbeddingRequest({required this.samples, required this.replyPort});
+
+  final Float32List samples;
+  final SendPort replyPort;
+}
+
 class _LoadWorkerArgs {
   _LoadWorkerArgs({
     required this.paths,
@@ -268,7 +275,37 @@ class AsrService {
           message.replyPort.send(_DecodeResponse(text: ''));
         }
       }
+      if (message is _ProbeEmbeddingRequest) {
+        try {
+          Float32List? emb;
+          if (spkExtractor != null && message.samples.length >= 3200) {
+            final cleanSpeech =
+                SpeakerDiarizer.prepareSpeechForEmbedding(message.samples)
+                    .trimmed;
+            final spkStream = spkExtractor!.createStream();
+            spkStream.acceptWaveform(samples: cleanSpeech, sampleRate: 16000);
+            spkStream.inputFinished();
+            if (spkExtractor!.isReady(spkStream)) {
+              emb = spkExtractor!.compute(spkStream);
+            }
+            spkStream.free();
+          }
+          message.replyPort.send(emb);
+        } catch (_) {
+          message.replyPort.send(null);
+        }
+      }
     });
+  }
+
+  Future<Float32List?> _probeEmbeddingInWorker(Float32List samples) async {
+    final port = _workerPort;
+    if (port == null || !hasNeuralSpeakerModel) return null;
+    final reply = ReceivePort();
+    port.send(_ProbeEmbeddingRequest(samples: samples, replyPort: reply.sendPort));
+    final res = await reply.first;
+    reply.close();
+    return res is Float32List ? res : null;
   }
 
   Future<({String text, Float32List? embedding})> _decodeInWorker(
@@ -374,49 +411,62 @@ class AsrService {
     while (!vad.isEmpty()) {
       final seg = vad.front();
       final rawSamples = Float32List.fromList(seg.samples);
-      final offsetSec = math.max(0.0, seg.start / 16000.0);
+      final baseOffsetSec = math.max(0.0, seg.start / 16000.0);
       vad.pop();
       if (rawSamples.length < 3200) continue;
 
-      final decoded = await _decodeInWorker(
-        rawSamples,
-        extractEmbedding: enableDiarization,
-      );
-      var text = '';
-      if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
-        text = await transcribeFloatSamplesViaGroq(
-              prepareSpeechForAsr(rawSamples),
-              apiKey: groqApiKey.trim(),
-            ) ??
-            '';
-      }
-      if (text.isEmpty) {
-        text = decoded.text;
-      }
-      if (text.isEmpty) continue;
+      final turns = enableDiarization && rawSamples.length >= 57600
+          ? await SpeakerDiarizer.splitOnSpeakerChanges(
+              rawSamples,
+              neuralEmbedder:
+                  hasNeuralSpeakerModel ? _probeEmbeddingInWorker : null,
+            )
+          : [rawSamples];
 
-      if (enableDiarization) {
-        final assign = diarizer.identifyFromSamplesAndEmbedding(
-          rawSamples,
-          neuralEmbedding: decoded.embedding,
+      var consumedSamples = 0;
+      for (final turnSamples in turns) {
+        final turnOffsetSec = baseOffsetSec + (consumedSamples / 16000.0);
+        consumedSamples += turnSamples.length;
+        final decoded = await _decodeInWorker(
+          turnSamples,
+          extractEmbedding: enableDiarization,
         );
-        out.add(VadRecognizedSegment(
-          source: source,
-          text: text,
-          speakerId: assign.speakerId,
-          speakerLabel: assign.speakerLabel,
-          confidence: assign.confidence,
-          offsetSeconds: offsetSec,
-        ));
-      } else {
-        out.add(VadRecognizedSegment(
-          source: source,
-          text: text,
-          speakerId: '',
-          speakerLabel: '',
-          confidence: 1.0,
-          offsetSeconds: offsetSec,
-        ));
+        var text = '';
+        if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
+          text = await transcribeFloatSamplesViaGroq(
+                prepareSpeechForAsr(turnSamples),
+                apiKey: groqApiKey.trim(),
+              ) ??
+              '';
+        }
+        if (text.isEmpty) {
+          text = decoded.text;
+        }
+        if (text.isEmpty) continue;
+
+        if (enableDiarization) {
+          final assign = diarizer.identifyFromSamplesAndEmbedding(
+            turnSamples,
+            neuralEmbedding: decoded.embedding,
+          );
+          out.add(VadRecognizedSegment(
+            source: source,
+            text: text,
+            speakerId: assign.speakerId,
+            speakerLabel: assign.speakerLabel,
+            confidence: assign.confidence,
+            offsetSeconds: turnOffsetSec,
+          ));
+        } else {
+          out.add(VadRecognizedSegment(
+            source: source,
+            text: text,
+            speakerId: '',
+            speakerLabel: '',
+            confidence: 1.0,
+            offsetSeconds: turnOffsetSec,
+          ));
+        }
       }
     }
     return out;
@@ -473,44 +523,56 @@ class AsrService {
       for (var i = 0; i < rawSegments.length; i++) {
         final item = rawSegments[i];
         final raw = item.samples;
-        final decoded = await _decodeInWorker(
-          raw,
-          extractEmbedding: enableDiarization,
-        );
-        var text = '';
-        if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
-          text = await transcribeFloatSamplesViaGroq(
-                prepareSpeechForAsr(raw),
-                apiKey: groqApiKey.trim(),
-              ) ??
-              '';
-        }
-        if (text.isEmpty) {
-          text = decoded.text;
-        }
-        if (text.isNotEmpty) {
-          if (enableDiarization) {
-            final assign = diarizer.identifyFromSamplesAndEmbedding(
-              raw,
-              neuralEmbedding: decoded.embedding,
-            );
-            out.add(VadRecognizedSegment(
-              source: 'file',
-              text: text,
-              speakerId: assign.speakerId,
-              speakerLabel: assign.speakerLabel,
-              confidence: assign.confidence,
-              offsetSeconds: item.offsetSec,
-            ));
-          } else {
-            out.add(VadRecognizedSegment(
-              source: 'video',
-              text: text,
-              speakerId: '',
-              speakerLabel: '',
-              confidence: 1.0,
-              offsetSeconds: item.offsetSec,
-            ));
+        final turns = enableDiarization && raw.length >= 57600
+            ? await SpeakerDiarizer.splitOnSpeakerChanges(
+                raw,
+                neuralEmbedder:
+                    hasNeuralSpeakerModel ? _probeEmbeddingInWorker : null,
+              )
+            : [raw];
+        var consumedSamples = 0;
+        for (final turnSamples in turns) {
+          final turnOffsetSec = item.offsetSec + (consumedSamples / 16000.0);
+          consumedSamples += turnSamples.length;
+          final decoded = await _decodeInWorker(
+            turnSamples,
+            extractEmbedding: enableDiarization,
+          );
+          var text = '';
+          if (useGroqBoost && groqApiKey.trim().isNotEmpty) {
+            text = await transcribeFloatSamplesViaGroq(
+                  prepareSpeechForAsr(turnSamples),
+                  apiKey: groqApiKey.trim(),
+                ) ??
+                '';
+          }
+          if (text.isEmpty) {
+            text = decoded.text;
+          }
+          if (text.isNotEmpty) {
+            if (enableDiarization) {
+              final assign = diarizer.identifyFromSamplesAndEmbedding(
+                turnSamples,
+                neuralEmbedding: decoded.embedding,
+              );
+              out.add(VadRecognizedSegment(
+                source: 'file',
+                text: text,
+                speakerId: assign.speakerId,
+                speakerLabel: assign.speakerLabel,
+                confidence: assign.confidence,
+                offsetSeconds: turnOffsetSec,
+              ));
+            } else {
+              out.add(VadRecognizedSegment(
+                source: 'video',
+                text: text,
+                speakerId: '',
+                speakerLabel: '',
+                confidence: 1.0,
+                offsetSeconds: turnOffsetSec,
+              ));
+            }
           }
         }
         if (rawSegments.isNotEmpty) {

@@ -86,7 +86,10 @@ class NlpSummarizerService {
     caseSensitive: false,
   );
 
-  MeetingAnalysisResult analyze(List<TranscriptSegment> segments) {
+  MeetingAnalysisResult analyze(
+    List<TranscriptSegment> segments, {
+    bool videoMode = false,
+  }) {
     final sentences = _extractIndexedSentences(segments);
 
     if (sentences.isEmpty) {
@@ -192,6 +195,12 @@ class NlpSummarizerService {
       actions: dedupedActions,
       risks: dedupedRisks,
     );
+    final (classOverview, topicExplanations) = buildTopicExplanations(
+      segments: segments,
+      topics: topicKeywords,
+      title: title,
+      videoMode: videoMode,
+    );
 
     return MeetingAnalysisResult(
       meetingTitle: title,
@@ -199,19 +208,223 @@ class NlpSummarizerService {
       executiveSummary: executiveSummary,
       topicsDiscussed: topicKeywords.isNotEmpty
           ? topicKeywords.map(_titleCase).toList()
-          : ['General Discussion'],
+          : topicExplanations.isNotEmpty
+              ? topicExplanations.map((e) => e.topic).toList()
+              : ['General Discussion'],
       decisionsMade: dedupedDecisions.isEmpty
-          ? ['No explicit decisions were finalized during the discussion.']
+          ? [
+              videoMode
+                  ? 'Key ideas and explanations are summarized above.'
+                  : 'No explicit decisions were finalized during the discussion.'
+            ]
           : dedupedDecisions,
       importantPoints: dedupedHighlights.isEmpty
           ? ['No major takeaways were identified.']
           : dedupedHighlights,
       actionItems: dedupedActions.isEmpty
-          ? ['Review meeting notes to confirm whether any follow-up tasks are required.']
+          ? [
+              videoMode
+                  ? 'Review these video notes and practice or apply the key concepts.'
+                  : 'Review meeting notes to confirm whether any follow-up tasks are required.'
+            ]
           : dedupedActions,
       risksAndBlockers: dedupedRisks,
       engineUsed: 'Offline ML (TF-IDF + TextRank + MMR)',
+      classOverview: classOverview,
+      topicExplanations: topicExplanations,
     );
+  }
+
+  /// Generates chronological topic explanations with simple wording, how each
+  /// speaker explained the concept, concrete examples, and step-by-step workflows.
+  (String, List<TopicExplanation>) buildTopicExplanations({
+    required List<TranscriptSegment> segments,
+    required List<String> topics,
+    required String title,
+    bool videoMode = false,
+  }) {
+    final nonEmpty = segments.where((s) => s.text.trim().isNotEmpty).toList();
+    if (nonEmpty.isEmpty) {
+      return ('No speech content was captured for this session.', const []);
+    }
+
+    final desired = max(topics.length, 3).clamp(1, 6);
+    final targetSlices = min(desired, nonEmpty.length);
+    final chunkSize = (nonEmpty.length / targetSlices).ceil();
+    final usedTopics = <String>{};
+    final explanations = <TopicExplanation>[];
+    final exampleRegex = RegExp(
+      r'\b(?:for example|e\.g\.|like|such as|suppose|imagine|case study|percent|%|ms|seconds?|minutes?|hours?|gb|mb|\$\d+|\d+)\b',
+      caseSensitive: false,
+    );
+
+    String cleanClause(String raw) {
+      var txt = _cleanSpokenText(raw.trim());
+      if (txt.isEmpty) return '';
+      if (!RegExp(r'[.!?]$').hasMatch(txt)) {
+        txt = '$txt.';
+      }
+      return txt[0].toUpperCase() + txt.substring(1);
+    }
+
+    for (var idx = 0; idx < targetSlices; idx++) {
+      final start = idx * chunkSize;
+      if (start >= nonEmpty.length) break;
+      final end = min(nonEmpty.length, (idx + 1) * chunkSize);
+      final chunk = nonEmpty.sublist(start, end);
+      if (chunk.isEmpty) continue;
+
+      final tsStart = chunk.first.clockLabel;
+      final tsEnd = chunk.last.clockLabel;
+      final tsRange = tsStart == tsEnd ? tsStart : '$tsStart – $tsEnd';
+
+      final clauses = <String>[];
+      final sliceTokens = <String, int>{};
+      final speakerWords = <String, int>{};
+      final speakerOrder = <String>[];
+
+      for (final seg in chunk) {
+        final sp = videoMode
+            ? 'Instructor'
+            : (seg.speakerLabel.isEmpty ? 'Person 1' : seg.speakerLabel);
+        if (!speakerOrder.contains(sp)) {
+          speakerOrder.add(sp);
+        }
+        speakerWords[sp] =
+            (speakerWords[sp] ?? 0) + seg.text.split(RegExp(r'\s+')).length;
+
+        for (final part in _splitTextIntoClauses(seg.text)) {
+          final c = cleanClause(part);
+          if (c.length >= 14 && !_metaChatterRegex.hasMatch(c)) {
+            clauses.add(c);
+          }
+        }
+        for (final tok in _tokenize(seg.text)) {
+          sliceTokens[tok] = (sliceTokens[tok] ?? 0) + 1;
+        }
+      }
+
+      if (clauses.isEmpty) {
+        final fb = cleanClause(chunk.first.text);
+        if (fb.isNotEmpty) clauses.add(fb);
+      }
+
+      var topicName = '';
+      final chunkLower = chunk.map((s) => s.text.toLowerCase()).join(' ');
+      for (final t in topics) {
+        final tl = t.toLowerCase();
+        if (!usedTopics.contains(tl) && chunkLower.contains(tl)) {
+          topicName = _titleCase(t);
+          usedTopics.add(tl);
+          break;
+        }
+      }
+      if (topicName.isEmpty) {
+        final ranked = sliceTokens.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        final candWords = ranked.take(2).map((e) => e.key).toList();
+        topicName = candWords.isNotEmpty
+            ? _titleCase(candWords.join(' '))
+            : 'Topic ${explanations.length + 1}';
+        if (usedTopics.contains(topicName.toLowerCase())) {
+          topicName = 'Part ${explanations.length + 1}: $topicName';
+        }
+        usedTopics.add(topicName.toLowerCase());
+      }
+
+      final lead = clauses.first;
+      final second = (clauses.length > 1 && !_isNearDuplicate(clauses[1], [lead]))
+          ? clauses[1]
+          : '';
+      var simpleMeaning = lead.length > 1
+          ? 'In simple words, ${lead[0].toLowerCase()}${lead.substring(1)}'
+          : lead;
+      if (second.isNotEmpty) {
+        simpleMeaning = '$simpleMeaning $second';
+      }
+
+      final firstIdea = lead.replaceFirst(RegExp(r'\.$'), '');
+      final lastIdea = clauses.last.replaceFirst(RegExp(r'\.$'), '');
+      String howExplained;
+      if (videoMode) {
+        howExplained = clauses.length > 1
+            ? 'Starts at $tsStart by introducing "$firstIdea" and builds the concept step by step through "$lastIdea".'
+            : 'Explained directly at $tsStart: "$firstIdea".';
+      } else {
+        final leadSp = speakerWords.entries.isNotEmpty
+            ? (speakerWords.entries.toList()
+                  ..sort((a, b) => b.value.compareTo(a.value)))
+                .first
+                .key
+            : 'Speaker 1';
+        if (speakerOrder.length > 1) {
+          final others = speakerOrder.where((s) => s != leadSp).join(', ');
+          howExplained =
+              '$leadSp led this explanation from $tsStart with collaboration from $others: they first framed "$firstIdea" and refined it into "$lastIdea".';
+        } else if (clauses.length > 1) {
+          howExplained =
+              '$leadSp walked through this topic step by step ($tsRange), beginning with "$firstIdea" and concluding with "$lastIdea".';
+        } else {
+          howExplained = '$leadSp explained at $tsStart: "$firstIdea".';
+        }
+      }
+
+      final exMatch = clauses.where((c) => exampleRegex.hasMatch(c)).toList();
+      final realExample = exMatch.isNotEmpty
+          ? 'Example discussed: ${exMatch.first}'
+          : (clauses.length > 1
+              ? 'Practical scenario covered: ${clauses[clauses.length ~/ 2]}'
+              : 'Core illustration: $lead');
+
+      final stepIdxSet = clauses.length <= 4
+          ? List<int>.generate(clauses.length, (i) => i)
+          : (<int>{
+              0,
+              clauses.length ~/ 3,
+              (2 * clauses.length) ~/ 3,
+              clauses.length - 1,
+            }.toList()
+              ..sort());
+      const stepLabels = [
+        'Introduce concept',
+        'Break down logic',
+        'Apply example',
+        'Key takeaway',
+      ];
+      final wfSteps = <String>[];
+      for (var sIdx = 0; sIdx < min(4, stepIdxSet.length); sIdx++) {
+        final lbl = stepLabels[min(sIdx, stepLabels.length - 1)];
+        final body =
+            clauses[stepIdxSet[sIdx]].replaceFirst(RegExp(r'\.$'), '');
+        wfSteps.add('$lbl: $body');
+      }
+
+      explanations.add(
+        TopicExplanation(
+          topic: topicName,
+          timestampRange: tsRange,
+          simpleMeaning: simpleMeaning,
+          howSpeakerExplained: howExplained,
+          realExample: realExample,
+          workflowSteps: wfSteps,
+        ),
+      );
+    }
+
+    final topicNames = explanations.map((e) => e.topic).join(', ');
+    final allSpeakers = <String>[];
+    for (final s in nonEmpty) {
+      final sp = videoMode
+          ? 'Instructor'
+          : (s.speakerLabel.isEmpty ? 'Person 1' : s.speakerLabel);
+      if (!allSpeakers.contains(sp)) allSpeakers.add(sp);
+    }
+    final speakerNote = videoMode
+        ? 'Walked through chronologically by the presenter.'
+        : 'Explained by ${allSpeakers.take(6).join(", ")} across chronological sections.';
+    final classOverview =
+        'In simple terms, $title covers ${explanations.length} connected topic${explanations.length == 1 ? "" : "s"}: $topicNames. $speakerNote';
+    return (classOverview, explanations);
   }
 
   List<_IndexedSentence> _extractIndexedSentences(

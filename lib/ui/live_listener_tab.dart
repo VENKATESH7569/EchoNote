@@ -368,7 +368,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       }
                     },
                     icon: const Icon(Icons.stop_rounded),
-                    label: const Text('Stop & Save 3 Files'),
+                    label: const Text('Stop & Save 4 Files'),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -554,6 +554,37 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
         OutlinedButton.icon(
           onPressed: isActive || c.status == ListenerStatus.processingNotes
               ? null
+              : () async {
+                  final picked = await FilePicker.pickFile(type: FileType.any);
+                  final path = picked?.path;
+                  if (path == null) return;
+                  try {
+                    final rec = await c.createFromNotesMarkdown(path);
+                    if (context.mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => MeetingDetailScreen(
+                            record: rec,
+                            coordinator: c,
+                            initialTabIndex: 3,
+                          ),
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('$e')),
+                      );
+                    }
+                  }
+                },
+          icon: const Icon(Icons.description_outlined),
+          label: const Text('Upload Notes (.md) -> Explain'),
+        ),
+        OutlinedButton.icon(
+          onPressed: isActive || c.status == ListenerStatus.processingNotes
+              ? null
               : () => _showPasteTranscriptDialog(context, c),
           icon: const Icon(Icons.paste_rounded),
           label: const Text('Summarize Pasted Notes'),
@@ -570,7 +601,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     final submitted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Generate 3 Files from Transcript'),
+        title: const Text('Generate 4 Files from Transcript'),
         content: SizedBox(
           width: 480,
           child: TextField(
@@ -589,7 +620,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Generate 3 Files'),
+            child: const Text('Generate 4 Files'),
           ),
         ],
       ),
@@ -636,7 +667,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Saved 3 files in ${finalRec.folderName}'),
+        content: Text('Saved 4 files in ${finalRec.folderName}'),
         action: SnackBarAction(
           label: 'Open',
           onPressed: () {

@@ -50,19 +50,21 @@ class ModelsPage(QWidget):
         st = QVBoxLayout(stt_card)
         st.setContentsMargins(16, 14, 16, 14)
         st.setSpacing(10)
-        st.addWidget(StrongBodyLabel("1. Free On-Device Speech & Voice Diarization (Sherpa-ONNX)", stt_card))
+        st.addWidget(StrongBodyLabel("1. Free On-Device Speech & Voice Diarization (Auto-Selected Top AI)", stt_card))
 
-        self.cmb_asr = ComboBox(stt_card)
-        self._preset_order = list(ASR_PRESETS.keys())
-        for p in self._preset_order:
-            spec = ASR_PRESETS[p]
-            ready = "Installed" if self.ctrl.model_manager.is_ready(p) else spec.size_label
-            self.cmb_asr.addItem(f"{spec.display_name} [{ready}]")
-        self.cmb_asr.setCurrentIndex(self._preset_order.index(self.ctrl.settings.asr_preset))
-        self.cmb_asr.currentIndexChanged.connect(self._on_asr_changed)
-        st.addWidget(self.cmb_asr)
+        asr_spec = ASR_PRESETS[self.ctrl.settings.asr_preset]
+        asr_ready = "Installed & Ready Offline" if self.ctrl.model_manager.is_ready(self.ctrl.settings.asr_preset) else f"Pending Download ({asr_spec.size_label})"
+        st.addWidget(
+            BodyLabel(
+                f"Auto-Selected Top Speech Model: {asr_spec.display_name} [{asr_ready}]",
+                stt_card,
+            )
+        )
 
-        self.asr_desc = CaptionLabel(ASR_PRESETS[self.ctrl.settings.asr_preset].subtitle, stt_card)
+        self.asr_desc = CaptionLabel(
+            f"{asr_spec.subtitle} Includes Silero VAD + NVIDIA NeMo TitaNet-Large (97 MB) speaker identification.",
+            stt_card,
+        )
         self.asr_desc.setWordWrap(True)
         st.addWidget(self.asr_desc)
 
@@ -84,33 +86,31 @@ class ModelsPage(QWidget):
         st.addWidget(self.dl_bar)
 
         self.btn_dl_asr = PrimaryPushButton(
-            FIF.DOWNLOAD, "Download Selected Speech + Speaker ID Models", stt_card
+            FIF.DOWNLOAD, "Download Auto-Selected Speech + Speaker ID AI", stt_card
         )
         self.btn_dl_asr.clicked.connect(self.ctrl.download_selected_model)
         st.addWidget(self.btn_dl_asr)
         root.addWidget(stt_card)
 
-        # Section 2: Summarizer Engine (NVIDIA Nemotron 4B Offline + NIM/Ollama/Gemini/Groq)
+        # Section 2: Summarizer Engine (NVIDIA Nemotron 3 Ultra NIM + Nemotron 3 Nano 4B Offline)
         ai_card = CardWidget(body)
         ai = QVBoxLayout(ai_card)
         ai.setContentsMargins(16, 14, 16, 14)
         ai.setSpacing(8)
-        ai.addWidget(StrongBodyLabel("2. AI Summarizer & NVIDIA Nemotron 4 / Cloud API", ai_card))
+        ai.addWidget(StrongBodyLabel("2. AI Summarizer & NVIDIA Nemotron 3 Ultra / Offline AI", ai_card))
 
-        self.cmb_local_llm = ComboBox(ai_card)
-        self._llm_preset_order = list(LLM_PRESETS.keys())
-        for p in self._llm_preset_order:
-            spec = LLM_PRESETS[p]
-            ready = "Installed" if self.ctrl.model_manager.is_llm_ready(p) else spec.size_label
-            self.cmb_local_llm.addItem(f"{spec.display_name} [{ready}]")
-        self.cmb_local_llm.setCurrentIndex(
-            self._llm_preset_order.index(self.ctrl.settings.local_llm_preset)
+        llm_spec = LLM_PRESETS[self.ctrl.settings.local_llm_preset]
+        llm_ready = "Installed & Ready Offline" if self.ctrl.model_manager.is_llm_ready(self.ctrl.settings.local_llm_preset) else f"Optional ({llm_spec.size_label})"
+        ai.addWidget(
+            BodyLabel(
+                f"Auto-Selected Cloud Top Model: NVIDIA Nemotron 3 Ultra (550B NIM)  •  Offline Local: {llm_spec.display_name} [{llm_ready}]",
+                ai_card,
+            )
         )
-        self.cmb_local_llm.currentIndexChanged.connect(self._on_llm_preset_changed)
-        ai.addWidget(self.cmb_local_llm)
 
         self.llm_desc = CaptionLabel(
-            LLM_PRESETS[self.ctrl.settings.local_llm_preset].subtitle, ai_card
+            f"{llm_spec.subtitle} Automatically writes 4 Markdown files including explaination.md with visual PNG workflow diagrams.",
+            ai_card,
         )
         self.llm_desc.setWordWrap(True)
         ai.addWidget(self.llm_desc)
@@ -120,7 +120,7 @@ class ModelsPage(QWidget):
         ai.addWidget(self.llm_dl_bar)
 
         self.btn_dl_llm = PrimaryPushButton(
-            FIF.DOWNLOAD, "Download Offline Summarizer LLM (NVIDIA Nemotron 4B)", ai_card
+            FIF.DOWNLOAD, f"Download Offline AI ({llm_spec.display_name})", ai_card
         )
         self.btn_dl_llm.clicked.connect(self.ctrl.download_selected_llm_model)
         ai.addWidget(self.btn_dl_llm)
@@ -136,7 +136,7 @@ class ModelsPage(QWidget):
         ai.addWidget(self.cmb_llm)
 
         self.ed_nvidia = PasswordLineEdit(ai_card)
-        self.ed_nvidia.setPlaceholderText("Optional Free NVIDIA NIM API Key (build.nvidia.com — Nemotron Cloud)")
+        self.ed_nvidia.setPlaceholderText("Optional Free NVIDIA NIM API Key (build.nvidia.com — Nemotron 3 Ultra 550B)")
         self.ed_nvidia.setText(self.ctrl.settings.nvidia_api_key)
         self.ed_nvidia.textChanged.connect(lambda v: self.ctrl.update_settings(nvidia_api_key=v.strip()))
         ai.addWidget(self.ed_nvidia)
@@ -233,16 +233,6 @@ class ModelsPage(QWidget):
         ctrl.download_progress_changed.connect(self._on_dl)
         ctrl.llm_download_progress_changed.connect(self._on_llm_dl)
         ctrl.state_changed.connect(self._refresh)
-
-    def _on_asr_changed(self, idx: int) -> None:
-        preset = self._preset_order[idx]
-        self.asr_desc.setText(ASR_PRESETS[preset].subtitle)
-        self.ctrl.update_settings(asr_preset=preset)
-
-    def _on_llm_preset_changed(self, idx: int) -> None:
-        preset = self._llm_preset_order[idx]
-        self.llm_desc.setText(LLM_PRESETS[preset].subtitle)
-        self.ctrl.update_settings(local_llm_preset=preset)
 
     def _on_dl(self, p: float, msg: str) -> None:
         self.dl_bar.show()

@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
@@ -54,6 +55,35 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
                     ),
                   ),
                   TextButton.icon(
+                    onPressed: () async {
+                      final picked = await FilePicker.pickFile(type: FileType.any);
+                      final path = picked?.path;
+                      if (path == null) return;
+                      try {
+                        final rec = await c.createFromNotesMarkdown(path);
+                        if (context.mounted) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => MeetingDetailScreen(
+                                record: rec,
+                                coordinator: c,
+                                initialTabIndex: 3,
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('$e')),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('Notes (.md) -> Explain'),
+                  ),
+                  TextButton.icon(
                     onPressed: c.meetings.isEmpty
                         ? null
                         : () async {
@@ -88,7 +118,7 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
                     padding: const EdgeInsets.all(24),
                     child: Text(
                       c.meetings.isEmpty
-                          ? 'No meetings saved yet.\nEvery completed meeting creates a dedicated folder with 3 Markdown files.'
+                          ? 'No meetings saved yet.\nEvery completed session creates 4 Markdown files + visual explaination.md.'
                           : 'No meetings match "$_query".',
                       textAlign: TextAlign.center,
                     ),

@@ -5,11 +5,13 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
+import 'diagram_generator.dart';
 
 class MeetingStorageService {
   static const String fileFullNotes = '01_Full_Meeting_Notes.md';
   static const String fileSummary = '02_Meeting_Summary.md';
   static const String fileHighlights = '03_Important_Points_And_Todos.md';
+  static const String fileExplanation = 'explaination.md';
   static const String fileMeta = 'meeting_meta.json';
 
   Future<Directory> resolveMeetingsRoot({String customRoot = ''}) async {
@@ -251,6 +253,30 @@ class MeetingStorageService {
       ),
     );
 
+    // 4) Visual workflow diagrams + explaination.md
+    final diagrams = await DiagramGenerator.generateClassDiagrams(
+      targetDir: targetDir,
+      title: analysis.meetingTitle,
+      topics: analysis.topicExplanations,
+      speakers: resolvedSpeakers,
+      segments: segments,
+      isVideo: noteMode == 'video',
+    );
+    final explanationFile =
+        File('${targetDir.path}${Platform.pathSeparator}$fileExplanation');
+    await explanationFile.writeAsString(
+      _buildExplanationMarkdown(
+        title: analysis.meetingTitle,
+        startedAt: startedAt,
+        durationSeconds: durationSeconds,
+        analysis: analysis,
+        speakers: resolvedSpeakers,
+        workflowImageRel: diagrams.workflowImageRel,
+        speakerImageRel: diagrams.speakerImageRel,
+        noteMode: noteMode,
+      ),
+    );
+
     final record = MeetingRecord(
       id: targetDir.uri.pathSegments.where((s) => s.isNotEmpty).last,
       title: analysis.meetingTitle,
@@ -264,6 +290,7 @@ class MeetingStorageService {
       fullNotesPath: fullNotesFile.path,
       summaryPath: summaryFile.path,
       highlightsPath: highlightsFile.path,
+      explanationPath: explanationFile.path,
       noteMode: noteMode,
       audioWavPath: finalWavPath,
       segments: segments,
@@ -291,6 +318,9 @@ class MeetingStorageService {
         'actionItems': analysis.actionItems,
         'risksAndBlockers': analysis.risksAndBlockers,
         'engineUsed': analysis.engineUsed,
+        'classOverview': analysis.classOverview,
+        'topicExplanations':
+            analysis.topicExplanations.map((e) => e.toJson()).toList(),
       };
     }
     final metaFile = File('${targetDir.path}${Platform.pathSeparator}$fileMeta');
@@ -362,6 +392,10 @@ class MeetingStorageService {
         if (rawAn != null) {
           List<String> sl(String k) =>
               (rawAn[k] as List<dynamic>? ?? []).map((e) => e.toString()).toList();
+          final parsedExplanations = (rawAn['topicExplanations'] as List<dynamic>? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(TopicExplanation.fromJson)
+              .toList();
           analysis = MeetingAnalysisResult(
             meetingTitle: rawAn['meetingTitle'] as String? ?? record.title,
             folderSlug: rawAn['folderSlug'] as String? ?? record.folderName,
@@ -372,6 +406,8 @@ class MeetingStorageService {
             actionItems: sl('actionItems'),
             risksAndBlockers: sl('risksAndBlockers'),
             engineUsed: rawAn['engineUsed'] as String? ?? record.engineUsed,
+            classOverview: rawAn['classOverview'] as String? ?? '',
+            topicExplanations: parsedExplanations,
           );
         }
       } catch (_) {}
@@ -409,6 +445,22 @@ class MeetingStorageService {
           .map((r) => _replaceSpeakerTokens(r, oldToNew))
           .toList(),
       engineUsed: analysis.engineUsed,
+      classOverview: _replaceSpeakerTokens(analysis.classOverview, oldToNew),
+      topicExplanations: analysis.topicExplanations
+          .map(
+            (te) => TopicExplanation(
+              topic: _replaceSpeakerTokens(te.topic, oldToNew),
+              timestampRange: te.timestampRange,
+              simpleMeaning: _replaceSpeakerTokens(te.simpleMeaning, oldToNew),
+              howSpeakerExplained:
+                  _replaceSpeakerTokens(te.howSpeakerExplained, oldToNew),
+              realExample: _replaceSpeakerTokens(te.realExample, oldToNew),
+              workflowSteps: te.workflowSteps
+                  .map((w) => _replaceSpeakerTokens(w, oldToNew))
+                  .toList(),
+            ),
+          )
+          .toList(),
     );
 
     return saveFinalMeeting(
@@ -452,10 +504,17 @@ class MeetingStorageService {
         final metaFile = File('${entity.path}${Platform.pathSeparator}$fileMeta');
         if (await metaFile.exists()) {
           try {
-            final raw = await metaFile.readAsString();
-            final rec = MeetingRecord.fromJson(
-              jsonDecode(raw) as Map<String, dynamic>,
-            );
+            final rawMap =
+                jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
+            if ((rawMap['explanationPath'] as String? ?? '').isEmpty) {
+              final expFile = File(
+                '${entity.path}${Platform.pathSeparator}$fileExplanation',
+              );
+              if (await expFile.exists()) {
+                rawMap['explanationPath'] = expFile.path;
+              }
+            }
+            final rec = MeetingRecord.fromJson(rawMap);
             records.add(rec);
           } catch (_) {}
         }
@@ -647,6 +706,184 @@ class MeetingStorageService {
     return buf.toString();
   }
 
+  String _buildExplanationMarkdown({
+    required String title,
+    required DateTime startedAt,
+    required int durationSeconds,
+    required MeetingAnalysisResult analysis,
+    required Map<String, SpeakerProfile> speakers,
+    required String workflowImageRel,
+    required String speakerImageRel,
+    String noteMode = 'meeting',
+  }) {
+    final isVideo = noteMode == 'video';
+    final spkNames = speakers.entries
+        .where((e) => e.key != uncertainSpeakerId)
+        .map((e) => e.value.displayName)
+        .toList();
+
+    final buf = StringBuffer()
+      ..writeln('# $title — Complete Simple Explanation & Class Workflows')
+      ..writeln()
+      ..writeln('- **Date:** ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt)}')
+      ..writeln('- **Duration:** ${_formatDuration(durationSeconds)}')
+      ..writeln(
+        '- **Mode:** ${isVideo ? 'Video / Class Note-Taker' : 'Live Class & Meeting Explanation'}',
+      )
+      ..writeln('- **AI Engine:** ${analysis.engineUsed}')
+      ..writeln(
+        '- **Topics Covered:** ${maxInt(analysis.topicExplanations.length, analysis.topicsDiscussed.length)}',
+      );
+    if (!isVideo && spkNames.isNotEmpty) {
+      buf.writeln('- **Speakers / Instructors:** ${spkNames.join(', ')}');
+    }
+
+    final overview = analysis.classOverview.trim().isNotEmpty
+        ? analysis.classOverview.trim()
+        : analysis.executiveSummary;
+
+    buf
+      ..writeln()
+      ..writeln('---')
+      ..writeln()
+      ..writeln('## Simple Class Overview (In Plain Words)')
+      ..writeln()
+      ..writeln(overview)
+      ..writeln()
+      ..writeln('---')
+      ..writeln()
+      ..writeln('## Visual Class Concept Workflow')
+      ..writeln()
+      ..writeln('![Complete Class Workflow]($workflowImageRel)')
+      ..writeln()
+      ..writeln('### End-to-End Concept Flow (Mermaid Diagram)')
+      ..writeln()
+      ..writeln('```mermaid')
+      ..writeln('flowchart LR');
+
+    final topics = analysis.topicExplanations;
+    if (topics.isNotEmpty) {
+      for (var i = 0; i < topics.length; i++) {
+        final safeTopic = topics[i].topic.replaceAll('"', "'");
+        buf.writeln(
+          '    T${i + 1}["${i + 1}. $safeTopic (${topics[i].timestampRange})"]',
+        );
+        if (i > 0) {
+          buf.writeln('    T$i --> T${i + 1}');
+        }
+      }
+    } else {
+      buf.writeln(
+        '    T1["Class Core Overview"] --> T2["Key Takeaways & Action Steps"]',
+      );
+    }
+
+    buf
+      ..writeln('```')
+      ..writeln()
+      ..writeln('---')
+      ..writeln()
+      ..writeln(
+        isVideo
+            ? '## How the Instructor Explained the Class'
+            : '## How the Speakers Explained Each Part',
+      )
+      ..writeln()
+      ..writeln('![How the Speaker Explained the Class]($speakerImageRel)')
+      ..writeln()
+      ..writeln('---')
+      ..writeln()
+      ..writeln(
+        '## All Topics Explained Simply (With Examples & Step-by-Step Workflows)',
+      )
+      ..writeln();
+
+    if (topics.isEmpty) {
+      for (var i = 0; i < analysis.topicsDiscussed.length; i++) {
+        buf
+          ..writeln('### ${i + 1}. ${analysis.topicsDiscussed[i]}')
+          ..writeln()
+          ..writeln('- **Simple Meaning:** ${analysis.executiveSummary}')
+          ..writeln();
+      }
+    } else {
+      final coveredLower = topics.map((e) => e.topic.toLowerCase()).toList();
+      for (var i = 0; i < topics.length; i++) {
+        final te = topics[i];
+        buf
+          ..writeln('### ${i + 1}. ${te.topic} (`${te.timestampRange}`)')
+          ..writeln()
+          ..writeln('- **In Simple Words:** ${te.simpleMeaning}')
+          ..writeln('- **How It Was Explained in Class:** ${te.howSpeakerExplained}')
+          ..writeln('- **Worked / Real-World Example:** ${te.realExample}');
+        if (te.workflowSteps.isNotEmpty) {
+          buf.writeln('- **Step-by-Step Workflow:**');
+          for (var s = 0; s < te.workflowSteps.length; s++) {
+            buf.writeln('  ${s + 1}. ${te.workflowSteps[s]}');
+          }
+        }
+        buf.writeln();
+      }
+
+      final extraTopics = analysis.topicsDiscussed
+          .where(
+            (t) => !coveredLower.any(
+              (c) => t.toLowerCase().contains(c) || c.contains(t.toLowerCase()),
+            ),
+          )
+          .toList();
+      if (extraTopics.isNotEmpty) {
+        buf
+          ..writeln('### Additional Supporting Topics Covered')
+          ..writeln();
+        for (final t in extraTopics) {
+          buf.writeln('- **$t**');
+        }
+        buf.writeln();
+      }
+    }
+
+    buf
+      ..writeln('---')
+      ..writeln()
+      ..writeln(
+        isVideo
+            ? '## Key Principles & Outcomes'
+            : '## Decisions & Key Takeaways',
+      )
+      ..writeln();
+    final outcomes = analysis.decisionsMade.isNotEmpty
+        ? analysis.decisionsMade
+        : analysis.importantPoints;
+    for (final d in outcomes) {
+      buf.writeln('- $d');
+    }
+
+    buf
+      ..writeln()
+      ..writeln('## Practice & Next Steps (Workflow Checklist)')
+      ..writeln();
+    if (analysis.actionItems.isEmpty) {
+      buf.writeln('- [ ] Review the class workflow above and practice key concepts.');
+    } else {
+      for (final item in analysis.actionItems) {
+        buf.writeln('- [ ] $item');
+      }
+    }
+
+    if (analysis.risksAndBlockers.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('## Common Pitfalls & Watch-Outs')
+        ..writeln();
+      for (final r in analysis.risksAndBlockers) {
+        buf.writeln('- $r');
+      }
+    }
+
+    return buf.toString();
+  }
+
   static String _formatDuration(int seconds) {
     final h = seconds ~/ 3600;
     final m = (seconds % 3600) ~/ 60;
@@ -658,4 +895,186 @@ class MeetingStorageService {
   }
 
   static int maxInt(int a, int b) => a > b ? a : b;
+
+  /// Parses an uploaded Full Notes / Markdown file into timestamped
+  /// [TranscriptSegment] entries and inferred [SpeakerProfile] speakers.
+  static ({
+    String titleHint,
+    List<TranscriptSegment> segments,
+    Map<String, SpeakerProfile> speakers,
+    String noteMode,
+  }) parseNotesMarkdownSegments(
+    String rawMd, {
+    DateTime? startedAt,
+  }) {
+    final baseDt = startedAt ?? DateTime.now();
+    var titleHint = '';
+    var noteMode = 'meeting';
+    final segments = <TranscriptSegment>[];
+    final speakerIds = <String, String>{};
+    final speakers = <String, SpeakerProfile>{};
+
+    final tsSpkRe = RegExp(
+      r'^(?:[-*]\s*)?(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s+(?:\*\*)?([^:*\n]{1,48}):(?:\*\*)?\s*(.+)$',
+    );
+    final tsOnlyRe = RegExp(
+      r'^(?:[-*]\s*)?(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s+(.+)$',
+    );
+
+    double parseOffset(String clock) {
+      final parts = clock.split(':').map((x) => int.tryParse(x) ?? 0).toList();
+      if (parts.length == 3) {
+        return (parts[0] * 3600 + parts[1] * 60 + parts[2]).toDouble();
+      }
+      if (parts.length == 2) {
+        return (parts[0] * 60 + parts[1]).toDouble();
+      }
+      return 0.0;
+    }
+
+    String getSpeakerId(String label) {
+      final clean = label.trim().isEmpty ? 'Person 1' : label.trim();
+      if (!speakerIds.containsKey(clean)) {
+        final nextNum = speakerIds.length + 1;
+        final sid = 'spk_$nextNum';
+        speakerIds[clean] = sid;
+        speakers[sid] = SpeakerProfile(
+          speakerId: sid,
+          defaultLabel: clean,
+          customName: clean.startsWith('Person ') ? '' : clean,
+          colorArgb: speakerColorForIndex(nextNum),
+        );
+      }
+      return speakerIds[clean]!;
+    }
+
+    var sawTsOnly = false;
+    for (final rawLine in rawMd.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line == '---') continue;
+
+      if (line.startsWith('# ')) {
+        if (titleHint.isEmpty) {
+          titleHint = line
+              .substring(2)
+              .trim()
+              .replaceFirst(
+                RegExp(
+                  r'\s+[—-]\s+(?:Full Meeting Notes|Complete Video Notes|Meeting Summary).*$',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .trim();
+        }
+        continue;
+      }
+
+      if (line.toLowerCase().contains('mode:') &&
+          line.toLowerCase().contains('video')) {
+        noteMode = 'video';
+        continue;
+      }
+
+      if (line.startsWith('- **') &&
+          const [
+            'Started:**',
+            'Ended:**',
+            'Duration:**',
+            'AI Engine:**',
+            'Speakers Detected:**',
+            'Total Segments:**',
+            'Mode:**',
+            'Date:**',
+          ].any(line.contains)) {
+        continue;
+      }
+
+      if (line.startsWith('## ')) {
+        final low = line.toLowerCase();
+        if (low.contains('continuous video notes') ||
+            low.contains('continuous notes') ||
+            low.contains('speaker breakdown')) {
+          break;
+        }
+        if (low.contains('complete transcript') ||
+            low.contains('timestamped video notes') ||
+            low.contains('chronological transcript')) {
+          continue;
+        }
+      }
+
+      final mSpk = tsSpkRe.firstMatch(line);
+      if (mSpk != null) {
+        final offset = parseOffset(mSpk.group(1)!);
+        final spLabel = mSpk.group(2)!.trim();
+        final txt = mSpk.group(3)!.trim();
+        if (txt.isNotEmpty) {
+          final sid = getSpeakerId(spLabel);
+          segments.add(
+            TranscriptSegment(
+              timestamp: baseDt.add(Duration(seconds: offset.round())),
+              source: 'file',
+              speakerId: sid,
+              speakerLabel: spLabel,
+              text: txt,
+              offsetSeconds: offset,
+            ),
+          );
+        }
+        continue;
+      }
+
+      final mTs = tsOnlyRe.firstMatch(line);
+      if (mTs != null) {
+        sawTsOnly = true;
+        final offset = parseOffset(mTs.group(1)!);
+        final txt = mTs.group(2)!.trim();
+        if (txt.isNotEmpty) {
+          segments.add(
+            TranscriptSegment(
+              timestamp: baseDt.add(Duration(seconds: offset.round())),
+              source: noteMode == 'video' ? 'video' : 'file',
+              speakerId: 'spk_1',
+              speakerLabel: noteMode == 'video' ? '' : 'Speaker 1',
+              text: txt,
+              offsetSeconds: offset,
+            ),
+          );
+        }
+        continue;
+      }
+
+      var cleanLine = line
+          .replaceFirst(RegExp(r'^#{2,6}\s+'), '')
+          .replaceFirst(RegExp(r'^[-*]\s+'), '')
+          .replaceAll('**', '')
+          .trim();
+      if (cleanLine.length >= 8 &&
+          !cleanLine.toLowerCase().startsWith('no speech content')) {
+        final offset = (segments.length * 20).toDouble();
+        segments.add(
+          TranscriptSegment(
+            timestamp: baseDt.add(Duration(seconds: offset.round())),
+            source: 'file',
+            speakerId: 'spk_1',
+            speakerLabel: noteMode == 'video' ? '' : 'Speaker 1',
+            text: cleanLine,
+            offsetSeconds: offset,
+          ),
+        );
+      }
+    }
+
+    if (sawTsOnly && speakerIds.isEmpty) {
+      noteMode = 'video';
+      speakers.clear();
+    }
+    return (
+      titleHint: titleHint,
+      segments: segments,
+      speakers: speakers,
+      noteMode: noteMode,
+    );
+  }
 }

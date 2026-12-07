@@ -59,6 +59,7 @@ class SpeakerDiarizer {
   static const double _mergeClusterMin = 0.48;
   static const double _mergeCentroidMin = 0.52;
   static const double _shortMatchMin = 0.36;
+  static const double _turnChangeSim = 0.36;
 
   static const int _minFirstSpeakerVoiced = 12000; // 0.75s
   static const int _minNewSpeakerVoiced = 30400; // 1.90s
@@ -251,6 +252,109 @@ class SpeakerDiarizer {
     return normalizeEmbedding(vec);
   }
 
+  /// Splits a long speech segment (>= 3.6s) at true non-overlapping speaker
+  /// boundaries using cached half-stride 1.5s sliding windows.
+  static Future<List<Float32List>> splitOnSpeakerChanges(
+    Float32List samples, {
+    Future<Float32List?> Function(Float32List chunk)? neuralEmbedder,
+  }) async {
+    const minLen = 57600; // 3.6s @ 16kHz
+    if (samples.length < minLen) return [samples];
+
+    const win = 24000; // 1.5s
+    const step = 12000; // 0.75s (k and k+2 are adjacent non-overlapping windows)
+    const minTurn = 24000; // 1.5s
+    final useNeural = neuralEmbedder != null;
+    final turnSim = useNeural ? _turnChangeSim : 0.72;
+
+    final winEmbs = <({int pos, Float32List? emb})>[];
+    for (var pos = 0; pos + win <= samples.length; pos += step) {
+      final chunk = Float32List.sublistView(samples, pos, pos + win);
+      final prep = prepareSpeechForEmbedding(chunk);
+      Float32List? emb;
+      if (prep.rms >= _minCleanRms && prep.trimmed.length >= sampleRate) {
+        if (useNeural) {
+          final raw = await neuralEmbedder(prep.trimmed);
+          if (raw != null) emb = normalizeEmbedding(raw);
+        } else {
+          emb = fallbackAcousticEmbedding(prep.trimmed);
+        }
+      }
+      winEmbs.add((pos: pos, emb: emb));
+    }
+
+    final boundaries = <({int pos, double cos})>[];
+    for (var idx = 0; idx + 2 < winEmbs.length; idx++) {
+      final el = winEmbs[idx].emb;
+      final er = winEmbs[idx + 2].emb;
+      if (el != null && er != null) {
+        final cos = _dot(el, er);
+        if (cos < turnSim) {
+          boundaries.add((pos: winEmbs[idx + 2].pos, cos: cos));
+        }
+      }
+    }
+    if (boundaries.isEmpty) return [samples];
+
+    final splitPoints = <int>[];
+    var lastCut = 0;
+    var idx = 0;
+    while (idx < boundaries.length) {
+      var bestPos = boundaries[idx].pos;
+      var bestCos = boundaries[idx].cos;
+      var j = idx + 1;
+      while (j < boundaries.length &&
+          boundaries[j].pos - boundaries[idx].pos <= 22400 /* 1.4s */) {
+        if (boundaries[j].cos < bestCos) {
+          bestPos = boundaries[j].pos;
+          bestCos = boundaries[j].cos;
+        }
+        j++;
+      }
+      idx = j;
+      if (bestPos - lastCut >= minTurn && samples.length - bestPos >= minTurn) {
+        final searchLo = math.max(lastCut + minTurn, bestPos - 5600);
+        final searchHi = math.min(samples.length - minTurn, bestPos + 5600);
+        final splitPos = _findQuietestSample(samples, searchLo, searchHi);
+        splitPoints.add(splitPos);
+        lastCut = splitPos;
+      }
+    }
+    if (splitPoints.isEmpty) return [samples];
+
+    final chunks = <Float32List>[];
+    var prev = 0;
+    for (final sp in splitPoints) {
+      if (sp - prev >= 3200) {
+        chunks.add(Float32List.sublistView(samples, prev, sp));
+      }
+      prev = sp;
+    }
+    if (samples.length - prev >= 3200) {
+      chunks.add(Float32List.sublistView(samples, prev, samples.length));
+    }
+    return chunks.isNotEmpty ? chunks : [samples];
+  }
+
+  static int _findQuietestSample(Float32List samples, int lo, int hi) {
+    if (hi - lo <= 320) return (lo + hi) ~/ 2;
+    const frame = 320;
+    var bestPos = (lo + hi) ~/ 2;
+    var bestE = double.infinity;
+    for (var idx = lo; idx < hi - frame; idx += frame ~/ 2) {
+      double e = 0.0;
+      for (var k = 0; k < frame; k++) {
+        final v = samples[idx + k];
+        e += v * v;
+      }
+      if (e < bestE) {
+        bestE = e;
+        bestPos = idx + frame ~/ 2;
+      }
+    }
+    return bestPos;
+  }
+
   static ({double score, double cSim, double maxEx}) _clusterScore(
     Float32List emb,
     _SpeakerCluster cl,
@@ -372,7 +476,7 @@ class SpeakerDiarizer {
   /// Post-meeting global agglomerative clustering eliminating duplicate speaker labels
   /// and renumbering active speakers sequentially (Person 1, Person 2, ...).
   Map<String, SpeakerProfile> reclusterSegments(List<TranscriptSegment> segments) {
-    if (segments.isEmpty || _observations.isEmpty || _clusters.isEmpty) {
+    if (segments.isEmpty || _observations.isEmpty) {
       return profiles;
     }
     final remapped = _runGlobalRecluster(segments.length);
@@ -402,6 +506,73 @@ class SpeakerDiarizer {
         groups.putIfAbsent(obs.speakerId, () => []).add(obs);
       }
     }
+
+    // Recover recurring distinct voices gated as Uncertain during noisy/short turns
+    var promoIdx = 0;
+    final uncertainCandidates = [
+      for (var i = 0; i < n; i++)
+        if (_observations[i].speakerId == uncertainSpeakerId &&
+            !_observations[i].noisy &&
+            _observations[i].voicedSamples >= 21600 /* 1.35s */ &&
+            _observations[i].rms >= 0.011)
+          _observations[i],
+    ];
+    final promoMinSim = isNeural ? 0.56 : 0.80;
+
+    Float32List avgOfList(List<_SessionObs> obsList) {
+      final dim = obsList.first.embedding.length;
+      final sum = Float64List(dim);
+      for (final o in obsList) {
+        for (var d = 0; d < dim; d++) {
+          sum[d] += o.embedding[d];
+        }
+      }
+      final avg = Float32List(dim);
+      for (var d = 0; d < dim; d++) {
+        avg[d] = (sum[d] / obsList.length).toDouble();
+      }
+      return normalizeEmbedding(avg) ?? obsList.first.embedding;
+    }
+
+    for (final uObs in uncertainCandidates) {
+      var nearExisting = false;
+      for (final gList in groups.values) {
+        final cg = avgOfList(gList);
+        if (_dot(uObs.embedding, cg) >= assignMin + 0.04) {
+          nearExisting = true;
+          break;
+        }
+      }
+      if (nearExisting) continue;
+      var placed = false;
+      for (final entry in groups.entries) {
+        if (entry.key.startsWith('spk_promo_')) {
+          final cp = avgOfList(entry.value);
+          if (_dot(uObs.embedding, cp) >= promoMinSim) {
+            entry.value.add(uObs);
+            placed = true;
+            break;
+          }
+        }
+      }
+      if (!placed) {
+        promoIdx++;
+        groups['spk_promo_$promoIdx'] = [uObs];
+      }
+    }
+
+    final hasEstablished =
+        groups.keys.any((k) => !k.startsWith('spk_promo_'));
+    for (final k in List<String>.from(groups.keys)) {
+      if (k.startsWith('spk_promo_')) {
+        final pts = groups[k]!;
+        final totalVoiced = pts.fold<int>(0, (sum, o) => sum + o.voicedSamples);
+        if (hasEstablished && pts.length < 2 && totalVoiced < 35200 /* 2.2s */) {
+          groups.remove(k);
+        }
+      }
+    }
+
     if (groups.isEmpty) {
       return (assignments: const [], profiles: profiles);
     }

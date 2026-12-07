@@ -52,13 +52,13 @@ LLAMA_CPP_SERVER_URL = (
 )
 
 LLM_PRESETS: dict[LocalLlmPreset, LocalLlmSpec] = {
-    LocalLlmPreset.NEMOTRON_4_MINI_4B: LocalLlmSpec(
-        preset=LocalLlmPreset.NEMOTRON_4_MINI_4B,
-        display_name="NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)",
-        subtitle="NVIDIA's compact 4B model (~2.57 GB GGUF) — summarizes entire meetings & writes key points 100% offline.",
-        size_label="2.57 GB",
-        download_url="https://huggingface.co/bartowski/Nemotron-Mini-4B-Instruct-GGUF/resolve/main/Nemotron-Mini-4B-Instruct-Q4_K_M.gguf",
-        file_name="Nemotron-Mini-4B-Instruct-Q4_K_M.gguf",
+    LocalLlmPreset.NEMOTRON_3_NANO_4B: LocalLlmSpec(
+        preset=LocalLlmPreset.NEMOTRON_3_NANO_4B,
+        display_name="NVIDIA Nemotron 3 Nano 4B (Offline Q4_K_M)",
+        subtitle="Official NVIDIA Nemotron 3 4B GGUF (~2.64 GB) — writes beginner-friendly summaries, class explanations & key points 100% offline.",
+        size_label="2.64 GB",
+        download_url="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF/resolve/main/NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf",
+        file_name="NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf",
     ),
     LocalLlmPreset.QWEN25_15B: LocalLlmSpec(
         preset=LocalLlmPreset.QWEN25_15B,

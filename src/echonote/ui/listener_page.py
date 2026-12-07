@@ -48,7 +48,7 @@ class ListenerPage(QWidget):
         title_box.addWidget(TitleLabel("Live Meeting Listener", self))
         title_box.addWidget(
             CaptionLabel(
-                "Offline neural speech-to-text with automatic voice speaker diarization and 3-file Markdown notes.",
+                "Offline neural speech-to-text with automatic voice speaker diarization and 4-file Markdown notes & workflows.",
                 self,
             )
         )
@@ -75,9 +75,9 @@ class ListenerPage(QWidget):
         self.setup_progress.hide()
         sc_btns = QHBoxLayout()
         self.btn_download = PrimaryPushButton(
-            FIF.DOWNLOAD, "Download Free Speech Model", self.setup_card
+            FIF.DOWNLOAD, "Download Top Offline Speech AI", self.setup_card
         )
-        self.btn_models = PushButton(FIF.SETTING, "All AI & Model Options", self.setup_card)
+        self.btn_models = PushButton(FIF.SETTING, "AI & Storage Settings", self.setup_card)
         sc_btns.addWidget(self.btn_download)
         sc_btns.addWidget(self.btn_models)
         sc_btns.addStretch(1)
@@ -135,7 +135,7 @@ class ListenerPage(QWidget):
         vb_lay.setContentsMargins(0, 0, 0, 0)
         vb_lay.setSpacing(8)
         self.url_input = LineEdit(self.video_bar)
-        self.url_input.setPlaceholderText("Paste YouTube or video URL (https://...) to generate 3 note files...")
+        self.url_input.setPlaceholderText("Paste YouTube or video URL (https://...) to generate 4 note files + explaination.md...")
         self.url_input.setClearButtonEnabled(True)
         self.btn_from_url = PrimaryPushButton(FIF.LINK, "Notes from URL", self.video_bar)
         self.btn_from_video = PushButton(FIF.VIDEO, "Open Video File", self.video_bar)
@@ -179,12 +179,14 @@ class ListenerPage(QWidget):
         self.btn_stop = PrimaryPushButton(FIF.SAVE, "Stop & Save Notes", self.hero_card)
         self.btn_tray = PushButton(FIF.MINIMIZE, "Hide to Tray", self.hero_card)
         self.btn_import = PushButton(FIF.FOLDER_ADD, "Transcribe .WAV", self.hero_card)
+        self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", self.hero_card)
 
         btn_row.addWidget(self.btn_start)
         btn_row.addWidget(self.btn_pause)
         btn_row.addWidget(self.btn_stop)
         btn_row.addWidget(self.btn_tray)
         btn_row.addWidget(self.btn_import)
+        btn_row.addWidget(self.btn_upload_notes)
         btn_row.addStretch(1)
         hc.addLayout(btn_row)
 
@@ -228,6 +230,7 @@ class ListenerPage(QWidget):
         self.btn_stop.clicked.connect(self.ctrl.stop_and_save_async)
         self.btn_tray.clicked.connect(self._hide_to_tray_cb)
         self.btn_import.clicked.connect(self._pick_media)
+        self.btn_upload_notes.clicked.connect(self._pick_notes_markdown)
         self.btn_from_url.clicked.connect(self._import_video_url)
         self.btn_from_video.clicked.connect(self._pick_media)
         self.url_input.returnPressed.connect(self._import_video_url)
@@ -265,6 +268,16 @@ class ListenerPage(QWidget):
         if path:
             self.ctrl.import_media_async(path)
 
+    def _pick_notes_markdown(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Upload Full Notes (.md) to Create explaination.md",
+            "",
+            "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
+        )
+        if path:
+            self.ctrl.create_from_notes_markdown_async(path)
+
     def _import_video_url(self) -> None:
         url = self.url_input.text().strip()
         if not url:
@@ -296,9 +309,9 @@ class ListenerPage(QWidget):
         if not self.ctrl.is_downloading:
             self.setup_progress.hide()
             self.setup_desc.setText(
-                f"Selected: {spec.display_name} ({spec.size_label}) + 38 MB NVIDIA TitaNet Speaker ID."
+                f"Auto-Selected Top Stack: {spec.display_name} ({spec.size_label}) + 97 MB NVIDIA NeMo TitaNet-Large Speaker ID."
             )
-            self.btn_download.setText(f"Download Models ({spec.size_label})")
+            self.btn_download.setText(f"Download Offline Speech AI ({spec.size_label})")
             self.btn_download.setEnabled(True)
         else:
             self.btn_download.setEnabled(False)
@@ -367,11 +380,11 @@ class ListenerPage(QWidget):
             self._apply_pill_style("#F59E0B")
         elif st == ListenerStatus.PROCESSING:
             self.status_title.setText(
-                "Generating Video Summary & 3 Note Files..."
+                "Generating Video Summary, 4 Files & Workflow Diagrams..."
                 if is_video
-                else "Generating Summary & Speaker Notes..."
+                else "Analyzing Speakers, Generating 4 Files & Visual Workflows..."
             )
-            self.status_sub.setText(self.ctrl.status_banner or "Saving 3 Markdown files...")
+            self.status_sub.setText(self.ctrl.status_banner or "Saving 4 Markdown files & diagrams...")
             self.status_pill.setText("Processing")
             self._apply_pill_style("#6366F1")
 
@@ -382,6 +395,7 @@ class ListenerPage(QWidget):
         self.btn_stop.setVisible(is_active)
         self.btn_tray.setVisible(is_active)
         self.btn_import.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
+        self.btn_upload_notes.setEnabled(not is_active and st != ListenerStatus.PROCESSING)
 
         if st == ListenerStatus.PAUSED:
             self.btn_pause.setIcon(FIF.PLAY)

@@ -4,9 +4,10 @@ import json
 import re
 import shutil
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from .diagram_generator import generate_class_diagrams
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -14,6 +15,7 @@ from .models import (
     MeetingAnalysis,
     MeetingRecord,
     SpeakerProfile,
+    TopicExplanation,
     TranscriptSegment,
     default_meetings_root,
     speaker_color_for_index,
@@ -23,6 +25,7 @@ from .summarizer import SummarizerService
 FILE_FULL = "01_Full_Meeting_Notes.md"
 FILE_SUMMARY = "02_Meeting_Summary.md"
 FILE_HIGHLIGHTS = "03_Important_Points_And_Todos.md"
+FILE_EXPLANATION = "explaination.md"
 FILE_META = "meeting_meta.json"
 
 
@@ -175,6 +178,17 @@ class MeetingStorage:
         full_file = target_dir / FILE_FULL
         summary_file = target_dir / FILE_SUMMARY
         highlights_file = target_dir / FILE_HIGHLIGHTS
+        explanation_file = target_dir / FILE_EXPLANATION
+        is_video = note_mode == "video"
+
+        wf_img_rel, spk_img_rel = generate_class_diagrams(
+            target_dir=target_dir,
+            title=analysis.meeting_title,
+            topics=analysis.topic_explanations,
+            speakers=resolved_speakers,
+            segments=segments,
+            is_video=is_video,
+        )
 
         full_file.write_text(
             self._build_full_md(
@@ -201,6 +215,19 @@ class MeetingStorage:
             ),
             encoding="utf-8",
         )
+        explanation_file.write_text(
+            self._build_explanation_md(
+                title=analysis.meeting_title,
+                started=started_at,
+                duration_s=duration_s,
+                analysis=analysis,
+                speakers=resolved_speakers,
+                workflow_img_rel=wf_img_rel,
+                speaker_img_rel=spk_img_rel,
+                note_mode=note_mode,
+            ),
+            encoding="utf-8",
+        )
 
         record = MeetingRecord(
             id=target_dir.name,
@@ -215,6 +242,7 @@ class MeetingStorage:
             full_notes_path=str(full_file),
             summary_path=str(summary_file),
             highlights_path=str(highlights_file),
+            explanation_path=str(explanation_file),
             note_mode=note_mode,
             audio_wav_path=resolved_wav,
             segments=segments,
@@ -291,7 +319,32 @@ class MeetingStorage:
                 raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 raw_an = raw_meta.get("analysis")
                 if isinstance(raw_an, dict):
-                    analysis = MeetingAnalysis(**raw_an)
+                    raw_tes = raw_an.get("topic_explanations") or []
+                    parsed_tes = [
+                        TopicExplanation(
+                            topic=str(te.get("topic", "Core Topic")),
+                            timestamp_range=str(te.get("timestamp_range", "00:00")),
+                            simple_meaning=str(te.get("simple_meaning", "")),
+                            how_speaker_explained=str(te.get("how_speaker_explained", "")),
+                            real_example=str(te.get("real_example", "")),
+                            workflow_steps=[str(w) for w in (te.get("workflow_steps") or [])],
+                        )
+                        for te in raw_tes
+                        if isinstance(te, dict)
+                    ]
+                    analysis = MeetingAnalysis(
+                        meeting_title=str(raw_an.get("meeting_title", record.title)),
+                        folder_slug=str(raw_an.get("folder_slug", record.folder_name)),
+                        executive_summary=str(raw_an.get("executive_summary", "")),
+                        topics_discussed=[str(x) for x in (raw_an.get("topics_discussed") or [])],
+                        decisions_made=[str(x) for x in (raw_an.get("decisions_made") or [])],
+                        important_points=[str(x) for x in (raw_an.get("important_points") or [])],
+                        action_items=[str(x) for x in (raw_an.get("action_items") or [])],
+                        risks_and_blockers=[str(x) for x in (raw_an.get("risks_and_blockers") or [])],
+                        engine_used=str(raw_an.get("engine_used", record.engine_used)),
+                        class_overview=str(raw_an.get("class_overview", "")),
+                        topic_explanations=parsed_tes,
+                    )
             except Exception:
                 analysis = None
 
@@ -309,6 +362,18 @@ class MeetingStorage:
                 action_items=[_replace_speaker_tokens(a, old_to_new) for a in analysis.action_items],
                 risks_and_blockers=[_replace_speaker_tokens(r, old_to_new) for r in analysis.risks_and_blockers],
                 engine_used=analysis.engine_used,
+                class_overview=_replace_speaker_tokens(analysis.class_overview, old_to_new),
+                topic_explanations=[
+                    TopicExplanation(
+                        topic=_replace_speaker_tokens(te.topic, old_to_new),
+                        timestamp_range=te.timestamp_range,
+                        simple_meaning=_replace_speaker_tokens(te.simple_meaning, old_to_new),
+                        how_speaker_explained=_replace_speaker_tokens(te.how_speaker_explained, old_to_new),
+                        real_example=_replace_speaker_tokens(te.real_example, old_to_new),
+                        workflow_steps=[_replace_speaker_tokens(w, old_to_new) for w in te.workflow_steps],
+                    )
+                    for te in analysis.topic_explanations
+                ],
             )
 
         started = datetime.fromisoformat(record.started_at)
@@ -338,7 +403,14 @@ class MeetingStorage:
     @staticmethod
     def export_combined_markdown(record: MeetingRecord, dest_path: Path) -> Path:
         parts: list[str] = []
-        for p_str in (record.summary_path, record.highlights_path, record.full_notes_path):
+        for p_str in (
+            record.summary_path,
+            record.highlights_path,
+            record.explanation_path,
+            record.full_notes_path,
+        ):
+            if not p_str:
+                continue
             p = Path(p_str)
             if p.exists():
                 parts.append(p.read_text(encoding="utf-8").strip())
@@ -363,6 +435,8 @@ class MeetingStorage:
                     segs = [TranscriptSegment(**s) for s in raw.pop("segments", [])]
                     mode = raw.get("note_mode", "meeting")
                     speakers = {} if mode == "video" else self.ensure_speaker_profiles(segs, speakers)
+                    if not raw.get("explanation_path") and (d / FILE_EXPLANATION).exists():
+                        raw["explanation_path"] = str(d / FILE_EXPLANATION)
                     records.append(MeetingRecord(**raw, segments=segs, speakers=speakers))
                 except Exception:
                     pass
@@ -484,3 +558,279 @@ class MeetingStorage:
                 *(f"- {r}" for r in analysis.risks_and_blockers),
             ])
         return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _build_explanation_md(
+        title: str,
+        started: datetime,
+        duration_s: int,
+        analysis: MeetingAnalysis,
+        speakers: dict[str, SpeakerProfile],
+        workflow_img_rel: str,
+        speaker_img_rel: str,
+        note_mode: str = "meeting",
+    ) -> str:
+        is_video = note_mode == "video"
+        spk_names = [
+            p.display_name
+            for k, p in speakers.items()
+            if k != UNCERTAIN_SPEAKER_ID
+        ]
+        lines = [
+            f"# {title} — Complete Simple Explanation & Class Workflows",
+            "",
+            f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
+            f"- **Duration:** {_fmt_duration(duration_s)}",
+            f"- **Mode:** {'Video / Class Note-Taker' if is_video else 'Live Class & Meeting Explanation'}",
+            f"- **AI Engine:** {analysis.engine_used}",
+            f"- **Topics Covered:** {max(len(analysis.topic_explanations), len(analysis.topics_discussed))}",
+        ]
+        if not is_video and spk_names:
+            lines.append(f"- **Speakers / Instructors:** {', '.join(spk_names)}")
+
+        overview = analysis.class_overview.strip() or analysis.executive_summary
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## Simple Class Overview (In Plain Words)",
+            "",
+            overview,
+            "",
+            "---",
+            "",
+            "## Visual Class Concept Workflow",
+            "",
+            f"![Complete Class Workflow]({workflow_img_rel})",
+            "",
+            "### End-to-End Concept Flow (Mermaid Diagram)",
+            "",
+            "```mermaid",
+            "flowchart LR",
+        ])
+
+        topics = analysis.topic_explanations
+        if topics:
+            for idx, te in enumerate(topics):
+                safe_t = te.topic.replace('"', "'")
+                lines.append(f'    T{idx + 1}["{idx + 1}. {safe_t} ({te.timestamp_range})"]')
+                if idx > 0:
+                    lines.append(f"    T{idx} --> T{idx + 1}")
+        else:
+            lines.append('    T1["Class Core Overview"] --> T2["Key Takeaways & Action Steps"]')
+
+        lines.extend([
+            "```",
+            "",
+            "---",
+            "",
+            f"## {'How the Instructor Explained the Class' if is_video else 'How the Speakers Explained Each Part'}",
+            "",
+            f"![How the Speaker Explained the Class]({speaker_img_rel})",
+            "",
+            "---",
+            "",
+            "## All Topics Explained Simply (With Examples & Step-by-Step Workflows)",
+            "",
+        ])
+
+        if not topics:
+            for idx, t in enumerate(analysis.topics_discussed, 1):
+                lines.extend([
+                    f"### {idx}. {t}",
+                    "",
+                    f"- **Simple Meaning:** {analysis.executive_summary}",
+                    "",
+                ])
+        else:
+            covered_lower = [te.topic.lower() for te in topics]
+            for idx, te in enumerate(topics, 1):
+                lines.extend([
+                    f"### {idx}. {te.topic} (`{te.timestamp_range}`)",
+                    "",
+                    f"- **In Simple Words:** {te.simple_meaning}",
+                    f"- **How It Was Explained in Class:** {te.how_speaker_explained}",
+                    f"- **Worked / Real-World Example:** {te.real_example}",
+                ])
+                if te.workflow_steps:
+                    lines.append("- **Step-by-Step Workflow:**")
+                    for s_idx, step in enumerate(te.workflow_steps, 1):
+                        lines.append(f"  {s_idx}. {step}")
+                lines.append("")
+
+            extra_topics = [
+                t
+                for t in analysis.topics_discussed
+                if not any(t.lower() in c or c in t.lower() for c in covered_lower)
+            ]
+            if extra_topics:
+                lines.extend([
+                    "### Additional Supporting Topics Covered",
+                    "",
+                    *(f"- **{t}**" for t in extra_topics),
+                    "",
+                ])
+
+        lines.extend([
+            "---",
+            "",
+            f"## {'Key Principles & Outcomes' if is_video else 'Decisions & Key Takeaways'}",
+            "",
+            *(f"- {d}" for d in (analysis.decisions_made or analysis.important_points)),
+            "",
+            "## Practice & Next Steps (Workflow Checklist)",
+            "",
+            *(f"- [ ] {a}" for a in analysis.action_items),
+        ])
+        if analysis.risks_and_blockers:
+            lines.extend([
+                "",
+                "## Common Pitfalls & Watch-Outs",
+                "",
+                *(f"- {r}" for r in analysis.risks_and_blockers),
+            ])
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def parse_notes_markdown_segments(
+        raw_md: str,
+        started_at: datetime | None = None,
+    ) -> tuple[str, list[TranscriptSegment], dict[str, SpeakerProfile], str]:
+        """Parses an uploaded Full Notes / Markdown file into timestamped TranscriptSegments."""
+        base_dt = started_at or datetime.now()
+        title_hint = ""
+        note_mode = "meeting"
+        segments: list[TranscriptSegment] = []
+        speaker_ids: dict[str, str] = {}
+        speakers: dict[str, SpeakerProfile] = {}
+
+        ts_spk_re = re.compile(
+            r"^(?:[-*]\s*)?(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s+(?:\*\*)?([^:*\n]{1,48}):(?:\*\*)?\s*(.+)$"
+        )
+        ts_only_re = re.compile(
+            r"^(?:[-*]\s*)?(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s+(.+)$"
+        )
+
+        def parse_offset(clock: str) -> float:
+            parts = [int(x) for x in clock.split(":")]
+            if len(parts) == 3:
+                return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
+            if len(parts) == 2:
+                return float(parts[0] * 60 + parts[1])
+            return 0.0
+
+        def get_speaker_id(label: str) -> str:
+            clean = label.strip() or "Person 1"
+            if clean not in speaker_ids:
+                sid = f"spk_{len(speaker_ids) + 1}"
+                speaker_ids[clean] = sid
+                speakers[sid] = SpeakerProfile(
+                    speaker_id=sid,
+                    default_label=clean,
+                    custom_name="" if clean.startswith("Person ") else clean,
+                    color_hex=speaker_color_for_index(len(speaker_ids) - 1),
+                )
+            return speaker_ids[clean]
+
+        saw_timestamped_no_speaker = False
+        for raw_line in raw_md.splitlines():
+            line = raw_line.strip()
+            if not line or line == "---":
+                continue
+            if line.startswith("# "):
+                if not title_hint:
+                    raw_t = line[2:].strip()
+                    title_hint = re.sub(
+                        r"\s+[—-]\s+(?:Full Meeting Notes|Complete Video Notes|Meeting Summary).*$",
+                        "",
+                        raw_t,
+                        flags=re.IGNORECASE,
+                    ).strip()
+                continue
+            if "mode:" in line.lower() and "video" in line.lower():
+                note_mode = "video"
+                continue
+            if line.startswith("- **") and any(
+                k in line
+                for k in (
+                    "Started:**",
+                    "Ended:**",
+                    "Duration:**",
+                    "AI Engine:**",
+                    "Speakers Detected:**",
+                    "Total Segments:**",
+                    "Mode:**",
+                    "Date:**",
+                )
+            ):
+                continue
+            if line.startswith("## "):
+                low_h = line.lower()
+                if any(
+                    h in low_h
+                    for h in ("continuous video notes", "continuous notes", "speaker breakdown")
+                ):
+                    break
+                if any(
+                    h in low_h
+                    for h in ("complete transcript", "timestamped video notes", "chronological transcript")
+                ):
+                    continue
+
+            m_spk = ts_spk_re.match(line)
+            if m_spk:
+                offset = parse_offset(m_spk.group(1))
+                sp_label = m_spk.group(2).strip()
+                txt = m_spk.group(3).strip()
+                if txt:
+                    sid = get_speaker_id(sp_label)
+                    segments.append(
+                        TranscriptSegment(
+                            timestamp=(base_dt + timedelta(seconds=offset)).isoformat(),
+                            source="file",
+                            speaker_id=sid,
+                            speaker_label=sp_label,
+                            text=txt,
+                            offset_seconds=offset,
+                        )
+                    )
+                continue
+
+            m_ts = ts_only_re.match(line)
+            if m_ts:
+                saw_timestamped_no_speaker = True
+                offset = parse_offset(m_ts.group(1))
+                txt = m_ts.group(2).strip()
+                if txt:
+                    segments.append(
+                        TranscriptSegment(
+                            timestamp=(base_dt + timedelta(seconds=offset)).isoformat(),
+                            source="video" if note_mode == "video" else "file",
+                            speaker_id="spk_1",
+                            speaker_label="" if note_mode == "video" else "Speaker 1",
+                            text=txt,
+                            offset_seconds=offset,
+                        )
+                    )
+                continue
+
+            clean_line = re.sub(r"^#{2,6}\s+", "", line)
+            clean_line = re.sub(r"^[-*]\s+", "", clean_line).strip()
+            clean_line = clean_line.replace("**", "").strip()
+            if len(clean_line) >= 8 and not clean_line.lower().startswith("no speech content"):
+                offset = float(len(segments) * 20)
+                segments.append(
+                    TranscriptSegment(
+                        timestamp=(base_dt + timedelta(seconds=offset)).isoformat(),
+                        source="file",
+                        speaker_id="spk_1",
+                        speaker_label="" if note_mode == "video" else "Speaker 1",
+                        text=clean_line,
+                        offset_seconds=offset,
+                    )
+                )
+
+        if saw_timestamped_no_speaker and not speaker_ids:
+            note_mode = "video"
+            speakers = {}
+        return title_hint, segments, speakers, note_mode

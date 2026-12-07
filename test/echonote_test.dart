@@ -362,9 +362,10 @@ void main() {
 
       expect(coordinator.status, ListenerStatus.listening);
       expect(find.text('Pause Listening'), findsOneWidget);
-      expect(find.text('Stop & Save 3 Files'), findsOneWidget);
+      expect(find.text('Stop & Save 4 Files'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Pause Listening'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Pause Listening'));
       await tester.pump();
 
@@ -373,6 +374,7 @@ void main() {
       expect(find.text('Resume Listening'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Resume Listening'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Resume Listening'));
       await tester.pump();
 
@@ -702,19 +704,34 @@ void main() {
       }
     });
 
-    test('Nemotron 4 Mini-4B GGUF and NVIDIA NIM backend presets are registered cleanly', () {
+    test('Nemotron 3 Ultra NIM, Nemotron 3 Nano 4B GGUF & top model auto-selection are wired cleanly', () {
       expect(
-        ModelManagerService.llmPresets[LocalLlmPreset.nemotron4Mini4B]!.fileName,
-        'Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
+        ModelManagerService.llmPresets[LocalLlmPreset.nemotron3Nano4B]!.fileName,
+        'NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf',
       );
+      expect(
+        EchoNoteSettings().nvidiaModel,
+        'nvidia/nemotron-3-ultra-550b-a55b',
+      );
+
+      // Legacy config automatically upgrades to top models cleanly
+      final upgraded = EchoNoteSettings.fromJsonString('''{
+        "asrPreset": "whisperTinyEn",
+        "localLlmPreset": "nemotron4Mini4B",
+        "nvidiaModel": "nvidia/llama-3.3-nemotron-super-49b-v1.5"
+      }''');
+      expect(upgraded.asrPreset, AsrModelPreset.parakeetTdtV2);
+      expect(upgraded.localLlmPreset, LocalLlmPreset.nemotron3Nano4B);
+      expect(upgraded.nvidiaModel, 'nvidia/nemotron-3-ultra-550b-a55b');
+
       final s = EchoNoteSettings(
         llmBackend: LlmBackendMode.nvidiaNim,
-        localLlmPreset: LocalLlmPreset.nemotron4Mini4B,
+        localLlmPreset: LocalLlmPreset.nemotron3Nano4B,
         noteMode: AppMode.video,
       );
       final decoded = EchoNoteSettings.fromJsonString(s.toJsonString());
       expect(decoded.llmBackend, LlmBackendMode.nvidiaNim);
-      expect(decoded.localLlmPreset, LocalLlmPreset.nemotron4Mini4B);
+      expect(decoded.localLlmPreset, LocalLlmPreset.nemotron3Nano4B);
       expect(decoded.noteMode, AppMode.video);
     });
 
@@ -985,5 +1002,242 @@ void main() {
         if (await tmp.exists()) await tmp.delete(recursive: true);
       }
     });
+
+    testWidgets('ModelsSettingsTab hides model pickers and auto-selects top stack',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tempRoot = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('echonote_mui_'),
+      );
+      final coordinator = (await tester.runAsync(() async {
+        final c = MeetingCoordinator(
+          platform: _FakeAudioPlatform(),
+          modelManager: _FakeModelManager(tempRoot!),
+        );
+        await c.updateSettings(EchoNoteSettings(customMeetingsRoot: tempRoot.path));
+        return c;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: coordinator,
+              builder: (_, _) => ModelsSettingsTab(coordinator: coordinator),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(RadioGroup<AsrModelPreset>), findsNothing);
+      expect(find.byType(RadioGroup<LocalLlmPreset>), findsNothing);
+      expect(find.textContaining('Nemotron 3'), findsWidgets);
+      expect(find.textContaining('Parakeet TDT'), findsWidgets);
+
+      await tester.runAsync(() async {
+        coordinator.dispose();
+        if (await tempRoot!.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
+    });
+
+    test('MeetingStorageService creates explaination.md with all topics, workflows, diagrams & speaker updates',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_exp_');
+      try {
+        final storage = MeetingStorageService();
+        final nlp = NlpSummarizerService();
+        final started = DateTime(2026, 12, 7, 9, 0, 0);
+        final segs = [
+          TranscriptSegment(
+            timestamp: started,
+            source: 'system',
+            speakerId: 'spk_1',
+            speakerLabel: 'Person 1',
+            offsetSeconds: 0,
+            text:
+                'First topic is gradient descent, which walks downhill step by step to shrink model error.',
+          ),
+          TranscriptSegment(
+            timestamp: started.add(const Duration(seconds: 75)),
+            source: 'system',
+            speakerId: 'spk_2',
+            speakerLabel: 'Person 2',
+            offsetSeconds: 75,
+            text:
+                'For example, with learning rate 0.01 we update weights across 10 batches cleanly.',
+          ),
+          TranscriptSegment(
+            timestamp: started.add(const Duration(seconds: 190)),
+            source: 'system',
+            speakerId: 'spk_1',
+            speakerLabel: 'Person 1',
+            offsetSeconds: 190,
+            text:
+                'Second topic is overfitting prevention, using dropout 20 percent so neurons do not memorize.',
+          ),
+          TranscriptSegment(
+            timestamp: started.add(const Duration(seconds: 310)),
+            source: 'system',
+            speakerId: 'spk_2',
+            speakerLabel: 'Person 2',
+            offsetSeconds: 310,
+            text:
+                'Third topic is early stopping when validation loss stops dropping after 5 epochs.',
+          ),
+        ];
+
+        final analysis = nlp.analyze(segs);
+        expect(analysis.topicExplanations.length, greaterThanOrEqualTo(3));
+
+        final rec = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: started,
+          endedAt: started.add(const Duration(minutes: 6)),
+          segments: segs,
+          analysis: analysis,
+          customRoot: tmp.path,
+        );
+
+        final expFile = File('${rec.folderPath}${Platform.pathSeparator}explaination.md');
+        expect(rec.explanationPath, expFile.path);
+        expect(expFile.existsSync(), isTrue);
+
+        final md = await expFile.readAsString();
+        expect(md, contains('## Visual Class Concept Workflow'));
+        expect(md, contains('## All Topics Explained Simply'));
+        expect(md, contains('In Simple Words:'));
+        expect(md, contains('How It Was Explained in Class:'));
+        expect(md, contains('Worked / Real-World Example:'));
+        expect(md, contains('Step-by-Step Workflow:'));
+        expect(md, contains('```mermaid'));
+        expect(md.toLowerCase(), contains('gradient'));
+        expect(md.toLowerCase(), contains('overfitting'));
+        expect(md.toLowerCase(), contains('stopping'));
+
+        final wfSvg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}class_workflow.svg');
+        final spkSvg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}speaker_journey.svg');
+        expect(wfSvg.existsSync(), isTrue);
+        expect(spkSvg.existsSync(), isTrue);
+
+        // Speaker rename updates explaination.md too
+        final updated = await storage.applySpeakerUpdates(
+          record: rec,
+          renameMap: const {'spk_1': 'Dr. Ananya'},
+        );
+        final updatedMd = await File(updated.explanationPath).readAsString();
+        expect(updatedMd, contains('Dr. Ananya'));
+        expect(updatedMd, isNot(contains('Person 1')));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    test('Upload Full Notes (.md) creates explaination.md, SpeakerDiarizer splits/promotes, and auto-download triggers internally',
+        () async {
+      // 1) Uploaded Full Notes.md -> explaination.md
+      final tmp = await Directory.systemTemp.createTemp('echonote_md2exp_');
+      try {
+        SharedPreferences.setMockInitialValues({});
+        final spyMgr = _SpyAutoDownloadModelManager(tmp);
+        final coord = MeetingCoordinator(
+          platform: _FakeAudioPlatform(),
+          modelManager: spyMgr,
+          autoDownloadMissingModels: true,
+          forceAutoDownloadInTests: true,
+        );
+        await coord.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tmp.path,
+            llmBackend: LlmBackendMode.offlineMlOnly,
+          ),
+        );
+        await coord.initialize();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(spyMgr.downloadedAsrPresets, contains(AsrModelPreset.parakeetTdtV2));
+        expect(spyMgr.downloadedLlmPresets, contains(LocalLlmPreset.nemotron3Nano4B));
+
+        final notesFile = File('${tmp.path}${Platform.pathSeparator}01_Full_Meeting_Notes.md');
+        await notesFile.writeAsString('''
+# Operating Systems Lecture — Scheduling & Memory
+
+- **Started:** 2026-12-07 10:00:00
+- **Duration:** 10m 0s
+
+---
+
+## Complete Transcript
+
+- **[00:00] Person 1:** Today we explain round-robin CPU scheduling using a 10 millisecond time quantum so no task starves.
+- **[02:15] Person 2:** For example, with processes P1 and P2, each process runs 10 ms before rotating cleanly in the ready queue.
+- **[05:40] Person 1:** Second topic is virtual memory paging where 4 KB pages map virtual addresses through page tables to RAM frames.
+''');
+        final rec = await coord.createFromNotesMarkdown(notesFile.path);
+        expect(File(rec.explanationPath).existsSync(), isTrue);
+        final exp = await File(rec.explanationPath).readAsString();
+        expect(exp.toLowerCase(), contains('scheduling'));
+        expect(exp.toLowerCase(), contains('paging'));
+        expect(exp, contains('Person 1'));
+        expect(exp, contains('In Simple Words:'));
+        coord.dispose();
+
+        // 2) SpeakerDiarizer splits continuous multi-speaker audio cleanly in Dart
+        final v1 = synthVoice([130, 410, 950], sec: 2.4);
+        final gap = Float32List(4000);
+        final v2 = synthVoice([560, 1750, 3900], sec: 2.4);
+        final combined = Float32List(v1.length + gap.length + v2.length);
+        combined.setRange(0, v1.length, v1);
+        combined.setRange(v1.length + gap.length, combined.length, v2);
+        final splitParts = await SpeakerDiarizer.splitOnSpeakerChanges(combined);
+        expect(splitParts.length, greaterThanOrEqualTo(2));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
   });
+}
+
+class _SpyAutoDownloadModelManager extends ModelManagerService {
+  _SpyAutoDownloadModelManager(this.root);
+  final Directory root;
+  final List<AsrModelPreset> downloadedAsrPresets = [];
+  final List<LocalLlmPreset> downloadedLlmPresets = [];
+
+  @override
+  Future<Directory> getModelsRoot() async => root;
+
+  @override
+  Future<bool> isPresetReady(AsrModelPreset preset) async => false;
+
+  @override
+  Future<bool> isLlmPresetReady(LocalLlmPreset preset) async => false;
+
+  @override
+  Future<ResolvedAsrModelPaths?> resolveModelPaths(AsrModelPreset preset) async =>
+      null;
+
+  @override
+  Future<ResolvedAsrModelPaths> downloadPreset(
+    AsrModelPreset preset, {
+    void Function(double progress, String status)? onProgress,
+    bool includeSpeakerModel = true,
+  }) async {
+    downloadedAsrPresets.add(preset);
+    return const ResolvedAsrModelPaths(
+      family: AsrModelFamily.parakeetTransducer,
+      vadModelPath: '',
+      tokensPath: '',
+    );
+  }
+
+  @override
+  Future<String> downloadLlmPreset(
+    LocalLlmPreset preset, {
+    void Function(double progress, String status)? onProgress,
+  }) async {
+    downloadedLlmPresets.add(preset);
+    return '${root.path}${Platform.pathSeparator}stub.gguf';
+  }
 }

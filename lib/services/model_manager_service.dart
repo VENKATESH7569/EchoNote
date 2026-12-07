@@ -176,15 +176,15 @@ class ModelManagerService {
   };
 
   static const Map<LocalLlmPreset, LocalLlmSpec> llmPresets = {
-    LocalLlmPreset.nemotron4Mini4B: LocalLlmSpec(
-      preset: LocalLlmPreset.nemotron4Mini4B,
-      displayName: 'NVIDIA Nemotron 4 (Mini-4B Instruct Q4_K_M)',
+    LocalLlmPreset.nemotron3Nano4B: LocalLlmSpec(
+      preset: LocalLlmPreset.nemotron3Nano4B,
+      displayName: 'NVIDIA Nemotron 3 Nano 4B (Offline Q4_K_M)',
       subtitle:
-          'NVIDIA 4B instruction model (~2.57 GB GGUF) — top quality offline summaries & important points on Windows & Android.',
-      approxSizeLabel: '2.57 GB',
+          'Official NVIDIA Nemotron 3 4B GGUF (~2.64 GB) — writes beginner-friendly summaries, class explanations & key points on Windows, Android, macOS & iOS.',
+      approxSizeLabel: '2.64 GB',
       downloadUrl:
-          'https://huggingface.co/bartowski/Nemotron-Mini-4B-Instruct-GGUF/resolve/main/Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
-      fileName: 'Nemotron-Mini-4B-Instruct-Q4_K_M.gguf',
+          'https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF/resolve/main/NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf',
+      fileName: 'NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf',
     ),
     LocalLlmPreset.qwen25OneHalfB: LocalLlmSpec(
       preset: LocalLlmPreset.qwen25OneHalfB,

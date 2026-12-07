@@ -68,7 +68,8 @@ class LlmBackendMode(str, Enum):
 
 
 class LocalLlmPreset(str, Enum):
-    NEMOTRON_4_MINI_4B = "nemotron4Mini4B"
+    NEMOTRON_3_NANO_4B = "nemotron3Nano4B"
+    NEMOTRON_4_MINI_4B = "nemotron3Nano4B"  # backward-compatible alias
     QWEN25_15B = "qwen25OneHalfB"
     QWEN25_05B = "qwen25HalfB"
 
@@ -112,6 +113,16 @@ class TranscriptSegment:
 
 
 @dataclass
+class TopicExplanation:
+    topic: str
+    timestamp_range: str
+    simple_meaning: str
+    how_speaker_explained: str
+    real_example: str
+    workflow_steps: list[str] = field(default_factory=list)
+
+
+@dataclass
 class MeetingAnalysis:
     meeting_title: str
     folder_slug: str
@@ -122,6 +133,8 @@ class MeetingAnalysis:
     action_items: list[str]
     risks_and_blockers: list[str]
     engine_used: str
+    class_overview: str = ""
+    topic_explanations: list[TopicExplanation] = field(default_factory=list)
 
 
 @dataclass
@@ -138,6 +151,7 @@ class MeetingRecord:
     full_notes_path: str
     summary_path: str
     highlights_path: str
+    explanation_path: str = ""
     note_mode: str = "meeting"
     audio_wav_path: str | None = None
     segments: list[TranscriptSegment] = field(default_factory=list)
@@ -173,12 +187,12 @@ class EchoNoteSettings:
     use_groq_stt_boost: bool = False
     enable_speaker_diarization: bool = True
     hidden_meeting_folders: list[str] = field(default_factory=list)
-    local_llm_preset: LocalLlmPreset = LocalLlmPreset.NEMOTRON_4_MINI_4B
+    local_llm_preset: LocalLlmPreset = LocalLlmPreset.NEMOTRON_3_NANO_4B
     llm_backend: LlmBackendMode = LlmBackendMode.AUTO
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
     nvidia_api_key: str = ""
-    nvidia_model: str = "nvidia/llama-3.3-nemotron-super-49b-v1.5"
+    nvidia_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
@@ -223,6 +237,12 @@ class EchoNoteSettings:
             return cls()
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
+            raw_local_llm = str(data.get("local_llm_preset", LocalLlmPreset.NEMOTRON_3_NANO_4B.value))
+            if raw_local_llm in ("nemotron4Mini4B", ""):
+                raw_local_llm = LocalLlmPreset.NEMOTRON_3_NANO_4B.value
+            raw_nvidia_model = str(data.get("nvidia_model", "nvidia/nemotron-3-ultra-550b-a55b")).strip()
+            if raw_nvidia_model in ("", "nvidia/llama-3.3-nemotron-super-49b-v1.5"):
+                raw_nvidia_model = "nvidia/nemotron-3-ultra-550b-a55b"
             return cls(
                 note_mode=AppMode(
                     data.get("note_mode", AppMode.MEETING.value)
@@ -234,9 +254,7 @@ class EchoNoteSettings:
                 save_audio_backup=bool(data.get("save_audio_backup", False)),
                 hide_to_tray_on_close=bool(data.get("hide_to_tray_on_close", True)),
                 custom_meetings_root=str(data.get("custom_meetings_root", "")),
-                asr_preset=AsrPreset(
-                    data.get("asr_preset", AsrPreset.PARAKEET_TDT_V2.value)
-                ),
+                asr_preset=AsrPreset.PARAKEET_TDT_V2,
                 use_groq_stt_boost=bool(data.get("use_groq_stt_boost", False)),
                 enable_speaker_diarization=bool(
                     data.get("enable_speaker_diarization", True)
@@ -244,18 +262,14 @@ class EchoNoteSettings:
                 hidden_meeting_folders=[
                     str(x) for x in (data.get("hidden_meeting_folders") or [])
                 ],
-                local_llm_preset=LocalLlmPreset(
-                    data.get("local_llm_preset", LocalLlmPreset.NEMOTRON_4_MINI_4B.value)
-                ),
+                local_llm_preset=LocalLlmPreset(raw_local_llm),
                 llm_backend=LlmBackendMode(
                     data.get("llm_backend", LlmBackendMode.AUTO.value)
                 ),
                 ollama_url=str(data.get("ollama_url", "http://localhost:11434")),
                 ollama_model=str(data.get("ollama_model", "llama3.2:latest")),
                 nvidia_api_key=unprotect_secret(str(data.get("nvidia_api_key", ""))),
-                nvidia_model=str(
-                    data.get("nvidia_model", "nvidia/llama-3.3-nemotron-super-49b-v1.5")
-                ),
+                nvidia_model=raw_nvidia_model,
                 gemini_api_key=unprotect_secret(str(data.get("gemini_api_key", ""))),
                 gemini_model=str(data.get("gemini_model", "gemini-2.5-flash")),
                 groq_api_key=unprotect_secret(str(data.get("groq_api_key", ""))),

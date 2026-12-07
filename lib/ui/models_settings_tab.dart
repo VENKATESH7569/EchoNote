@@ -67,38 +67,34 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Runs 100% locally via Sherpa-ONNX + Silero VAD. Zero cloud fees or subscriptions.',
+                  'EchoNote automatically configures the #1 accuracy offline stack (Silero VAD + NVIDIA Parakeet TDT 0.6B v2 + NVIDIA NeMo TitaNet-Large) with zero manual model picking.',
                 ),
                 const SizedBox(height: 12),
-                RadioGroup<AsrModelPreset>(
-                  groupValue: s.asrPreset,
-                  onChanged: (v) {
-                    if (v != null && !c.isDownloadingModel) {
-                      c.updateSettings(s.copyWith(asrPreset: v));
-                    }
-                  },
-                  child: Column(
-                    children: AsrModelPreset.values.map((preset) {
-                      final spec = ModelManagerService.presets[preset]!;
-                      final ready = c.presetReadyMap[preset] ?? false;
-                      return RadioListTile<AsrModelPreset>(
-                        value: preset,
-                        title: Row(
-                          children: [
-                            Expanded(child: Text(spec.displayName)),
-                            Chip(
-                              label: Text(
-                                ready ? 'Installed' : spec.approxSizeLabel,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                        subtitle: Text(spec.subtitle),
-                      );
-                    }).toList(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    isPresetDownloaded
+                        ? Icons.check_circle_rounded
+                        : Icons.auto_awesome_rounded,
+                    color: isPresetDownloaded
+                        ? Colors.green
+                        : Theme.of(context).colorScheme.primary,
                   ),
+                  title: Row(
+                    children: [
+                      Expanded(child: Text(selectedSpec.displayName)),
+                      Chip(
+                        label: Text(
+                          isPresetDownloaded
+                              ? 'Installed'
+                              : selectedSpec.approxSizeLabel,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                  subtitle: Text(selectedSpec.subtitle),
                 ),
                 const SizedBox(height: 6),
                 SwitchListTile(
@@ -167,38 +163,34 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Runs a real GGUF neural LLM directly on your device (Windows, Android, macOS & iOS) with zero API keys. Reads the full meeting and writes original summaries & action points in its own words.',
+                  'Auto-configured with NVIDIA Nemotron 3 Ultra (550B NIM Cloud) and NVIDIA Nemotron 3 Nano 4B (Offline GGUF) — generates summaries, action items, and simple explaination.md class guides with workflow images.',
                 ),
                 const SizedBox(height: 12),
-                RadioGroup<LocalLlmPreset>(
-                  groupValue: s.localLlmPreset,
-                  onChanged: (v) {
-                    if (v != null && !c.isDownloadingLlm) {
-                      c.updateSettings(s.copyWith(localLlmPreset: v));
-                    }
-                  },
-                  child: Column(
-                    children: LocalLlmPreset.values.map((preset) {
-                      final spec = ModelManagerService.llmPresets[preset]!;
-                      final ready = c.llmPresetReadyMap[preset] ?? false;
-                      return RadioListTile<LocalLlmPreset>(
-                        value: preset,
-                        title: Row(
-                          children: [
-                            Expanded(child: Text(spec.displayName)),
-                            Chip(
-                              label: Text(
-                                ready ? 'Installed' : spec.approxSizeLabel,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                        subtitle: Text(spec.subtitle),
-                      );
-                    }).toList(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    isLlmDownloaded
+                        ? Icons.check_circle_rounded
+                        : Icons.memory_rounded,
+                    color: isLlmDownloaded
+                        ? Colors.green
+                        : Theme.of(context).colorScheme.primary,
                   ),
+                  title: Row(
+                    children: [
+                      Expanded(child: Text(selectedLlmSpec.displayName)),
+                      Chip(
+                        label: Text(
+                          isLlmDownloaded
+                              ? 'Installed'
+                              : selectedLlmSpec.approxSizeLabel,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                  subtitle: Text(selectedLlmSpec.subtitle),
                 ),
                 const SizedBox(height: 10),
                 if (c.isDownloadingLlm) ...[
@@ -266,7 +258,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     DropdownMenuItem(
                       value: LlmBackendMode.auto,
                       child: Text(
-                        'Auto (Ollama -> On-Device Nemotron/Qwen -> NIM -> Free API -> Offline ML)',
+                        'Auto (Ollama -> On-Device Nemotron 3 Nano -> Nemotron 3 Ultra NIM -> Free API -> Offline ML)',
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
@@ -274,7 +266,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     DropdownMenuItem(
                       value: LlmBackendMode.onDeviceLlm,
                       child: Text(
-                        'On-Device Neural LLM (Nemotron 4B / Qwen GGUF)',
+                        'On-Device Neural LLM (Nemotron 3 Nano 4B GGUF)',
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
@@ -282,7 +274,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                     DropdownMenuItem(
                       value: LlmBackendMode.nvidiaNim,
                       child: Text(
-                        'NVIDIA NIM Cloud API (Nemotron Super 49B)',
+                        'NVIDIA NIM Cloud API (Nemotron 3 Ultra 550B)',
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
@@ -387,7 +379,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   controller: _nvidiaKeyCtrl,
                   obscureText: true,
                   decoration: const InputDecoration(
-                    labelText: 'Optional Free NVIDIA NIM API Key (Nemotron Cloud)',
+                    labelText: 'Optional Free NVIDIA NIM API Key (Nemotron 3 Ultra Cloud)',
                     hintText: 'build.nvidia.com free key (optional)',
                     border: OutlineInputBorder(),
                   ),

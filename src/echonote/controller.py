@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import queue
 import shutil
 import threading
@@ -51,6 +52,7 @@ class EchoNoteController(QObject):
         self,
         model_manager: ModelManager | None = None,
         storage: MeetingStorage | None = None,
+        auto_download_missing: bool | None = None,
     ) -> None:
         super().__init__()
         self.settings = EchoNoteSettings.load()
@@ -58,6 +60,12 @@ class EchoNoteController(QObject):
         self.asr = AsrEngine()
         self.summarizer = SummarizerService(self.model_manager)
         self.storage = storage or MeetingStorage()
+        self._auto_download_missing = (
+            (not os.environ.get("PYTEST_CURRENT_TEST"))
+            if auto_download_missing is None
+            else auto_download_missing
+        )
+        self._open_explanation_next = False
         self.capture = WindowsAudioCapture(
             on_chunk=self._enqueue_chunk,
             on_event=self._on_capture_event,
@@ -96,6 +104,24 @@ class EchoNoteController(QObject):
     def initialize(self) -> None:
         self.refresh_library()
         self.load_saved_asr_async()
+        if self._auto_download_missing:
+            self._auto_download_missing_models()
+
+    def _auto_download_missing_models(self) -> None:
+        asr_missing = not self.model_manager.is_preset_ready(self.settings.asr_preset)
+        spk_missing = (
+            self.settings.enable_speaker_diarization
+            and not self.model_manager.resolve_speaker_model()
+        )
+        if asr_missing or spk_missing:
+            self.download_selected_model(auto_llm_after=True, silent_errors=True)
+        elif not self.model_manager.is_llm_ready(self.settings.local_llm_preset):
+            try:
+                free_b = shutil.disk_usage(self.model_manager.models_root).free
+                if free_b >= 4 * 1024 * 1024 * 1024:
+                    self.download_selected_llm_model(silent_errors=True)
+            except Exception:
+                pass
 
     def _elapsed_offset_seconds(self) -> float:
         if self._session_start is None:
@@ -189,13 +215,19 @@ class EchoNoteController(QObject):
 
         threading.Thread(target=job, daemon=True).start()
 
-    def download_selected_model(self) -> None:
+    def download_selected_model(
+        self,
+        *,
+        auto_llm_after: bool = False,
+        silent_errors: bool = False,
+    ) -> None:
         if self.is_downloading:
             return
         self.is_downloading = True
         self.state_changed.emit()
 
         def job() -> None:
+            downloaded_ok = False
             try:
                 resolved = self.model_manager.download_preset(
                     self.settings.asr_preset,
@@ -203,18 +235,33 @@ class EchoNoteController(QObject):
                     include_speaker_model=True,
                 )
                 self.asr.load_models(resolved)
+                downloaded_ok = True
                 self._set_banner(
                     f"{ASR_PRESETS[self.settings.asr_preset].display_name} + Speaker Diarization ready offline!"
                 )
             except Exception as exc:
-                self.error_occurred.emit(f"Download failed: {exc}")
+                if silent_errors:
+                    self._set_banner(f"Auto-download paused: {exc}")
+                else:
+                    self.error_occurred.emit(f"Download failed: {exc}")
             finally:
                 self.is_downloading = False
                 self.state_changed.emit()
+            if (
+                auto_llm_after
+                and downloaded_ok
+                and not self.model_manager.is_llm_ready(self.settings.local_llm_preset)
+            ):
+                try:
+                    free_b = shutil.disk_usage(self.model_manager.models_root).free
+                    if free_b >= 4 * 1024 * 1024 * 1024:
+                        self.download_selected_llm_model(silent_errors=True)
+                except Exception:
+                    pass
 
         threading.Thread(target=job, daemon=True).start()
 
-    def download_selected_llm_model(self) -> None:
+    def download_selected_llm_model(self, *, silent_errors: bool = False) -> None:
         if self.is_downloading_llm:
             return
         self.is_downloading_llm = True
@@ -229,7 +276,10 @@ class EchoNoteController(QObject):
                 )
                 self._set_banner(f"{spec.display_name} ready offline for AI summaries!")
             except Exception as exc:
-                self.error_occurred.emit(f"Summarizer download failed: {exc}")
+                if silent_errors:
+                    self._set_banner(f"Summarizer auto-download paused: {exc}")
+                else:
+                    self.error_occurred.emit(f"Summarizer download failed: {exc}")
             finally:
                 self.is_downloading_llm = False
                 self.state_changed.emit()
@@ -391,9 +441,9 @@ class EchoNoteController(QObject):
             self.rms_changed.emit(0.0)
             self.status = ListenerStatus.IDLE
             if is_video:
-                self._set_banner(f'Saved Video Notes "{record.title}" (3 Markdown files)')
+                self._set_banner(f'Saved Video Notes "{record.title}" (4 files + explaination.md)')
             else:
-                self._set_banner(f'Saved "{record.title}" ({len(record.speakers)} speakers)')
+                self._set_banner(f'Saved "{record.title}" ({len(record.speakers)} speakers, 4 files)')
             self.refresh_library()
             self.meeting_saved.emit(record)
             if (not is_video) and record.speakers and record.segments:
@@ -477,7 +527,7 @@ class EchoNoteController(QObject):
                 else:
                     speakers = {} if is_video else self.asr.get_detected_speakers()
                 self.segments = list(segs)
-                self._set_banner("Generating structured 3-file summary & highlights...")
+                self._set_banner("Generating structured 4-file summary, explaination.md & workflows...")
                 analysis = self.summarizer.analyze(
                     segs, self.settings, title_hint=title_hint, video_mode=is_video
                 )
@@ -492,7 +542,7 @@ class EchoNoteController(QObject):
                     custom_root=self.settings.custom_meetings_root,
                     note_mode=AppMode.VIDEO.value if is_video else AppMode.MEETING.value,
                 )
-                self._set_banner(f'Saved 3 files in "{record.folder_name}"')
+                self._set_banner(f'Saved 4 files & workflow diagrams in "{record.folder_name}"')
                 self.refresh_library()
                 self.meeting_saved.emit(record)
                 if (not is_video) and record.speakers and record.segments:
@@ -503,6 +553,61 @@ class EchoNoteController(QObject):
             finally:
                 if temp_dl is not None:
                     shutil.rmtree(temp_dl.parent, ignore_errors=True)
+                self.status = ListenerStatus.IDLE
+                self.state_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def create_from_notes_markdown(self, md_path: str | Path) -> MeetingRecord:
+        """Converts an uploaded Full Notes / Markdown file into a full folder with explaination.md & diagrams."""
+        p = Path(md_path)
+        raw_md = p.read_text(encoding="utf-8")
+        now = datetime.now()
+        title_hint, segs, speakers, detected_mode = MeetingStorage.parse_notes_markdown_segments(
+            raw_md, started_at=now
+        )
+        if not title_hint:
+            title_hint = p.stem.replace("_", " ").strip() or "Uploaded Class Notes"
+        is_video = detected_mode == AppMode.VIDEO.value
+        if not segs:
+            raise ValueError("The uploaded Markdown file contains no readable notes or sentences.")
+
+        max_offset = max((s.offset_seconds or 0.0) for s in segs)
+        duration_s = max(60, int(round(max_offset)) if max_offset > 0 else len(segs) * 20)
+        analysis = self.summarizer.analyze(
+            segs, self.settings, title_hint=title_hint, video_mode=is_video
+        )
+        record = self.storage.save_final_meeting(
+            draft_folder=None,
+            started_at=now,
+            ended_at=now + timedelta(seconds=duration_s),
+            segments=segs,
+            analysis=analysis,
+            speakers=speakers,
+            custom_root=self.settings.custom_meetings_root,
+            note_mode=detected_mode,
+        )
+        return record
+
+    def create_from_notes_markdown_async(self, md_path: str | Path) -> None:
+        if self.status != ListenerStatus.IDLE:
+            return
+        self.status = ListenerStatus.PROCESSING
+        self._open_explanation_next = True
+        self._set_banner(f"Converting {Path(md_path).name} into visual explaination.md...")
+        self.state_changed.emit()
+
+        def job() -> None:
+            try:
+                record = self.create_from_notes_markdown(md_path)
+                self._set_banner(f'Created explaination.md & workflows in "{record.folder_name}"')
+                self.refresh_library()
+                self.meeting_saved.emit(record)
+            except Exception as exc:
+                self._open_explanation_next = False
+                self.error_occurred.emit(f"Notes upload failed: {exc}")
+                self._set_banner(f"Notes upload failed: {exc}")
+            finally:
                 self.status = ListenerStatus.IDLE
                 self.state_changed.emit()
 

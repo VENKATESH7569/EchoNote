@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QListWidgetItem, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel,
@@ -21,7 +21,7 @@ from qfluentwidgets import (
 
 from ..controller import EchoNoteController
 from ..models import UNCERTAIN_SPEAKER_ID, MeetingRecord
-from ..storage import MeetingStorage
+from ..storage import FILE_EXPLANATION, MeetingStorage
 from .speaker_widgets import ManageSpeakersPanel, TranscriptFeedWidget
 
 
@@ -70,7 +70,7 @@ class LibraryPage(QWidget):
 
         self.detail_title = SubtitleLabel("Select a Meeting", right_card)
         self.detail_meta = CaptionLabel(
-            "Full speaker-attributed transcript, summary, highlights/todos, and Manage Speakers.",
+            "Full speaker-attributed transcript, summary, highlights/todos, visual explaination.md, and Manage Speakers.",
             right_card,
         )
 
@@ -78,6 +78,7 @@ class LibraryPage(QWidget):
         self.doc_tabs.addItem("transcript", "01 Full Notes", lambda: self._switch_tab("transcript"))
         self.doc_tabs.addItem("summary", "02 Summary", lambda: self._switch_tab("summary"))
         self.doc_tabs.addItem("highlights", "03 Highlights && Todos", lambda: self._switch_tab("highlights"))
+        self.doc_tabs.addItem("explanation", "04 Explanation", lambda: self._switch_tab("explanation"))
         self.doc_tabs.addItem("speakers", "Manage Speakers", lambda: self._switch_tab("speakers"))
         self.doc_tabs.setCurrentItem("transcript")
 
@@ -97,10 +98,12 @@ class LibraryPage(QWidget):
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
+        self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", right_card)
         self.btn_open_folder = PushButton(FIF.FOLDER, "Open Folder", right_card)
         self.btn_export = PushButton(FIF.SHARE, "Export (.md)", right_card)
         self.btn_resummarize = PushButton(FIF.SYNC, "Re-summarize", right_card)
         self.btn_delete = PushButton(FIF.DELETE, "Delete", right_card)
+        actions.addWidget(self.btn_upload_notes)
         actions.addWidget(self.btn_open_folder)
         actions.addWidget(self.btn_export)
         actions.addWidget(self.btn_resummarize)
@@ -116,6 +119,7 @@ class LibraryPage(QWidget):
 
         root.addLayout(split, 1)
 
+        self.btn_upload_notes.clicked.connect(self._upload_notes_md)
         self.btn_open_folder.clicked.connect(self._open_folder)
         self.btn_export.clicked.connect(self._export_md)
         self.btn_resummarize.clicked.connect(self._resummarize)
@@ -125,7 +129,10 @@ class LibraryPage(QWidget):
         ctrl.meeting_updated.connect(self._on_meeting_updated)
         self._on_library_updated(ctrl.meetings)
 
-    def select_meeting_by_id(self, meeting_id: str) -> None:
+    def select_meeting_by_id(self, meeting_id: str, tab: str | None = None) -> None:
+        if tab:
+            self._active_tab = tab
+            self.doc_tabs.setCurrentItem(tab)
         filtered = self._filtered_records()
         for idx, rec in enumerate(filtered):
             if rec.id == meeting_id:
@@ -237,8 +244,16 @@ class LibraryPage(QWidget):
             self.manage_speakers_panel.load_record(rec)
         else:
             self.stack.setCurrentIndex(1)
-            path_str = rec.summary_path if self._active_tab == "summary" else rec.highlights_path
+            if self._active_tab == "summary":
+                path_str = rec.summary_path
+            elif self._active_tab == "explanation":
+                path_str = rec.explanation_path or str(Path(rec.folder_path) / FILE_EXPLANATION)
+            else:
+                path_str = rec.highlights_path
             p = Path(path_str)
+            self.markdown_view.document().setBaseUrl(
+                QUrl.fromLocalFile(str(Path(rec.folder_path)) + os.sep)
+            )
             if p.exists():
                 self.markdown_view.setMarkdown(p.read_text(encoding="utf-8"))
             else:
@@ -273,6 +288,16 @@ class LibraryPage(QWidget):
     def _resummarize(self) -> None:
         if self._selected:
             self.ctrl.resummarize_async(self._selected)
+
+    def _upload_notes_md(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Upload Full Notes (.md) to Create explaination.md",
+            "",
+            "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
+        )
+        if path:
+            self.ctrl.create_from_notes_markdown_async(path)
 
     def _flush_ui(self) -> None:
         cleared = self.ctrl.flush_ui_library()
