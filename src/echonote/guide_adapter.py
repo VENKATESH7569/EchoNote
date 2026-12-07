@@ -18,7 +18,23 @@ from .models import (
 )
 
 
+def transcript_for_lessons(source):
+    """Read each turn once when an EchoNote export also contains its verbatim joined copy."""
+    split = re.split(r"(?m)^## Continuous (?:Video )?Notes[ \t]*\r?$", source, maxsplit=1)
+    if len(split) != 2:
+        return source
+    header = re.search(r"(?m)^## (?:Complete Transcript|Timestamped Video Notes)[ \t]*\r?$", split[0])
+    if not header:
+        return source
+    transcript = split[0][header.end():].strip().removesuffix("---").rstrip()
+    turns = re.findall(r"(?m)^- \*\*\[[\d:]+\].*?\*\* (.+)$", transcript)
+    if turns and " ".join(" ".join(turns).split()) == " ".join(split[1].split()):
+        return transcript
+    return source
+
+
 def reviewed_analysis(source, options, engine, complete, progress):
+    source = transcript_for_lessons(source)
     prefs = GuideOptions(
         DOCX_STYLE_LABELS[options.style],
         options.depth.value.title(),
@@ -146,7 +162,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
         topics_discussed=[s.title for s in guide.outline.subjects],
         topic_explanations=topics,
         decisions_made=list(decisions.values()),
-        important_points=[],
+        important_points=[topic.key_takeaway for topic in topics if topic.key_takeaway],
         action_items=[a.task for a in actions.values()],
         action_item_entries=list(actions.values()),
         risks_and_blockers=[],

@@ -106,7 +106,7 @@ class SummarizerService:
                 return
             gguf = self._model_manager.resolve_llm_model(settings.local_llm_preset)
             chosen_preset = settings.local_llm_preset
-            if not gguf:
+            if not gguf and not (require_review and settings.llm_backend == LlmBackendMode.ON_DEVICE_LLM):
                 for p in LocalLlmPreset:
                     gguf = self._model_manager.resolve_llm_model(p)
                     if gguf:

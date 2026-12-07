@@ -562,6 +562,8 @@ class MeetingStorage:
             "",
             *(f"- [ ] {a}" for a in analysis.action_items),
         ]
+        if not analysis.action_items:
+            lines.append("No explicit follow-up tasks were identified.")
         if analysis.risks_and_blockers:
             lines.extend([
                 "",

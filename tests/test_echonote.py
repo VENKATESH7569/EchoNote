@@ -41,6 +41,29 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(EchoNoteSettings, "config_path", staticmethod(lambda: tmp_path / "settings.json"))
 
 
+def test_stop_preserves_final_turn_before_model_failure(tmp_path, qapp, monkeypatch):
+    from unittest.mock import Mock
+    from echonote.storage import FILE_FULL
+
+    ctrl = EchoNoteController(storage=MeetingStorage(), auto_download_missing=False)
+    ctrl.settings = EchoNoteSettings(custom_meetings_root=str(tmp_path),
+                                    llm_backend=LlmBackendMode.ON_DEVICE_LLM,
+                                    enable_speaker_diarization=False, save_audio_backup=False)
+    ctrl._begin_active_session()
+    folder = ctrl._draft_folder
+    ctrl.segments = [TranscriptSegment(datetime.now().isoformat(), "system", "The final assignment is due Friday.")]
+    analyze = Mock(side_effect=ValueError("model interrupted"))
+    monkeypatch.setattr(ctrl.summarizer, "analyze", analyze)
+    monkeypatch.setattr("echonote.controller.threading.Thread", lambda target, daemon: Mock(start=target))
+    ctrl.stop_and_save_async()
+    saved = (folder / FILE_FULL).read_text(encoding="utf-8")
+    assert ctrl.segments[-1].text in saved
+    assert analyze.call_args.kwargs["source_markdown"] == saved
+    assert analyze.call_args.kwargs["require_review"]
+    assert ctrl.status == ListenerStatus.IDLE
+    ctrl.shutdown()
+
+
 @pytest.mark.parametrize("finish,expected", [("stop", '{"lesson":1}'), ("length", None)])
 def test_local_model_stream_requires_complete_answer(monkeypatch, finish, expected):
     from unittest.mock import MagicMock

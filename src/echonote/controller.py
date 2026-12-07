@@ -24,12 +24,13 @@ from .models import (
     DocGenOptions,
     EchoNoteSettings,
     ListenerStatus,
+    LlmBackendMode,
     MeetingRecord,
     SpeakerProfile,
     TranscriptSegment,
     speaker_color_for_index,
 )
-from .storage import MeetingStorage
+from .storage import FILE_FULL, MeetingStorage
 from .summarizer import SummarizerService
 from .security import redact_sensitive_text
 
@@ -379,7 +380,7 @@ class EchoNoteController(QObject):
         was_standby = self.status == ListenerStatus.STANDBY
         self.status = ListenerStatus.PROCESSING
         self._ui_timer.stop()
-        self._set_banner("Finalizing speaker labels, summary & 3 Markdown files...")
+        self._set_banner("Saving the complete transcript…")
         self.state_changed.emit()
 
         def job() -> None:
@@ -399,6 +400,7 @@ class EchoNoteController(QObject):
                 self.state_changed.emit()
                 return
 
+            ended_at = datetime.now()
             is_video = self.settings.note_mode == AppMode.VIDEO
             diarize = (not is_video) and self.settings.enable_speaker_diarization
             if self.asr.is_ready:
@@ -428,18 +430,28 @@ class EchoNoteController(QObject):
             else:
                 speakers = {} if is_video else self.asr.get_detected_speakers()
             opts = self.settings.build_doc_options()
+            if self._draft_folder is None:
+                self._draft_folder = self.storage.create_draft_folder(
+                    self._session_start, self.settings.custom_meetings_root
+                )
+            self.storage.write_incremental_notes(
+                self._draft_folder, self._session_start, segs_copy, self.settings.note_mode.value
+            )
+            source_markdown = (self._draft_folder / FILE_FULL).read_text(encoding="utf-8")
             analysis = self.summarizer.analyze(
                 segs_copy,
                 self.settings,
                 video_mode=is_video,
                 prefer_local_review=True,
+                require_review=self.settings.llm_backend == LlmBackendMode.ON_DEVICE_LLM,
+                source_markdown=source_markdown,
                 doc_options=opts,
                 on_stage_progress=self._set_banner,
             )
             record = self.storage.save_final_meeting(
                 draft_folder=self._draft_folder,
                 started_at=self._session_start,
-                ended_at=datetime.now(),
+                ended_at=ended_at,
                 segments=segs_copy,
                 analysis=analysis,
                 speakers=speakers,
@@ -468,7 +480,21 @@ class EchoNoteController(QObject):
                 self.speakers_review_requested.emit(record)
             self.state_changed.emit()
 
-        threading.Thread(target=job, daemon=True).start()
+        def save_with_feedback() -> None:
+            try:
+                job()
+            except Exception as exc:
+                self.status = ListenerStatus.IDLE
+                self.current_rms = 0.0
+                self.rms_changed.emit(0.0)
+                message = f"Save interrupted: {exc}"
+                if self._draft_folder and (self._draft_folder / FILE_FULL).is_file():
+                    message += f" Open the saved notes to retry: {self._draft_folder / FILE_FULL}"
+                self._set_banner(message)
+                self.error_occurred.emit(message)
+                self.state_changed.emit()
+
+        threading.Thread(target=save_with_feedback, daemon=True).start()
 
     def import_wav_async(self, wav_path: str) -> None:
         self.import_media_async(wav_path)

@@ -3,11 +3,19 @@ import json
 import pytest
 from docx import Document
 
-from echonote.guide_adapter import reviewed_analysis
+from echonote.guide_adapter import reviewed_analysis, transcript_for_lessons
 from echonote.learning_guide import GuideError, GuideOptions, build_guide, chunks
 from echonote.models import DocGenOptions
 from echonote.diagram_generator import generate_topic_visuals
 from echonote.docx_exporter import write_explanation_docx
+
+
+def test_duplicate_continuous_notes_removed_only_when_identical():
+    transcript = "- **[00:01] Trainer:** Keep the row.\n- **[00:04] Student:** Why?"
+    saved = "# Meeting\n\n## Complete Transcript\n" + transcript + "\n\n---\n\n## Continuous Notes\n\nKeep the row. Why?\n"
+    assert transcript_for_lessons(saved) == transcript
+    edited = saved + "An additional topic was discussed."
+    assert transcript_for_lessons(edited) == edited
 
 
 def test_demonstration_is_not_a_follow_up():

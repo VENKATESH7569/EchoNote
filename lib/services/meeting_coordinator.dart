@@ -798,13 +798,30 @@ class MeetingCoordinator extends ChangeNotifier {
       notifyListeners();
     }
 
-    final analysis = await _llm.analyzeMeeting(
-      segmentsCopy,
-      _settings,
-      videoMode: isVideo,
-      docOptions: opts,
-      onStageProgress: setStageBanner,
+    final draft = _draftFolder ??= await _storage.createDraftFolder(
+      startedAt, customRoot: _settings.customMeetingsRoot,
     );
+    late final MeetingAnalysisResult analysis;
+    try {
+      await _storage.writeIncrementalNotes(
+        draft, startedAt: startedAt, segments: segmentsCopy,
+        noteMode: _settings.noteMode.name,
+      );
+      final savedNotes = File(
+        '${draft.path}${Platform.pathSeparator}${MeetingStorageService.fileFullNotes}',
+      );
+      analysis = await _llm.analyzeMeeting(
+        segmentsCopy, _settings, videoMode: isVideo,
+        sourceMarkdown: await savedNotes.readAsString(),
+        requireReview: segmentsCopy.isNotEmpty &&
+            _settings.llmBackend == LlmBackendMode.onDeviceLlm,
+        docOptions: opts, onStageProgress: setStageBanner,
+      );
+    } catch (error) {
+      _status = ListenerStatus.idle;
+      setStageBanner('Generation interrupted. Check the recording folder at ${draft.path}. $error');
+      rethrow;
+    }
     final record = await _storage.saveFinalMeeting(
       draftFolder: _draftFolder,
       startedAt: startedAt,
