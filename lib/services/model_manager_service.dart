@@ -99,9 +99,9 @@ class ModelManagerService {
   static const Map<AsrModelPreset, AsrModelSpec> presets = {
     AsrModelPreset.parakeetTdtV2: AsrModelSpec(
       preset: AsrModelPreset.parakeetTdtV2,
-      displayName: 'NVIDIA Parakeet TDT 0.6B v2 (Top Accuracy)',
+      displayName: 'NVIDIA Parakeet TDT 0.6B v2 (English)',
       subtitle:
-          '#1 Free Offline English model (~6.9% WER, native punctuation & capitalization). Recommended for meetings.',
+          'English transcription with punctuation and capitalization. Recommended for meetings.',
       approxSizeLabel: '460 MB',
       archiveUrl:
           'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2',
@@ -112,7 +112,7 @@ class ModelManagerService {
       preset: AsrModelPreset.parakeetTdtV3,
       displayName: 'NVIDIA Parakeet TDT 0.6B v3 (25 Languages)',
       subtitle:
-          'Top multilingual European + English model (~7.0% WER) with native punctuation.',
+          'Multilingual transcription with native punctuation.',
       approxSizeLabel: '465 MB',
       archiveUrl:
           'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2',
@@ -176,6 +176,14 @@ class ModelManagerService {
   };
 
   static const Map<LocalLlmPreset, LocalLlmSpec> llmPresets = {
+    LocalLlmPreset.nemotronBoltE4B: LocalLlmSpec(
+      preset: LocalLlmPreset.nemotronBoltE4B,
+      displayName: 'NVIDIA Nemotron 3.5 Bolt E4B',
+      subtitle: 'Local instruction-following model for source-grounded lessons and structured output.',
+      approxSizeLabel: '6.18 GB',
+      downloadUrl: 'https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/resolve/f42033d1f1cbbb6c01610ee05d33644e7a611f49/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf',
+      fileName: 'Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf',
+    ),
     LocalLlmPreset.nemotron3Nano4B: LocalLlmSpec(
       preset: LocalLlmPreset.nemotron3Nano4B,
       displayName: 'NVIDIA Nemotron 3 Nano 4B (Offline Q4_K_M)',

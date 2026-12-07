@@ -56,13 +56,13 @@ class ModelsPage(QWidget):
         st = QVBoxLayout(stt_card)
         st.setContentsMargins(16, 14, 16, 14)
         st.setSpacing(10)
-        st.addWidget(StrongBodyLabel("1. Free On-Device Speech & Voice Diarization (Auto-Selected Top AI)", stt_card))
+        st.addWidget(StrongBodyLabel("1. Offline speech recognition and speaker identification", stt_card))
 
         asr_spec = ASR_PRESETS[self.ctrl.settings.asr_preset]
         asr_ready = "Installed & Ready Offline" if self.ctrl.model_manager.is_ready(self.ctrl.settings.asr_preset) else f"Pending Download ({asr_spec.size_label})"
         st.addWidget(
             BodyLabel(
-                f"Auto-Selected Top Speech Model: {asr_spec.display_name} [{asr_ready}]",
+                f"Transcription model: {asr_spec.display_name} [{asr_ready}]",
                 stt_card,
             )
         )
@@ -103,16 +103,25 @@ class ModelsPage(QWidget):
         ai = QVBoxLayout(ai_card)
         ai.setContentsMargins(16, 14, 16, 14)
         ai.setSpacing(8)
-        ai.addWidget(StrongBodyLabel("2. AI Summarizer & NVIDIA Nemotron 3 Ultra / Offline AI", ai_card))
+        ai.addWidget(StrongBodyLabel("2. Lesson writing and meeting summaries", ai_card))
 
         llm_spec = LLM_PRESETS[self.ctrl.settings.local_llm_preset]
-        llm_ready = "Installed & Ready Offline" if self.ctrl.model_manager.is_llm_ready(self.ctrl.settings.local_llm_preset) else f"Optional ({llm_spec.size_label})"
-        ai.addWidget(
-            BodyLabel(
-                f"Auto-Selected Cloud Top Model: NVIDIA Nemotron 3 Ultra (550B NIM)  •  Offline Local: {llm_spec.display_name} [{llm_ready}]",
-                ai_card,
-            )
+        self.local_picker = ComboBox(ai_card)
+        presets = list(LLM_PRESETS)
+        for preset in presets:
+            self.local_picker.addItem(LLM_PRESETS[preset].display_name)
+        self.local_picker.setAccessibleName("Offline lesson model")
+        self.local_picker.setCurrentIndex(presets.index(self.ctrl.settings.local_llm_preset))
+        self.local_picker.currentIndexChanged.connect(
+            lambda index: self.ctrl.update_settings(local_llm_preset=presets[index])
         )
+        ai.addWidget(self.local_picker)
+        self.local_status = CaptionLabel("", ai_card)
+        ai.addWidget(self.local_status)
+        self.engine_history = CaptionLabel("", ai_card)
+        self.engine_history.setWordWrap(True)
+        ai.addWidget(self.engine_history)
+        self.ctrl.library_updated.connect(lambda _: self._refresh())
 
         self.llm_desc = CaptionLabel(
             f"{llm_spec.subtitle} Automatically builds explaination.docx + visual diagrams & 4 Markdown files.",
@@ -133,8 +142,17 @@ class ModelsPage(QWidget):
 
         self.cmb_llm = ComboBox(ai_card)
         self._llm_modes = list(LlmBackendMode)
-        for m in self._llm_modes:
-            self.cmb_llm.addItem(m.value)
+        labels = {
+            LlmBackendMode.AUTO: "Automatic",
+            LlmBackendMode.ON_DEVICE_LLM: "On-device language model",
+            LlmBackendMode.OFFLINE_ML: "Offline extractive summary",
+            LlmBackendMode.OLLAMA: "Ollama",
+            LlmBackendMode.NVIDIA_NIM: "NVIDIA NIM",
+            LlmBackendMode.GEMINI_FREE: "Google Gemini",
+            LlmBackendMode.GROQ_FREE: "Groq",
+        }
+        for mode in self._llm_modes:
+            self.cmb_llm.addItem(labels[mode])
         self.cmb_llm.setCurrentIndex(self._llm_modes.index(self.ctrl.settings.llm_backend))
         self.cmb_llm.currentIndexChanged.connect(
             lambda idx: self.ctrl.update_settings(llm_backend=self._llm_modes[idx])
@@ -323,6 +341,7 @@ class ModelsPage(QWidget):
         ctrl.download_progress_changed.connect(self._on_dl)
         ctrl.llm_download_progress_changed.connect(self._on_llm_dl)
         ctrl.state_changed.connect(self._refresh)
+        self._refresh()
 
     def _on_dl(self, p: float, msg: str) -> None:
         self.dl_bar.show()
@@ -335,6 +354,16 @@ class ModelsPage(QWidget):
         self.llm_desc.setText(msg)
 
     def _refresh(self) -> None:
+        preset = self.ctrl.settings.local_llm_preset
+        spec = LLM_PRESETS[preset]
+        ready = self.ctrl.model_manager.is_llm_ready(preset)
+        self.local_status.setText("Installed on this device" if ready else f"Download size: {spec.size_label}")
+        self.local_picker.setEnabled(not self.ctrl.is_downloading_llm)
+        self.btn_dl_llm.setText(f"Download {spec.display_name}")
+        if not self.ctrl.is_downloading_llm:
+            self.llm_desc.setText(spec.subtitle)
+        latest = self.ctrl.meetings[0].engine_used if self.ctrl.meetings else "No saved meetings"
+        self.engine_history.setText(f"Most recent meeting engine: {latest}")
         self.btn_dl_asr.setEnabled(not self.ctrl.is_downloading)
         if not self.ctrl.is_downloading:
             self.dl_bar.hide()

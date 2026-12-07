@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import sys
@@ -44,6 +45,7 @@ class LocalLlmSpec:
     size_label: str
     download_url: str
     file_name: str
+    sha256: str = ""
 
 
 LLAMA_CPP_SERVER_URL = (
@@ -52,6 +54,15 @@ LLAMA_CPP_SERVER_URL = (
 )
 
 LLM_PRESETS: dict[LocalLlmPreset, LocalLlmSpec] = {
+    LocalLlmPreset.NEMOTRON_BOLT_E4B: LocalLlmSpec(
+        preset=LocalLlmPreset.NEMOTRON_BOLT_E4B,
+        display_name="NVIDIA Nemotron 3.5 Bolt E4B",
+        subtitle="Local instruction-following model for source-grounded lessons and structured output.",
+        size_label="6.18 GB",
+        download_url="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/resolve/f42033d1f1cbbb6c01610ee05d33644e7a611f49/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+        file_name="Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+        sha256="813360d24b7a366bd376f6ad479d4064d33c00568a9ca69eee514832f31f6514",
+    ),
     LocalLlmPreset.NEMOTRON_3_NANO_4B: LocalLlmSpec(
         preset=LocalLlmPreset.NEMOTRON_3_NANO_4B,
         display_name="NVIDIA Nemotron 3 Nano 4B (Offline Q4_K_M)",
@@ -107,8 +118,8 @@ SPEAKER_MODEL_FILENAME = "nemo_en_titanet_large.onnx"
 ASR_PRESETS: dict[AsrPreset, AsrModelSpec] = {
     AsrPreset.PARAKEET_TDT_V2: AsrModelSpec(
         preset=AsrPreset.PARAKEET_TDT_V2,
-        display_name="NVIDIA Parakeet TDT 0.6B v2 (Top Accuracy)",
-        subtitle="#1 Free Offline English model (~6.9% WER, native punctuation & capitalization).",
+        display_name="NVIDIA Parakeet TDT 0.6B v2 (English)",
+        subtitle="English transcription with punctuation and capitalization.",
         size_label="460 MB",
         archive_url="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
         folder_name="parakeet_tdt_06b_v2",
@@ -117,7 +128,7 @@ ASR_PRESETS: dict[AsrPreset, AsrModelSpec] = {
     AsrPreset.PARAKEET_TDT_V3: AsrModelSpec(
         preset=AsrPreset.PARAKEET_TDT_V3,
         display_name="NVIDIA Parakeet TDT 0.6B v3 (25 Languages)",
-        subtitle="Top multilingual European + English model (~7.0% WER) with native punctuation.",
+        subtitle="Multilingual transcription with native punctuation.",
         size_label="465 MB",
         archive_url="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
         folder_name="parakeet_tdt_06b_v3",
@@ -448,9 +459,11 @@ class ModelManager:
                 part,
                 lambda p: on_progress and on_progress(0.18 + p * 0.80, f"Downloading {spec.display_name} ({int(p * 100)}%)..."),
             )
-            if dest.exists():
-                dest.unlink()
-            part.rename(dest)
+            if spec.sha256:
+                with part.open("rb") as downloaded:
+                    if hashlib.file_digest(downloaded, "sha256").hexdigest() != spec.sha256:
+                        raise ValueError("The downloaded model failed checksum verification.")
+            part.replace(dest)
             if on_progress:
                 on_progress(1.0, f"{spec.display_name} ready offline!")
             return str(dest)

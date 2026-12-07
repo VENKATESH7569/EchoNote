@@ -34,6 +34,12 @@ from echonote.storage import MeetingStorage
 from echonote.summarizer import SummarizerService
 
 
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path, monkeypatch):
+    """UI interactions must never write into the developer's installed application."""
+    monkeypatch.setattr(EchoNoteSettings, "config_path", staticmethod(lambda: tmp_path / "settings.json"))
+
+
 def _find_local_models() -> tuple[str, str, str]:
     """Finds locally cached WeSpeaker, Silero VAD, and Parakeet models if present."""
     candidates = [

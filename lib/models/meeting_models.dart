@@ -45,6 +45,7 @@ enum AsrModelPreset {
 }
 
 enum LocalLlmPreset {
+  nemotronBoltE4B,
   nemotron3Nano4B,
   qwen25OneHalfB,
   qwen25HalfB,

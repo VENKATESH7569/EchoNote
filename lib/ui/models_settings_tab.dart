@@ -67,7 +67,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'EchoNote automatically configures the #1 accuracy offline stack (Silero VAD + NVIDIA Parakeet TDT 0.6B v2 + NVIDIA NeMo TitaNet-Large) with zero manual model picking.',
+                  'Silero detects speech, Parakeet transcribes it, and speaker embeddings group segments by voice.',
                 ),
                 const SizedBox(height: 12),
                 ListTile(
@@ -162,9 +162,20 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Auto-configured with NVIDIA Nemotron 3 Ultra (550B NIM Cloud) and NVIDIA Nemotron 3 Nano 4B (Offline GGUF) — generates summaries, action items, and simple explaination.md class guides with workflow images.',
+                DropdownButtonFormField<LocalLlmPreset>(
+                  initialValue: s.localLlmPreset,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Offline lesson model'),
+                  items: ModelManagerService.llmPresets.entries.map((entry) =>
+                    DropdownMenuItem(value: entry.key,
+                      child: Text(entry.value.displayName, overflow: TextOverflow.ellipsis))
+                  ).toList(),
+                  onChanged: (preset) {
+                    if (preset != null) c.updateSettings(s.copyWith(localLlmPreset: preset));
+                  },
                 ),
+                if (c.meetings.isNotEmpty)
+                  Text('Most recent meeting engine: ${c.meetings.first.engineUsed}'),
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,

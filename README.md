@@ -14,13 +14,13 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 - **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android + macOS + iOS)**:
   - Automatically detects speakers by voice (`Person 1`, `Person 2`, ...) using **NVIDIA NeMo TitaNet-Large** (`0.66% EER`) multi-exemplar clustering + post-meeting global agglomerative cluster merging (prevents same-speaker duplicate labels).
   - Post-meeting **Manage Speakers** prompt + per-segment speaker reassignment globally updates all generated files (`01`, `02`, `03`, and `explaination.docx`) cleanly.
-- **NVIDIA Nemotron 3 Ultra & Nemotron 3 Nano 4B Summarization (Windows + Android + macOS + iOS)**:
-  - Automatically configures and downloads **NVIDIA Nemotron 3 Nano 4B (Q4_K_M GGUF)** for 100% offline abstractive summarization & educational concept synthesis (`llama.cpp` / `llamadart`), or connect a free **NVIDIA NIM** API key (`build.nvidia.com`) powered by **`nvidia/nemotron-3-ultra-550b-a55b`**.
+- **Offline lesson writing and optional AI providers**
+  - The Python desktop app defaults to NVIDIA Nemotron 3.5 Bolt E4B for new installations. Its text-only GGUF is 6.18 GB. Existing model selections are retained. The Flutter client defaults to the smaller Nano 4B. Each meeting records the engine that produced its analysis. NVIDIA NIM, Gemini, Groq and Ollama are available through their respective settings.
 - **Two Switchable Modes (`Meeting Notes Taker` & `Video / YouTube Note-Taker`)**:
   - Switch cleanly between speaker-attributed meetings and speaker-free **Video / YouTube Note-Taker** (supports live playback, `.mp4`/`.mkv`/`.webm`/`.wav` files, and YouTube URLs on Windows).
 - **Flush UI Library**: One-click **Flush UI** clears all displayed meeting/video items from the app sidebar without deleting any saved folders or files from disk.
-- **Zero-Friction Top Speech Models**:
-  - Auto-selects and downloads **NVIDIA Parakeet TDT 0.6B v2** (offline English leader) + **Silero VAD** + **TitaNet-Large**, alongside optional **Groq Whisper** boost.
+- **Offline English speech recognition**:
+  - Auto-selects and downloads **NVIDIA Parakeet TDT 0.6B v2** + **Silero VAD** + **TitaNet-Large**, alongside optional **Groq Whisper** boost.
 - **Strict Audio Source Control & Background Tray**:
   - Switch cleanly between **System Audio Only (Mic OFF)**, **System Audio + Microphone**, or **Microphone Only** via non-blocking WASAPI loopback (`PyAudioWPatch`).
   - **Pause / Resume** recording without ending the meeting, and minimize/restore effortlessly from the Windows **System Tray** (or re-launching the app).
