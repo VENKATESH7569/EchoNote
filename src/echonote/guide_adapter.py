@@ -20,13 +20,17 @@ from .models import (
 
 def transcript_for_lessons(source):
     """Read each turn once when an EchoNote export also contains its verbatim joined copy."""
-    split = re.split(r"(?m)^## Continuous (?:Video )?Notes[ \t]*\r?$", source, maxsplit=1)
+    split = re.split(
+        r"(?m)^## Continuous (?:Video )?Notes[ \t]*\r?$", source, maxsplit=1
+    )
     if len(split) != 2:
         return source
-    header = re.search(r"(?m)^## (?:Complete Transcript|Timestamped Video Notes)[ \t]*\r?$", split[0])
+    header = re.search(
+        r"(?m)^## (?:Complete Transcript|Timestamped Video Notes)[ \t]*\r?$", split[0]
+    )
     if not header:
         return source
-    transcript = split[0][header.end():].strip().removesuffix("---").rstrip()
+    transcript = split[0][header.end() :].strip().removesuffix("---").rstrip()
     turns = re.findall(r"(?m)^- \*\*\[[\d:]+\].*?\*\* (.+)$", transcript)
     if turns and " ".join(" ".join(turns).split()) == " ".join(split[1].split()):
         return transcript
@@ -45,7 +49,9 @@ def reviewed_analysis(source, options, engine, complete, progress):
         options.include_glossary,
         options.include_source_refs,
     )
-    guide = build_guide(source, prefs, complete, progress)
+    guide = build_guide(
+        source, prefs, complete, progress, batch_long_class="bolt" in engine.casefold()
+    )
     sections = list(chunks(source))
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):

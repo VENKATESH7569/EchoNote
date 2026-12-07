@@ -95,7 +95,7 @@ class LocalLlamaServer:
                 json={
                     "model": Path(model_path).stem,
                     "temperature": 0.25,
-                    "max_tokens": 1600,
+                    "max_tokens": 3000 if getattr(sys_prompt, "schema", {}).get("title") == "ClassroomBatch" else 1600,
                     "stream": True,
                     "chat_template_kwargs": {"enable_thinking": False},
                     "response_format": {"type": "json_object", "schema": sys_prompt.schema}

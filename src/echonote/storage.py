@@ -564,6 +564,9 @@ class MeetingStorage:
         ]
         if not analysis.action_items:
             lines.append("No explicit follow-up tasks were identified.")
+        if analysis.practice_exercises:
+            lines.extend(["", "## Suggested practice", ""])
+            lines.extend(f"- {exercise}" for exercise in analysis.practice_exercises)
         if analysis.risks_and_blockers:
             lines.extend([
                 "",

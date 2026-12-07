@@ -5,6 +5,14 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: Build and verify replacement v1.0.3 packages without publishing
+        type: boolean
+        default: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.build_only && 'v1.0.3' || (github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name) }}
 
 permissions:
   contents: write
@@ -23,6 +31,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: flutter analyze --no-pub && flutter test --no-pub
       - name: Configure optional Android Release Keystore
         run: |
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
@@ -34,8 +43,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
           flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=4
         env:
@@ -43,8 +51,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
           flutter build apk --release --build-name="$CLEAN_VER" --build-number=4
         env:
@@ -53,8 +60,7 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
       - name: Prepare versioned Android APKs
         run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           mkdir -p release-assets
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-assets/EchoNote-${VER}-Android-arm64.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "release-assets/EchoNote-${VER}-Android-universal.apk"
@@ -83,8 +89,7 @@ jobs:
       - name: Build Windows portable ZIP and single-file standalone EXE
         shell: pwsh
         run: |
-          $ver = $env:GITHUB_REF_NAME
-          if ($ver -eq "main") { $ver = "v1.0.$env:GITHUB_RUN_NUMBER" }
+          $ver = $env:RELEASE_VERSION
           powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1 -VersionTag $ver
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
@@ -105,8 +110,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
           flutter build macos --release --build-name="$CLEAN_VER" --build-number=4
       - name: Sign & Package versioned macOS DMG and ZIP
@@ -118,8 +122,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           bash scripts/package_macos.sh release-assets "$VER"
       - uses: actions/upload-artifact@v4
         with:
@@ -137,14 +140,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
           flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=4
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           mkdir -p release-assets /tmp/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app /tmp/ipa/Payload/Runner.app
           if [ -f ios/Runner/PrivacyInfo.xcprivacy ]; then
@@ -165,8 +166,7 @@ jobs:
           path: artifacts
       - name: Collect Release Assets and Generate SHA-256 Checksums
         run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          VER="$RELEASE_VERSION"
           mkdir -p final-release
           cp artifacts/EchoNote-Windows/* final-release/
           cp artifacts/EchoNote-Android/* final-release/
@@ -213,11 +213,19 @@ jobs:
           with open("release-body.md", "w", encoding="utf-8") as f:
               f.write(body)
           PY
+      - name: Save verified release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoNote-release-manifest
+          path: |
+            final-release/*-SHA256SUMS.txt
+            release-body.md
       - name: Publish GitHub Release
+        if: ${{ !inputs.build_only }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
-          name: EchoNote ${{ github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name }}
+          tag_name: ${{ env.RELEASE_VERSION }}
+          name: EchoNote ${{ env.RELEASE_VERSION }}
           draft: false
           make_latest: true
           body_path: release-body.md

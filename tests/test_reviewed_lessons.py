@@ -12,10 +12,67 @@ from echonote.docx_exporter import write_explanation_docx
 
 def test_duplicate_continuous_notes_removed_only_when_identical():
     transcript = "- **[00:01] Trainer:** Keep the row.\n- **[00:04] Student:** Why?"
-    saved = "# Meeting\n\n## Complete Transcript\n" + transcript + "\n\n---\n\n## Continuous Notes\n\nKeep the row. Why?\n"
+    saved = (
+        "# Meeting\n\n## Complete Transcript\n"
+        + transcript
+        + "\n\n---\n\n## Continuous Notes\n\nKeep the row. Why?\n"
+    )
     assert transcript_for_lessons(saved) == transcript
     edited = saved + "An additional topic was discussed."
     assert transcript_for_lessons(edited) == edited
+
+
+def test_long_bolt_class_keeps_every_section_in_the_word_guide():
+    from echonote.learning_guide import Notes, teach_long_class
+
+    facts = [
+        [{"fact": f"Procedure {n} measures a different quantity."}] for n in range(12)
+    ]
+    notes = [
+        Notes(concepts=[], actions=[], decisions=[], uncertainties=[]) for _ in facts
+    ]
+
+    def complete(prompt, payload):
+        data = json.loads(payload)
+        if prompt.schema["title"] == "GuideIntroduction":
+            assert len(data) == 12
+            return json.dumps(
+                dict(
+                    title="Measurement",
+                    overview="How measuring works.",
+                    summary="Choose a suitable instrument.",
+                )
+            )
+        return json.dumps(
+            {
+                "topics": [
+                    dict(
+                        title=f"Measuring quantity {item['section']}",
+                        section=item["section"],
+                        meaning="A measurement compares two quantities.",
+                        importance="Results need a unit.",
+                        mechanism="Compare the quantity to a reference.",
+                        takeaway="Record both value and unit.",
+                        example=dict(
+                            scenario="Measure a desk.",
+                            steps=["Align the ruler."],
+                            result="It is 90 cm wide.",
+                        ),
+                        diagram=dict(
+                            title="Measurement process",
+                            caption="Read from the scale.",
+                            kind="process",
+                            edges=[["Object", "compare", "Scale"]],
+                        ),
+                    )
+                    for item in data["class_sections"]
+                ]
+            }
+        )
+
+    guide = teach_long_class(notes, facts, GuideOptions(), complete, lambda msg: None)
+    assert [s.sections for s in guide.outline.subjects] == [[i] for i in range(1, 13)]
+    assert guide.lessons[-1].diagram.edges[0][1] == "compare"
 
 
 def test_demonstration_is_not_a_follow_up():
@@ -37,6 +94,32 @@ def test_demonstration_is_not_a_follow_up():
     check_evidence(notes, demonstration + " " + agreement)
     assert [item.task for item in notes.actions] == [agreement]
     assert [item.decision for item in notes.decisions] == [agreement]
+
+
+def test_class_followups_preserve_only_confirmed_assignments():
+    from echonote.learning_guide import Commitment, Notes, review_class_followups
+
+    note = Notes(
+        concepts=[],
+        uncertainties=[],
+        decisions=[],
+        actions=[
+            Commitment(
+                task="Filter early for performance",
+                evidence="Filter early for performance.",
+            ),
+            Commitment(
+                task="Send the workbook", evidence="I will send the workbook tomorrow."
+            ),
+        ],
+    )
+
+    def complete(prompt, data):
+        assert len(json.loads(data)) == 2
+        return '{"confirmed_ids":[1]}'
+
+    review_class_followups([note], complete)
+    assert [action.task for action in note.actions] == ["Send the workbook"]
 
 
 def test_reviewed_lessons_repair_and_export(tmp_path):

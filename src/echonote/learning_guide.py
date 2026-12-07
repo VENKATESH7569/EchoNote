@@ -190,6 +190,174 @@ class Guide(Record):
     lessons: list[Lesson]
 
 
+class ClassroomTopic(Record):
+    title: Text
+    section: int
+    meaning: Text
+    importance: Text
+    mechanism: Text
+    example: Example | None = None
+    diagram: Diagram | None = None
+    takeaway: Text
+    exercise: str = ""
+    code: Code | None = None
+    glossary: dict[str, Text] = {}
+
+
+class ClassroomBatch(Record):
+    topics: list[ClassroomTopic] = Field(min_length=1)
+
+
+class TopicIllustration(Record):
+    example: Example
+    diagram: Diagram
+
+
+class GuideIntroduction(Record):
+    title: Text
+    overview: Text
+    summary: Text
+
+
+class ConfirmedClassItems(Record):
+    confirmed_ids: list[int]
+
+
+def review_class_followups(notes, complete):
+    candidates = []
+    for note in notes:
+        for kind, entries in (
+            ("assignment", note.actions),
+            ("decision", note.decisions),
+        ):
+            for entry in entries:
+                candidates.append((kind, entry))
+    if not candidates:
+        return
+    records = [
+        {"id": i, "kind": kind, "wording": entry.model_dump(exclude_none=True)}
+        for i, (kind, entry) in enumerate(candidates)
+    ]
+    keep = set()
+    for group in bounded_groups(records, limit=6000):
+        allowed = {r["id"] for r in group}
+
+        def check(result):
+            if not set(result.confirmed_ids) <= allowed:
+                raise ValueError("Return only IDs in this batch.")
+
+        result = ask(
+            complete,
+            ConfirmedClassItems,
+            "Read the original evidence in each candidate. Keep an assignment only if someone actually agreed "
+            "to do specific work later, or the instructor explicitly set homework. Keep a decision only for an "
+            "explicit agreement about future work. Exclude demo clicks, general study advice, explanations, "
+            "hypothetical plans, and suggested exercises. Empty results are valid.",
+            group,
+            check,
+        )
+        keep.update(result.confirmed_ids)
+    confirmed = {id(candidates[i][1]) for i in keep}
+    for note in notes:
+        note.actions = [item for item in note.actions if id(item) in confirmed]
+        note.decisions = [item for item in note.decisions if id(item) in confirmed]
+
+
+def teach_long_class(notes, grounded, options, complete, progress):
+    """Teach consecutive groups of source-indexed concepts within the local context window."""
+    subjects, lessons = [], []
+    items = [
+        {"section": i, "facts": [entry["fact"] for entry in facts]}
+        for i, facts in enumerate(grounded, 1)
+        if facts
+    ]
+    if not items:
+        raise GuideError("The model found no teaching topics in the transcript.")
+    for group in bounded_groups(items, limit=4200):
+        section_ids = [item["section"] for item in group]
+        progress(f"Writing class lessons · sections {section_ids[0]}–{section_ids[-1]}")
+
+        def check(batch):
+            used = {topic.section for topic in batch.topics}
+            if used != set(section_ids):
+                raise ValueError(f"Include a lesson for each section in {section_ids}.")
+
+        batch = ask(
+            complete,
+            ClassroomBatch,
+            "Write a compact set of learning notes covering every supplied section and its substantive concepts. "
+            "Combine related concepts; include at least one topic per section. Give each a descriptive heading "
+            "and its original section number. Teach what it means and how it works in fresh words. Preserve "
+            "negation and qualifications. Treat classroom examples as examples, never as universal rules. "
+            "Supply one small original worked example and a labeled diagram or comparison when enabled. "
+            "Use different diagram structures when the relationship changes. Include code only when a specific "
+            "expression was taught and the code option is enabled. Add short practice and glossary terms when enabled. "
+            "Check your technical claims, arrow directions and example results. Keep responses concise.",
+            {
+                "class_sections": group,
+                "earlier_topics": [s.title for s in subjects],
+                "preferences": vars(options),
+            },
+            check,
+        )
+        for topic in batch.topics:
+            missing_example = options.examples and not topic.example
+            missing_diagram = options.diagrams and not (
+                topic.diagram or (topic.example and topic.example.tables)
+            )
+            if missing_diagram or missing_example:
+                illustration = ask(
+                    complete,
+                    TopicIllustration,
+                    "Create one small worked example and one diagram that teach this specific topic. "
+                    "Show concrete inputs, operations and a checked result. Choose a process, dependency, "
+                    "decision or hierarchy according to the relationship. Keep every node and edge label short.",
+                    {
+                        "title": topic.title,
+                        "mechanism": topic.mechanism,
+                        "existing_example": topic.example.model_dump()
+                        if topic.example
+                        else None,
+                    },
+                )
+                if missing_example:
+                    topic.example = illustration.example
+                if missing_diagram:
+                    topic.diagram = illustration.diagram
+            subjects.append(Subject(title=topic.title, sections=[topic.section]))
+            lessons.append(
+                Lesson(
+                    meaning=topic.meaning,
+                    mechanism=topic.mechanism,
+                    importance=topic.importance,
+                    takeaway=topic.takeaway,
+                    example=topic.example,
+                    diagram=topic.diagram,
+                    code=topic.code,
+                    exercises=[topic.exercise] if topic.exercise else [],
+                    glossary=topic.glossary,
+                )
+            )
+    progress("Writing the class overview")
+    intro = ask(
+        complete,
+        GuideIntroduction,
+        "Write a concrete title and a short accurate overview and summary of these lessons. "
+        "Include the main topics from the beginning, middle and end. Introduce no new claims.",
+        [
+            {"topic": s.title, "teaching_point": l.takeaway}
+            for s, l in zip(subjects, lessons)
+        ],
+    )
+    progress("Checking explicit assignments and decisions")
+    review_class_followups(notes, complete)
+    return Guide(
+        outline=Outline(**intro.model_dump(), subjects=subjects),
+        lessons=lessons,
+        notes=notes,
+    )
+
+
 def chunks(text: str, size: int = 6000):
     """Keep turns together where possible, including the tail of oversized turns."""
     while len(text) > size:
@@ -272,10 +440,13 @@ def check_evidence(notes, source):
 
     # Unsupported commitments must never reach the exporter. A bad quotation
     # does not invalidate the independently extracted concepts in the section.
-    if any(
-        concept.source_line > len(source.splitlines()) for concept in notes.concepts
-    ):
+    line_count = len(source.splitlines())
+    supported = [
+        concept for concept in notes.concepts if concept.source_line <= line_count
+    ]
+    if notes.concepts and not supported:
         raise ValueError("Use a line number from the current section.")
+    notes.concepts = supported
     notes.decisions = [
         item
         for item in notes.decisions
@@ -298,6 +469,8 @@ def build_guide(
     options: GuideOptions,
     complete: Callable,
     progress: Callable = lambda _: None,
+    *,
+    batch_long_class: bool = False,
 ):
     if not source.strip():
         raise GuideError("Meeting notes are empty.")
@@ -335,6 +508,12 @@ def build_guide(
         ]
         for part, note in zip(parts, notes)
     ]
+    if (
+        batch_long_class
+        and len(parts) >= 8
+        and options.format in (FORMATS[2], FORMATS[3])
+    ):
+        return teach_long_class(notes, grounded, options, complete, progress)
     progress("Identifying topics")
 
     def plan(items):

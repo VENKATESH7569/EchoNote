@@ -51,13 +51,22 @@ def test_stop_preserves_final_turn_before_model_failure(tmp_path, qapp, monkeypa
                                     enable_speaker_diarization=False, save_audio_backup=False)
     ctrl._begin_active_session()
     folder = ctrl._draft_folder
-    ctrl.segments = [TranscriptSegment(datetime.now().isoformat(), "system", "The final assignment is due Friday.")]
+    final_turn = TranscriptSegment(datetime.now().isoformat(), "system", "The final assignment is due Friday.")
+    asr = Mock(is_ready=True)
+    asr.process_pcm16_chunk.return_value = [final_turn]
+    asr.flush_all.return_value = []
+    monkeypatch.setattr(ctrl, "asr", asr)
+    # A chunk accepted by the capture callback can still be waiting for ASR at Stop.
+    def stop_capture():
+        ctrl._chunk_queue.put(AudioChunk(source="system", pcm16=b"\x00\x00", rms=0.1))
+
+    monkeypatch.setattr(ctrl.capture, "stop", stop_capture)
     analyze = Mock(side_effect=ValueError("model interrupted"))
     monkeypatch.setattr(ctrl.summarizer, "analyze", analyze)
     monkeypatch.setattr("echonote.controller.threading.Thread", lambda target, daemon: Mock(start=target))
     ctrl.stop_and_save_async()
     saved = (folder / FILE_FULL).read_text(encoding="utf-8")
-    assert ctrl.segments[-1].text in saved
+    assert final_turn.text in saved
     assert analyze.call_args.kwargs["source_markdown"] == saved
     assert analyze.call_args.kwargs["require_review"]
     assert ctrl.status == ListenerStatus.IDLE

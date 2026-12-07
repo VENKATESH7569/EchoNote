@@ -93,6 +93,7 @@ class EchoNoteController(QObject):
         self._last_speech_time: datetime | None = None
 
         self._chunk_queue: queue.Queue[AudioChunk | None] = queue.Queue(maxsize=128)
+        self._draining_recording = False
         self._worker_stop = threading.Event()
         self._worker = threading.Thread(
             target=self._chunk_worker, daemon=True, name="EchoNote-AsrWorker"
@@ -378,6 +379,8 @@ class EchoNoteController(QObject):
         if self.status in (ListenerStatus.IDLE, ListenerStatus.PROCESSING):
             return
         was_standby = self.status == ListenerStatus.STANDBY
+        ended_at = datetime.now()
+        self._draining_recording = self.status == ListenerStatus.LISTENING
         self.status = ListenerStatus.PROCESSING
         self._ui_timer.stop()
         self._set_banner("Saving the complete transcript…")
@@ -385,6 +388,8 @@ class EchoNoteController(QObject):
 
         def job() -> None:
             self.capture.stop()
+            self._chunk_queue.join()
+            self._draining_recording = False
             if self._wav_writer is not None:
                 try:
                     self._wav_writer.close()
@@ -400,7 +405,6 @@ class EchoNoteController(QObject):
                 self.state_changed.emit()
                 return
 
-            ended_at = datetime.now()
             is_video = self.settings.note_mode == AppMode.VIDEO
             diarize = (not is_video) and self.settings.enable_speaker_diarization
             if self.asr.is_ready:
@@ -484,6 +488,7 @@ class EchoNoteController(QObject):
             try:
                 job()
             except Exception as exc:
+                self._draining_recording = False
                 self.status = ListenerStatus.IDLE
                 self.current_rms = 0.0
                 self.rms_changed.emit(0.0)
@@ -793,16 +798,23 @@ class EchoNoteController(QObject):
                 chunk = self._chunk_queue.get(timeout=0.3)
             except queue.Empty:
                 continue
-            if chunk is None:
-                break
-            self._process_chunk(chunk)
+            try:
+                if chunk is None:
+                    break
+                self._process_chunk(chunk)
+            except Exception as exc:
+                self.error_occurred.emit(str(exc))
+            finally:
+                self._chunk_queue.task_done()
 
     def _process_chunk(self, chunk: AudioChunk) -> None:
         if chunk.source == "mic" and not self.settings.capture_mic:
             return
         if chunk.source == "system" and not self.settings.capture_system:
             return
-        if self.status in (ListenerStatus.IDLE, ListenerStatus.PAUSED, ListenerStatus.PROCESSING):
+        if self.status in (ListenerStatus.IDLE, ListenerStatus.PAUSED) or (
+            self.status == ListenerStatus.PROCESSING and not self._draining_recording
+        ):
             return
 
         self.current_rms = chunk.rms
@@ -820,7 +832,7 @@ class EchoNoteController(QObject):
                 self._auto_speech_frames = max(0, self._auto_speech_frames - 1)
             return
 
-        if self.status != ListenerStatus.LISTENING:
+        if self.status != ListenerStatus.LISTENING and not self._draining_recording:
             return
 
         if self._wav_writer is not None and chunk.pcm16:
