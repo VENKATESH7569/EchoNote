@@ -103,7 +103,8 @@ class LibraryPage(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(8)
         self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", right_card)
-        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open explaination.docx", right_card)
+        self.btn_make_guide = PushButton(FIF.DOCUMENT, "Generate learning guide", right_card)
+        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open Word document", right_card)
         self.btn_open_folder = PushButton(FIF.FOLDER, "Open Folder", right_card)
         self.btn_export = PushButton(FIF.SHARE, "Export (.md)", right_card)
         self.btn_resummarize = PushButton(FIF.SYNC, "Re-summarize", right_card)
@@ -121,12 +122,14 @@ class LibraryPage(QWidget):
         right_lay.addWidget(self.stage_status_lbl)
         right_lay.addWidget(self.doc_tabs)
         right_lay.addWidget(self.stack, 1)
+        right_lay.addWidget(self.btn_make_guide)
         right_lay.addLayout(actions)
         split.addWidget(right_card, 2)
 
         root.addLayout(split, 1)
 
         self.btn_upload_notes.clicked.connect(self._upload_notes_md)
+        self.btn_make_guide.clicked.connect(self._generate_guide)
         self.btn_open_docx.clicked.connect(self._open_explanation_docx)
         self.btn_open_folder.clicked.connect(self._open_folder)
         self.btn_export.clicked.connect(self._export_md)
@@ -223,6 +226,7 @@ class LibraryPage(QWidget):
     def _render_detail(self) -> None:
         rec = self._selected
         has = rec is not None
+        self.btn_make_guide.setVisible(has and self._active_tab == "explanation")
         self.btn_open_docx.setEnabled(has)
         self.btn_open_folder.setEnabled(has)
         self.btn_export.setEnabled(has)
@@ -279,7 +283,9 @@ class LibraryPage(QWidget):
             self.markdown_view.document().setBaseUrl(
                 QUrl.fromLocalFile(str(Path(rec.folder_path)) + os.sep)
             )
-            if p.exists():
+            if p.suffix.lower() == ".docx":
+                self.markdown_view.setPlainText("Use Open Word document to read this guide.")
+            elif p.exists():
                 self.markdown_view.setMarkdown(p.read_text(encoding="utf-8"))
             else:
                 self.markdown_view.setPlainText("(File not found)")
@@ -326,6 +332,12 @@ class LibraryPage(QWidget):
     def _resummarize(self) -> None:
         if self._selected:
             self.ctrl.resummarize_async(self._selected)
+
+    def _generate_guide(self) -> None:
+        if self._selected:
+            chosen = prompt_doc_options(self, self.ctrl.settings.build_doc_options())
+            if chosen:
+                self.ctrl.create_from_notes_markdown_async(self._selected.full_notes_path, doc_options=chosen)
 
     def _upload_notes_md(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

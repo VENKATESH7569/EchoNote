@@ -25,11 +25,14 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
           case DocxStylePreset.visualGuide:
           case DocxStylePreset.detailedNotes:
           case DocxStylePreset.technicalGuide:
-            hint = 'Full learning guide honoring all toggle switches below.';
+            hint = 'Teach each concept with an original explanation and a visual suited to the topic.';
         }
 
+        final compact = opts.style == DocxStylePreset.executiveSummary ||
+            opts.style == DocxStylePreset.actionsAndDecisions;
+        final standard = opts.style == DocxStylePreset.standardSummary;
         return AlertDialog(
-          title: const Text('Customize explaination.docx'),
+          title: const Text('Create a learning document'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: SingleChildScrollView(
@@ -93,28 +96,28 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Visual Diagrams'),
                     value: opts.includeDiagrams,
-                    onChanged: (v) =>
+                    onChanged: compact ? null : (v) =>
                         setState(() => opts = opts.copyWith(includeDiagrams: v)),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Worked Examples'),
                     value: opts.includeExamples,
-                    onChanged: (v) =>
+                    onChanged: compact ? null : (v) =>
                         setState(() => opts = opts.copyWith(includeExamples: v)),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Code Examples (when relevant)'),
                     value: opts.includeCode,
-                    onChanged: (v) =>
+                    onChanged: compact || standard ? null : (v) =>
                         setState(() => opts = opts.copyWith(includeCode: v)),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Practice Exercises'),
                     value: opts.includeExercises,
-                    onChanged: (v) => setState(
+                    onChanged: compact || standard ? null : (v) => setState(
                       () => opts = opts.copyWith(includeExercises: v),
                     ),
                   ),
@@ -122,14 +125,14 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Glossary'),
                     value: opts.includeGlossary,
-                    onChanged: (v) =>
+                    onChanged: compact || standard ? null : (v) =>
                         setState(() => opts = opts.copyWith(includeGlossary: v)),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Source References'),
                     value: opts.includeSourceRefs,
-                    onChanged: (v) => setState(
+                    onChanged: standard || opts.style == DocxStylePreset.executiveSummary ? null : (v) => setState(
                       () => opts = opts.copyWith(includeSourceRefs: v),
                     ),
                   ),

@@ -1,0 +1,155 @@
+"""Map validated lessons to EchoNote's editable document and library models."""
+
+import re
+
+from .educational_pipeline import sanitize_slug
+from .learning_guide import GuideOptions, build_guide, chunks
+from .models import (
+    DOCX_STYLE_LABELS,
+    ActionItemEntry,
+    BeforeAfterTable,
+    CodeExampleSpec,
+    DiagramEdge,
+    DiagramNode,
+    DiagramSpec,
+    GlossaryEntry,
+    MeetingAnalysis,
+    TopicExplanation,
+)
+
+
+def reviewed_analysis(source, options, engine, complete, progress):
+    prefs = GuideOptions(
+        DOCX_STYLE_LABELS[options.style],
+        options.depth.value.title(),
+        options.include_diagrams,
+        options.include_examples,
+        options.include_code,
+        options.include_exercises,
+        options.include_glossary,
+        options.include_source_refs,
+    )
+    guide = build_guide(source, prefs, complete, progress)
+    sections = list(chunks(source))
+    topics, exercises, glossary = [], [], {}
+    for subject, lesson in zip(guide.outline.subjects, guide.lessons):
+        visual = DiagramSpec(diagram_type="none")
+        if prefs.diagrams and lesson.diagram:
+            spec = lesson.diagram
+            names = dict.fromkeys(
+                label for left, _, right in spec.edges for label in (left, right)
+            )
+            ids = {label: str(i) for i, label in enumerate(names)}
+            visual = DiagramSpec(
+                spec.kind,
+                spec.title,
+                spec.caption,
+                [DiagramNode(i, name) for name, i in ids.items()],
+                [DiagramEdge(ids[a], ids[b], verb) for a, verb, b in spec.edges],
+            )
+        example = lesson.example if prefs.examples else None
+        comparison = None
+        if example and example.tables:
+            first, *rest = example.tables
+            last = rest[0] if rest else None
+            comparison = BeforeAfterTable(
+                subject.title,
+                subject.title,
+                first.title,
+                first.columns,
+                first.rows,
+                last.title if last else "",
+                last.columns if last else [],
+                last.rows if last else [],
+            )
+            if last and prefs.diagrams:
+                visual = DiagramSpec(
+                    "before_after",
+                    subject.title,
+                    example.result,
+                    before_after=comparison,
+                )
+        refs = []
+        for i in subject.sections:
+            times = re.findall(r"\[(\d{1,2}:\d\d(?::\d\d)?)\]", sections[i - 1])
+            refs.append(f"{times[0]}–{times[-1]}" if times else f"Notes section {i}")
+        code = lesson.code if prefs.code else None
+        topics.append(
+            TopicExplanation(
+                topic=subject.title,
+                timestamp_range=", ".join(refs),
+                simple_meaning=lesson.meaning,
+                how_speaker_explained=lesson.mechanism,
+                why_it_matters=lesson.importance,
+                real_example=(
+                    " ".join([example.scenario, *example.steps]) if example else ""
+                ),
+                expected_result=example.result if example else "",
+                before_after_table=comparison,
+                subtopics=lesson.subtopics,
+                workflow_steps=lesson.steps,
+                real_world_use_cases=lesson.uses,
+                common_mistakes=lesson.mistakes,
+                best_practices=lesson.practices,
+                key_takeaway=lesson.takeaway,
+                diagram_spec=visual,
+                meeting_facts=["Topic discussed in " + ", ".join(refs)]
+                if prefs.references
+                else [],
+                code_examples=[
+                    CodeExampleSpec(
+                        "Illustrative example",
+                        code.language,
+                        code.snippet,
+                        code.purpose,
+                        code.walkthrough,
+                        code.inputs,
+                        code.outputs,
+                        code.dependencies,
+                        [code.troubleshooting],
+                    )
+                ]
+                if code
+                else [],
+            )
+        )
+        exercises.extend(lesson.exercises)
+        glossary.update(lesson.glossary)
+    actions = {}
+    decisions = {}
+    for note in guide.notes:
+        for action in note.actions:
+            actions[action.evidence.casefold()] = ActionItemEntry(
+                action.task,
+                action.owner or "Not specified",
+                action.deadline or "Not specified",
+                action.status or "Not specified",
+            )
+        for d in note.decisions:
+            decisions[d.evidence.casefold()] = d.decision
+    return MeetingAnalysis(
+        meeting_title=guide.outline.title,
+        folder_slug=sanitize_slug(guide.outline.title),
+        executive_summary=guide.outline.summary,
+        class_overview=guide.outline.overview,
+        meeting_purpose=guide.outline.overview,
+        domain="",
+        target_audience=options.depth.value.title(),
+        topics_discussed=[s.title for s in guide.outline.subjects],
+        topic_explanations=topics,
+        decisions_made=list(decisions.values()),
+        important_points=[],
+        action_items=[a.task for a in actions.values()],
+        action_item_entries=list(actions.values()),
+        risks_and_blockers=[],
+        engine_used=engine + " (reviewed lessons)",
+        learning_outcomes=[t.key_takeaway for t in topics],
+        practice_exercises=exercises if prefs.exercises else [],
+        glossary=[GlossaryEntry(k, v) for k, v in glossary.items()]
+        if prefs.glossary
+        else [],
+        uncertain_interpretations=[u for n in guide.notes for u in n.uncertainties],
+        code_relevant=any(t.code_examples for t in topics),
+        doc_style=options.style.value,
+        explanation_depth=options.depth.value,
+    )

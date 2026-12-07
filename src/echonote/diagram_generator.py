@@ -514,6 +514,14 @@ def _render_topic_png_with_retry(out_path: Path, te: TopicExplanation, idx: int)
     if spec.diagram_type.lower() == "none":
         return False
 
+    if spec.diagram_type in {"process", "decision", "dependency", "hierarchy"} and spec.edges:
+        from .concept_figure import draw_relationships
+        if _ensure_qt_font_ready():
+            for rows in (False, True):
+                if draw_relationships(out_path, spec, rows=rows) and validate_png_file(out_path):
+                    return True
+        return False
+
     if _render_spec_png(out_path, te, spec, idx) and validate_png_file(out_path):
         return True
 
@@ -616,7 +624,7 @@ def generate_topic_visuals(
     title: str,
     topics: list[TopicExplanation],
     *,
-    fetch_web_images: bool = True,
+    fetch_web_images: bool = False,
     include_diagrams: bool = True,
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
@@ -632,19 +640,7 @@ def generate_topic_visuals(
     diag_dir = target_dir / "diagrams"
     diag_dir.mkdir(parents=True, exist_ok=True)
 
-    items = topics[:8]
-    if not items:
-        items = [
-            TopicExplanation(
-                topic=title or "Core Concept",
-                timestamp_range="00:00",
-                simple_meaning="Clear breakdown of the main idea and how it works in practice.",
-                how_speaker_explained="Follows each step sequentially from input to result.",
-                real_example="Concrete example applying the core principle.",
-                workflow_steps=["Understand input", "Apply core rule", "Check final result"],
-            )
-        ]
-
+    items = topics
     results: list[tuple[Path, str, str]] = []
     for idx, te in enumerate(items, 1):
         spec = _resolve_spec(te)
@@ -653,8 +649,13 @@ def generate_topic_visuals(
             continue
         png_path = diag_dir / f"topic_{idx}.png"
         svg_path = diag_dir / f"topic_{idx}.svg"
-        _write_topic_svg(svg_path, te, idx - 1)
         ok_png = _render_topic_png_with_retry(png_path, te, idx - 1)
+        if spec.diagram_type in {"process", "decision", "dependency", "hierarchy"} and spec.edges:
+            if not ok_png:
+                results.append((diag_dir / f"__none_{idx}.skip", "", ""))
+                continue
+        else:
+            _write_topic_svg(svg_path, te, idx - 1)
         primary_path = png_path if ok_png else svg_path
         primary_rel = f"diagrams/{primary_path.name}"
         caption = spec.caption or f"Visual Diagram — {te.topic}"

@@ -1019,48 +1019,16 @@ class MeetingCoordinator extends ChangeNotifier {
         notifyListeners();
       }
 
-      final analysisResult = await _llm.analyzeMeeting(
+      final finalAnalysis = await _llm.analyzeMeeting(
         parsed.segments,
         _settings,
         videoMode: isVideo,
         titleHint: parsed.titleHint,
+        sourceMarkdown: raw,
+        requireReview: docOptions != null,
         docOptions: opts,
         onStageProgress: setStageBanner,
       );
-      final title = parsed.titleHint.isNotEmpty
-          ? parsed.titleHint
-          : analysisResult.meetingTitle;
-      final finalAnalysis = title == analysisResult.meetingTitle
-          ? analysisResult
-          : MeetingAnalysisResult(
-              meetingTitle: title,
-              folderSlug: analysisResult.folderSlug,
-              executiveSummary: analysisResult.executiveSummary,
-              topicsDiscussed: analysisResult.topicsDiscussed,
-              decisionsMade: analysisResult.decisionsMade,
-              importantPoints: analysisResult.importantPoints,
-              actionItems: analysisResult.actionItems,
-              risksAndBlockers: analysisResult.risksAndBlockers,
-              engineUsed: analysisResult.engineUsed,
-              classOverview: analysisResult.classOverview,
-              topicExplanations: analysisResult.topicExplanations,
-              domain: analysisResult.domain,
-              meetingPurpose: analysisResult.meetingPurpose,
-              targetAudience: analysisResult.targetAudience,
-              actionItemEntries: analysisResult.actionItemEntries,
-              businessRules: analysisResult.businessRules,
-              qaItems: analysisResult.qaItems,
-              bestPracticesSummary: analysisResult.bestPracticesSummary,
-              learningOutcomes: analysisResult.learningOutcomes,
-              practiceExercises: analysisResult.practiceExercises,
-              glossary: analysisResult.glossary,
-              sttRepairs: analysisResult.sttRepairs,
-              uncertainInterpretations: analysisResult.uncertainInterpretations,
-              codeRelevant: analysisResult.codeRelevant,
-              docStyle: analysisResult.docStyle,
-              explanationDepth: analysisResult.explanationDepth,
-            );
-
       final maxOffsetSec = parsed.segments.fold<int>(
         60,
         (prev, s) => s.offsetSeconds != null && s.offsetSeconds! > prev

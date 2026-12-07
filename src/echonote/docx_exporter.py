@@ -26,11 +26,11 @@ _CONTENT_TYPES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <Default Extension="png" ContentType="image/png"/>
   <Default Extension="jpg" ContentType="image/jpeg"/>
   <Default Extension="jpeg" ContentType="image/jpeg"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-package.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-package.wordprocessingml.styles+xml"/>
-  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-package.wordprocessingml.settings+xml"/>
-  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-package.wordprocessingml.header+xml"/>
-  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-package.wordprocessingml.footer+xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
 </Types>
 """
 
@@ -342,6 +342,10 @@ def write_explanation_docx(
     else:
         opts = options.with_preset_defaults()
 
+    if analysis.engine_used.endswith("(reviewed lessons)"):
+        from .lesson_document import write_lessons
+        return write_lessons(out_path, analysis, topic_images, opts)
+
     # Reserve rId1=styles, rId2=header1, rId3=footer1, rId4=settings
     media_entries: list[tuple[str, str, bytes]] = []
     body_parts: list[str] = []
@@ -459,11 +463,6 @@ def write_explanation_docx(
                 img_path, caption = topic_images[idx - 1]
                 if str(img_path) and img_path.exists():
                     embed_image(img_path, caption)
-                for ext in ("png", "jpg", "jpeg"):
-                    ref_p = out_path.parent / "diagrams" / f"topic_{idx}_ref.{ext}"
-                    if ref_p.exists():
-                        embed_image(ref_p, f"Reference Illustration — {te.topic}")
-                        break
 
             if te.how_speaker_explained:
                 body_parts.append(_p_text(te.how_speaker_explained, bold_prefix="How It Works: "))
@@ -475,7 +474,7 @@ def write_explanation_docx(
 
             if opts.include_examples and te.real_example:
                 body_parts.append(
-                    _p_text(te.real_example, bold_prefix="Worked Example: ", fill="EEF2FF", border_color="4F46E5")
+                    _p_text(te.real_example, bold_prefix="Illustrative worked example: ", fill="EEF2FF", border_color="4F46E5")
                 )
             if opts.include_examples and te.expected_result:
                 body_parts.append(
@@ -583,7 +582,7 @@ def write_explanation_docx(
             )
         )
     else:
-        for act in analysis.action_items:
+        for act in analysis.action_items or ["No explicit action items identified."]:
             body_parts.append(_p_text(f"• {act}"))
 
     # SECTION 14: Practice Exercises

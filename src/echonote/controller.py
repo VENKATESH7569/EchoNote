@@ -432,6 +432,7 @@ class EchoNoteController(QObject):
                 segs_copy,
                 self.settings,
                 video_mode=is_video,
+                prefer_local_review=True,
                 doc_options=opts,
                 on_stage_progress=self._set_banner,
             )
@@ -551,6 +552,7 @@ class EchoNoteController(QObject):
                     self.settings,
                     title_hint=title_hint,
                     video_mode=is_video,
+                    prefer_local_review=True,
                     doc_options=opts,
                     on_stage_progress=self._set_banner,
                 )
@@ -608,6 +610,8 @@ class EchoNoteController(QObject):
             segs,
             self.settings,
             title_hint=title_hint,
+            source_markdown=raw_md,
+            require_review=doc_options is not None,
             video_mode=is_video,
             doc_options=opts,
             on_stage_progress=self._set_banner,

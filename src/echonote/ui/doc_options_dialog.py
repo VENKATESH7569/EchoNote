@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
 from qfluentwidgets import (
     BodyLabel,
+    isDarkTheme,
     CaptionLabel,
     ComboBox,
     PrimaryPushButton,
@@ -29,15 +30,17 @@ class DocOptionsDialog(QDialog):
         opts = initial or DocGenOptions()
         self.setWindowTitle("Customize Learning Guide & DOCX")
         self.resize(520, 470)
-        self.setStyleSheet("QDialog { background-color: #16181E; color: #F1F5F9; }")
+        self.setMinimumWidth(450)
+        if isDarkTheme():
+            self.setStyleSheet("QDialog { background-color: #202020; }")
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)
 
-        lay.addWidget(SubtitleLabel("Document Generation Options (explaination.docx)", self))
+        lay.addWidget(SubtitleLabel("Create a learning document", self))
         desc = CaptionLabel(
-            "Choose the learning guide style, technical depth, and included visual/practice sections before generating.",
+            "Choose a format and reading level. A language model teaches each topic using the class notes as evidence. Offline mode uses the installed local model.",
             self,
         )
         desc.setWordWrap(True)
@@ -78,6 +81,7 @@ class DocOptionsDialog(QDialog):
             row.addWidget(lbl)
             row.addStretch(1)
             sw = SwitchButton(self)
+            sw.setAccessibleName(label)
             sw.setChecked(checked)
             row.addWidget(sw)
             lay.addLayout(row)
@@ -100,7 +104,7 @@ class DocOptionsDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
         self.btn_cancel = PushButton("Cancel", self)
-        self.btn_generate = PrimaryPushButton("Generate explaination.docx", self)
+        self.btn_generate = PrimaryPushButton("Generate Word document", self)
         self.btn_cancel.clicked.connect(self.reject)
         self.btn_generate.clicked.connect(self.accept)
         btn_row.addWidget(self.btn_cancel)
@@ -109,6 +113,13 @@ class DocOptionsDialog(QDialog):
 
     def _update_hint(self) -> None:
         style = self._styles[max(0, self.cmb_style.currentIndex())]
+        compact = style in (DocxStylePreset.EXECUTIVE_SUMMARY, DocxStylePreset.ACTIONS_AND_DECISIONS)
+        standard = style == DocxStylePreset.STANDARD_SUMMARY
+        for control in (self.sw_examples, self.sw_diagrams):
+            control.setEnabled(not compact)
+        for control in (self.sw_code, self.sw_exercises, self.sw_glossary):
+            control.setEnabled(not compact and not standard)
+        self.sw_source_refs.setEnabled(style not in (DocxStylePreset.EXECUTIVE_SUMMARY, DocxStylePreset.STANDARD_SUMMARY))
         if style == DocxStylePreset.EXECUTIVE_SUMMARY:
             self.preset_hint.setText(
                 "Executive Summary keeps the DOCX compact and automatically omits diagrams, worked examples, code cards, exercises, and glossary."
@@ -123,7 +134,7 @@ class DocOptionsDialog(QDialog):
             )
         else:
             self.preset_hint.setText(
-                "Full instructor guide layout honoring all section switches above."
+                "Examples are labeled as illustrative. Source references point back to the class notes."
             )
 
     def selected_options(self) -> DocGenOptions:

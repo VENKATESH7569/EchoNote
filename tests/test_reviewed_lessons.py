@@ -1,0 +1,176 @@
+import json
+
+import pytest
+from docx import Document
+
+from echonote.guide_adapter import reviewed_analysis
+from echonote.learning_guide import GuideError, GuideOptions, build_guide, chunks
+from echonote.models import DocGenOptions
+from echonote.diagram_generator import generate_topic_visuals
+from echonote.docx_exporter import write_explanation_docx
+
+
+def test_reviewed_lessons_repair_and_export(tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    source = (
+        "I'll show you a split shipment. " * 240
+        + "Riya will send the order manifest on Monday."
+    )
+    assert "".join(chunks(source)) == source
+    seen = []
+    lesson = dict(
+        meaning="A split shipment delivers one order in separate parcels.",
+        importance="Customers can receive items that are ready first.",
+        mechanism="The warehouse assigns each available item to a dispatch.",
+        takeaway="One order can have several tracking numbers.",
+        example=dict(
+            scenario="A buyer orders a lamp and bulb.",
+            steps=["Dispatch the available bulb."],
+            result="The lamp retains its own dispatch record.",
+        ),
+        diagram=dict(
+            title="One order, two dispatches",
+            caption="Each dispatch gets its own tracking number.",
+            kind="dependency",
+            edges=[
+                ["Order", "available now", "Dispatch A"],
+                ["Order", "available later", "Dispatch B"],
+            ],
+        ),
+    )
+
+    def complete(prompt, payload):
+        kind = prompt.schema["title"]
+        if kind == "Review" and "outline" in json.loads(payload):
+            return json.dumps({"issues": []})
+        seen.append(kind)
+        if kind == "Notes":
+            current = json.loads(payload)["current"]
+            return json.dumps(
+                dict(
+                    concepts=[
+                        {
+                            "fact": "The class demonstrates split shipments.",
+                            "source_line": 1,
+                        }
+                    ],
+                    uncertainties=[],
+                    decisions=[],
+                    actions=[
+                        dict(
+                            task="Send the manifest",
+                            evidence="Riya will send the order manifest on Monday.",
+                            owner="Riya",
+                            deadline="Monday",
+                            status="complete",
+                        )
+                    ]
+                    if "Monday" in current
+                    else [],
+                )
+            )
+        if kind == "Outline":
+            return json.dumps(
+                dict(
+                    title="Tracking split shipments",
+                    overview="A guide to partial dispatches.",
+                    summary="Each dispatch needs separate tracking.",
+                    subjects=[dict(title="Tracking split shipments", sections=[1, 2])],
+                )
+            )
+        if kind == "Lesson":
+            return json.dumps(lesson)
+        return json.dumps(
+            dict(
+                issues=["Clarify the order and parcel relationship."]
+                if seen.count("Review") == 1
+                else []
+            )
+        )
+
+    opts = DocGenOptions()
+    analysis = reviewed_analysis(source, opts, "Fixture", complete, lambda _: None)
+    assert (
+        seen.count("Notes") == 2
+        and seen.count("Lesson") == 2
+        and seen.count("Review") == 2
+    )
+    assert analysis.action_item_entries[0].status == "Not specified"
+    visuals = generate_topic_visuals(
+        tmp_path, analysis.meeting_title, analysis.topic_explanations
+    )
+    doc = write_explanation_docx(
+        tmp_path / "result.docx",
+        title=analysis.meeting_title,
+        overview=analysis.class_overview,
+        analysis=analysis,
+        topic_images=[(p, c) for p, _, c in visuals],
+        options=opts,
+    )
+    exported = Document(doc)
+    assert len(exported.inline_shapes) == 1
+    text = " ".join(p.text for p in exported.paragraphs)
+    assert lesson["meaning"] in text and "I'll show you" not in text
+    assert app is not None
+
+
+def test_invalid_responses_never_export_as_lessons():
+    with pytest.raises(GuideError):
+        build_guide(
+            "The topic was inventory reconciliation.", GuideOptions(), lambda *_: "{}"
+        )
+
+
+def test_topics_in_last_section_survive_global_consolidation():
+    source = (
+        "The warehouse checks the oldest stock first.\n" * 2000
+        + "The last topic was tracking returns in transit."
+    )
+    mapped = []
+
+    def complete(prompt, payload):
+        request = json.loads(payload)
+        kind = prompt.schema["title"]
+        if kind == "Notes":
+            current = request["current"]
+            mapped.append(current)
+            fact = (
+                "Track returns in transit"
+                if "last topic" in current
+                else "Check the oldest stock first"
+            )
+            return json.dumps(
+                {
+                    "concepts": [{"fact": fact, "source_line": 1}],
+                    "decisions": [],
+                    "actions": [],
+                    "uncertainties": [],
+                }
+            )
+        if kind == "Outline":
+            subjects = {}
+            for item in request:
+                for entry in item.get("concepts", []):
+                    subjects.setdefault(entry["fact"], set()).update(item["sections"])
+                for subject in item.get("subjects", []):
+                    subjects.setdefault(subject["title"], set()).update(
+                        subject["sections"]
+                    )
+            return json.dumps(
+                {
+                    "title": "Warehouse stock management",
+                    "overview": "Stock and returns",
+                    "summary": "Inspect stock and track returns.",
+                    "subjects": [
+                        {"title": k, "sections": sorted(v)} for k, v in subjects.items()
+                    ],
+                }
+            )
+        return '{"issues":[]}'
+
+    guide = build_guide(source, GuideOptions(format="Executive Summary"), complete)
+    assert len(mapped) > 8
+    assert guide.outline.subjects[-1].title == "Track returns in transit"
+    assert guide.outline.subjects[-1].sections == [len(mapped)]

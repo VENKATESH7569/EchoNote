@@ -500,15 +500,7 @@ class DocxExporter {
           if (imgEntry.file.path.isNotEmpty && !imgEntry.file.path.endsWith('.skip')) {
             await embedImage(imgEntry.file, imgEntry.caption);
           }
-          for (final ext in const ['png', 'jpg', 'jpeg']) {
-            final refFile = File(
-              '${outFile.parent.path}${Platform.pathSeparator}diagrams${Platform.pathSeparator}topic_${i + 1}_ref.$ext',
-            );
-            if (await refFile.exists()) {
-              await embedImage(refFile, 'Reference Illustration — ${te.topic}');
-              break;
-            }
-          }
+
         }
 
         if (te.howSpeakerExplained.isNotEmpty) {

@@ -146,7 +146,7 @@ class DocGenOptions:
                 style=self.style,
                 depth=self.depth,
                 include_diagrams=self.include_diagrams,
-                include_examples=True,
+                include_examples=self.include_examples,
                 include_code=False,
                 include_exercises=False,
                 include_glossary=False,

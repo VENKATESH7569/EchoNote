@@ -178,7 +178,7 @@ class DocGenOptions {
           style: style,
           depth: depth,
           includeDiagrams: includeDiagrams,
-          includeExamples: true,
+          includeExamples: includeExamples,
           includeCode: false,
           includeExercises: false,
           includeGlossary: false,

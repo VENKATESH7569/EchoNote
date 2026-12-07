@@ -48,7 +48,7 @@ class LocalLlamaServer:
                 "--port",
                 str(port),
                 "-c",
-                "4096",
+                "8192",
                 "-ngl",
                 "99",
             ]
@@ -90,13 +90,16 @@ class LocalLlamaServer:
                 json={
                     "model": Path(model_path).stem,
                     "temperature": 0.25,
-                    "max_tokens": 900,
+                    "max_tokens": 1600,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                    "response_format": {"type": "json_object", "schema": sys_prompt.schema}
+                    if hasattr(sys_prompt, "schema") else {"type": "json_object"},
                     "messages": [
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
                 },
-                timeout=150,
+                timeout=360,
             )
             if not resp.ok:
                 return None

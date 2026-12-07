@@ -372,6 +372,30 @@ class DiagramGenerator {
         );
         _drawArrow(canvas, 438, 324, 456, 324, accent);
         _drawArrow(canvas, w - 456, 324, w - 438, 324, accent);
+      } else if (spec.edges.isNotEmpty &&
+          !{'before_after','chart','comparison'}.contains(dtype)) {
+        final nodes = {for (final node in spec.nodes) node.id: node.label};
+        if (spec.edges.length > 6 || spec.edges.any((e) =>
+            !nodes.containsKey(e.src) || !nodes.containsKey(e.dst))) {
+          return false;
+        }
+        final rowHeight = 326.0 / spec.edges.length;
+        for (var index = 0; index < spec.edges.length; index++) {
+          final edge = spec.edges[index];
+          final y = 196.0 + rowHeight * (index + .5);
+          void drawNode(double x, String text) {
+            final rect = ui.Rect.fromLTWH(x,y-24,360,48);
+            canvas.drawRRect(ui.RRect.fromRectAndRadius(rect,const ui.Radius.circular(9)),
+                ui.Paint()..color=const ui.Color(0xFFE3F2F1));
+            _drawText(canvas,text,x:x+8,y:y-12,maxWidth:344,fontSize:19,
+                colorValue:0xFF143D48,align:ui.TextAlign.center,maxLines:2);
+          }
+          drawNode(46,nodes[edge.src]!);
+          drawNode(794,nodes[edge.dst]!);
+          _drawArrow(canvas,412,y+9,788,y+9,0xFF146D72);
+          _drawText(canvas,edge.label,x:418,y:y-23,maxWidth:364,fontSize:17,
+              colorValue:0xFF146D72,align:ui.TextAlign.center,maxLines:1);
+        }
       } else if (dtype == 'decision_tree' && spec.nodes.length >= 3) {
         void drawCard(double x, double y, double bw, double bh, DiagramNode node) {
           final (cBorder, _) = _roleColors[node.role] ?? (accent, 0xFFFFFFFF);
@@ -930,7 +954,7 @@ ${boxes.toString()}
     required Directory targetDir,
     required String title,
     required List<TopicExplanation> topics,
-    bool fetchWebImages = true,
+    bool fetchWebImages = false,
     bool includeDiagrams = true,
     void Function(String)? onProgress,
   }) async {
@@ -946,23 +970,7 @@ ${boxes.toString()}
       await diagDir.create(recursive: true);
     }
 
-    final items = topics.isNotEmpty
-        ? topics.take(8).toList()
-        : [
-            TopicExplanation(
-              topic: title.isNotEmpty ? title : 'Core Concept',
-              timestampRange: '00:00',
-              simpleMeaning: 'Clear breakdown of the main idea and how it works in practice.',
-              howSpeakerExplained: 'Follows each step sequentially from input to result.',
-              realExample: 'Concrete example applying the core principle.',
-              workflowSteps: const [
-                'Understand input',
-                'Apply core rule',
-                'Check final result',
-              ],
-            ),
-          ];
-
+    final items = topics;
     final out = <({File file, String relPath, String caption})>[];
     for (var i = 0; i < items.length; i++) {
       final te = items[i];

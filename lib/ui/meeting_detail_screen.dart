@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
 import 'manage_speakers_widget.dart';
+import 'doc_options_dialog.dart';
 
 class MeetingDetailScreen extends StatefulWidget {
   const MeetingDetailScreen({
@@ -78,6 +79,29 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
       return '_File not found: $path _';
     } catch (e) {
       return '_Failed to read file: $e _';
+    }
+  }
+
+  Future<void> _generateGuide() async {
+    final coordinator = widget.coordinator;
+    final options = await showDocGenOptionsDialog(
+      context, coordinator.settings.buildDocOptions(),
+    );
+    if (options == null || !mounted) return;
+    setState(() => _resummarizing = true);
+    try {
+      final result = await coordinator.createFromNotesMarkdown(
+        _record.fullNotesPath, docOptions: options,
+      );
+      if (!mounted) return;
+      _record = result;
+      await _loadFiles();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _resummarizing = false);
     }
   }
 
@@ -241,16 +265,24 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                   Column(
                     children: [
                       MaterialBanner(
-                        content: const Text(
-                          'Visual topic guide with inline images saved as explaination.docx',
+                        content: AnimatedBuilder(
+                          animation: widget.coordinator,
+                          builder: (context, _) => Text(_resummarizing
+                              ? widget.coordinator.statusBanner
+                              : 'Learning document'),
                         ),
                         actions: [
+                          TextButton(
+                            onPressed: _resummarizing || widget.coordinator.status != ListenerStatus.idle
+                                ? null : _generateGuide,
+                            child: const Text('Generate learning guide'),
+                          ),
                           TextButton.icon(
                             onPressed: _openOrShareDocx,
                             icon: const Icon(Icons.description_outlined),
                             label: Text(
                               (Platform.isWindows || Platform.isMacOS)
-                                  ? 'Open explaination.docx'
+                                  ? 'Open Word document'
                                   : 'Open / Share .docx',
                             ),
                           ),
