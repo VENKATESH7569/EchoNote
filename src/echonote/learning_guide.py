@@ -380,6 +380,10 @@ def build_guide(
 
     def audit_outline(draft):
         def check(audit):
+            audit.corrections = [
+                change for change in audit.corrections
+                if change.draft_quote.strip() != change.replacement.strip()
+            ]
             for correction in audit.corrections:
                 if correction.draft_quote not in getattr(draft, correction.field):
                     raise ValueError(
@@ -389,8 +393,6 @@ def build_guide(
                     raise ValueError(
                         "Cite the exact source words that contradict the claim."
                     )
-                if correction.draft_quote == correction.replacement:
-                    raise ValueError("A correction must change the contradicted claim.")
 
         return ask(
             complete,
