@@ -393,7 +393,7 @@ Return ONLY valid JSON matching:
     try {
       var chosenPreset = settings.localLlmPreset;
       String? ggufPath = await _modelManager.resolveLlmModelPath(chosenPreset);
-      if (ggufPath == null) {
+      if (ggufPath == null && settings.llmBackend != LlmBackendMode.onDeviceLlm) {
         for (final p in LocalLlmPreset.values) {
           ggufPath = await _modelManager.resolveLlmModelPath(p);
           if (ggufPath != null) {

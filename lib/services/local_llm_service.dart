@@ -48,6 +48,7 @@ class LocalLlmService {
 
     final completion = await engine.complete(
       messages,
+      enableThinking: false,
       params: GenerationParams(
         maxTokens: maxTokens,
         temp: 0.25,
