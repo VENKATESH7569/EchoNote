@@ -12,7 +12,7 @@
 #endif
 
 #ifndef APP_RUNTIME_TAG
-#define APP_RUNTIME_TAG L"v1.0.0"
+#define APP_RUNTIME_TAG L"v1.0.3"
 #endif
 
 namespace {

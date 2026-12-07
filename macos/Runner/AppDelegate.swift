@@ -137,7 +137,7 @@ final class EchoNoteMacAudioBridge: NSObject, NSWindowDelegate {
         } else {
           button.title = "EN"
         }
-        button.toolTip = "EchoNote — AI Meeting Assistant"
+        button.toolTip = "EchoNote v1.0.3 — AI Meeting Assistant"
       }
       let menu = NSMenu()
       menu.addItem(withTitle: "Open EchoNote", action: #selector(self.trayOpenWindow), keyEquivalent: "").target = self

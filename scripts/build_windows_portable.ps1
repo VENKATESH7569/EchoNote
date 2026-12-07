@@ -1,3 +1,7 @@
+param(
+    [string]$VersionTag = "v1.0.3"
+)
+
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Split-Path -Parent $scriptDir
@@ -10,7 +14,8 @@ Push-Location $rootDir
 try {
   flutter pub get
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  flutter build windows --release
+  $cleanVer = $VersionTag.TrimStart('v')
+  flutter build windows --release --build-name=$cleanVer --build-number=4
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   $releaseDir = "$rootDir\build\windows\x64\runner\Release"
@@ -23,10 +28,13 @@ try {
     Copy-Item "$($vsCrt.DirectoryName)\*.dll" $releaseDir -Force
   }
 
-  $distZip = "$rootDir\dist\EchoNote-Windows-x64-Portable.zip"
+  $zipName = if ($VersionTag) { "EchoNote-$VersionTag-Windows-x64-Portable.zip" } else { "EchoNote-Windows-x64-Portable.zip" }
+  $distZip = "$rootDir\dist\$zipName"
+  $legacyZip = "$rootDir\dist\EchoNote-Windows-x64-Portable.zip"
   New-Item -ItemType Directory -Force -Path "$rootDir\dist" | Out-Null
   if (Test-Path $distZip) { Remove-Item $distZip -Force }
   Compress-Archive -Path "$releaseDir\*" -DestinationPath $distZip
+  Copy-Item $distZip $legacyZip -Force
   Write-Output "Portable Windows build ready: $distZip"
 
   $stageDir = "$rootDir\dist\windows\EchoNote"

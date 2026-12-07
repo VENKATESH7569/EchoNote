@@ -1,9 +1,13 @@
+param(
+    [string]$VersionTag = "v1.0.3"
+)
+
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Split-Path -Parent $scriptDir
 
 # 1. Build portable Windows folder + zip first
-& "$scriptDir\build_windows_portable.ps1"
+& "$scriptDir\build_windows_portable.ps1" -VersionTag $VersionTag
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $zipPath = "$rootDir\dist\EchoNote-Windows-x64-Portable.zip"
@@ -11,13 +15,14 @@ if (!(Test-Path $zipPath)) {
   throw "Expected portable zip not found at $zipPath"
 }
 
-$tag = (Get-Date -Format "yyyyMMdd_HHmmss")
+$tag = if ($VersionTag) { $VersionTag } else { Get-Date -Format "yyyyMMdd_HHmmss" }
 $stubDir = "$scriptDir\sfx_stub"
 $objDir = "$rootDir\build\sfx_obj"
 New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 Set-Content -Path "$objDir\sfx_version.h" -Value "#define APP_RUNTIME_TAG L`"$tag`"" -Encoding ASCII
 
-$outExe = "$rootDir\dist\EchoNote-Windows-x64.exe"
+$exeName = if ($VersionTag) { "EchoNote-$VersionTag-Windows-x64.exe" } else { "EchoNote-Windows-x64.exe" }
+$outExe = "$rootDir\dist\$exeName"
 if (Test-Path $outExe) { Remove-Item $outExe -Force }
 
 $hasCl = $null -ne (Get-Command cl.exe -ErrorAction SilentlyContinue)

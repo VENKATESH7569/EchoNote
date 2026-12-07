@@ -7,7 +7,7 @@ class MainFlutterWindow: NSWindow {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
-    self.title = "EchoNote — AI Meeting Assistant"
+    self.title = "EchoNote v1.0.3 — AI Meeting & Video Note Assistant"
     self.minSize = NSSize(width: 900, height: 620)
 
     RegisterGeneratedPlugins(registry: flutterViewController)

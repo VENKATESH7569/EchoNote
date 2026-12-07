@@ -47,12 +47,22 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
+      - run: |
+          flutter pub get
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
+          CLEAN_VER="${VER#v}"
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=4
+      - name: Package versioned Android APKs
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/EchoNote-${VER}-Android-arm64.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-Android-APKs
-          path: build/app/outputs/flutter-apk/app-*-release.apk
+          path: dist/*.apk
 
   build-windows:
     needs: [test, test-python]
@@ -67,13 +77,13 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Build Windows Standalone EXE & Portable ZIP
         shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1
+        run: powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1 -VersionTag v1.0.3
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-Windows-x64
           path: |
-            dist/EchoNote-Windows-x64.exe
-            dist/EchoNote-Windows-x64-Portable.zip
+            dist/EchoNote-v*-Windows-x64.exe
+            dist/EchoNote-v*-Windows-x64-Portable.zip
 
   build-macos:
     needs: test
@@ -85,15 +95,15 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build macos --release
+      - run: flutter build macos --release --build-name=1.0.3 --build-number=4
       - name: Package EchoNote macOS DMG and ZIP
-        run: bash scripts/package_macos.sh dist
+        run: bash scripts/package_macos.sh dist v1.0.3
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-macOS
           path: |
-            dist/EchoNote-macOS.dmg
-            dist/EchoNote-macOS.zip
+            dist/EchoNote-v*-macOS.dmg
+            dist/EchoNote-v*-macOS.zip
 
   build-ios:
     needs: test
@@ -105,7 +115,7 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign --build-name=1.0.3 --build-number=4
       - name: Package EchoNote iOS Unsigned IPA
         run: |
           mkdir -p dist /tmp/ipa/Payload
@@ -113,8 +123,8 @@ jobs:
           if [ -f ios/Runner/PrivacyInfo.xcprivacy ]; then
             cp ios/Runner/PrivacyInfo.xcprivacy /tmp/ipa/Payload/Runner.app/PrivacyInfo.xcprivacy
           fi
-          (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/dist/EchoNote-iOS-unsigned.ipa" Payload)
+          (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/dist/EchoNote-v1.0.3-iOS-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-iOS
-          path: dist/EchoNote-iOS-unsigned.ipa
+          path: dist/EchoNote-v*-iOS-unsigned.ipa

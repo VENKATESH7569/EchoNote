@@ -1,5 +1,5 @@
 param(
-    [string]$VersionTag = ""
+    [string]$VersionTag = "v1.0.3"
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,12 +19,54 @@ $SpecDir = Join-Path $RepoRoot "build\pyinstaller_spec"
 
 New-Item -ItemType Directory -Force -Path $DistDir, $BuildWorkDir, $SpecDir | Out-Null
 
+$CleanVer = $VersionTag.TrimStart("v")
+$VerParts = @($CleanVer.Split(".") | ForEach-Object { $n = 0; if ([int]::TryParse($_, [ref]$n)) { $n } else { 0 } })
+while ($VerParts.Count -lt 4) { $VerParts += 0 }
+$VerTuple = "$($VerParts[0]), $($VerParts[1]), $($VerParts[2]), $($VerParts[3])"
+$VersionFile = Join-Path $SpecDir "echonote_version_info.txt"
+$VersionText = @"
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=($VerTuple),
+    prodvers=($VerTuple),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          u'040904B0',
+          [
+            StringStruct(u'CompanyName', u'EchoNote'),
+            StringStruct(u'FileDescription', u'EchoNote $VersionTag - AI Meeting & Video Note Assistant'),
+            StringStruct(u'FileVersion', u'$CleanVer'),
+            StringStruct(u'InternalName', u'EchoNote'),
+            StringStruct(u'LegalCopyright', u'Copyright (C) 2026 EchoNote. MIT License.'),
+            StringStruct(u'OriginalFilename', u'EchoNote-$VersionTag-Windows-x64.exe'),
+            StringStruct(u'ProductName', u'EchoNote'),
+            StringStruct(u'ProductVersion', u'$CleanVer'),
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct(u'Translation', [1033, 1200])])
+  ]
+)
+"@
+[System.IO.File]::WriteAllText($VersionFile, $VersionText, [System.Text.UTF8Encoding]::new($false))
+
 $CommonArgs = @(
     "--noconfirm",
     "--clean",
     "--windowed",
     "--paths", (Join-Path $RepoRoot "src"),
     "--icon", $IconPath,
+    "--version-file", $VersionFile,
     "--add-data", "$IconPath;.",
     "--collect-all", "sherpa_onnx",
     "--collect-all", "qfluentwidgets",

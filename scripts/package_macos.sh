@@ -2,7 +2,7 @@
 set -euo pipefail
 
 OUT_DIR="${1:-dist}"
-VERSION_TAG="${2:-}"
+VERSION_TAG="${2:-v1.0.3}"
 
 if [ -n "$VERSION_TAG" ]; then
   ZIP_NAME="EchoNote-${VERSION_TAG}-macOS.zip"

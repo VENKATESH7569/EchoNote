@@ -174,7 +174,7 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      'EchoNote',
+                      'EchoNote v1.0.3',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

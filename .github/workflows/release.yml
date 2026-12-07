@@ -32,12 +32,20 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-      - run: flutter build apk --release --split-per-abi
+      - run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          CLEAN_VER="${VER#v}"
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=4
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-      - run: flutter build apk --release
+      - run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          CLEAN_VER="${VER#v}"
+          flutter build apk --release --build-name="$CLEAN_VER" --build-number=4
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -94,7 +102,11 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build macos --release
+      - run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          CLEAN_VER="${VER#v}"
+          flutter build macos --release --build-name="$CLEAN_VER" --build-number=4
       - name: Sign & Package versioned macOS DMG and ZIP
         env:
           APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
@@ -121,7 +133,11 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - run: |
+          VER="${GITHUB_REF_NAME}"
+          if [ "$VER" = "main" ]; then VER="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          CLEAN_VER="${VER#v}"
+          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=4
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="${GITHUB_REF_NAME}"
