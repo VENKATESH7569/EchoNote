@@ -30,6 +30,8 @@ TRUSTED_DOWNLOAD_HOSTS = {
     "api.nvidia.com",
     "api.groq.com",
     "generativelanguage.googleapis.com",
+    "en.wikipedia.org",
+    "upload.wikimedia.org",
 }
 
 _SECRET_RE = re.compile(

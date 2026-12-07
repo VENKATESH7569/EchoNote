@@ -6,12 +6,14 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
+import 'docx_exporter.dart';
 
 class MeetingStorageService {
   static const String fileFullNotes = '01_Full_Meeting_Notes.md';
   static const String fileSummary = '02_Meeting_Summary.md';
   static const String fileHighlights = '03_Important_Points_And_Todos.md';
-  static const String fileExplanation = 'explaination.md';
+  static const String fileExplanation = 'explaination.docx';
+  static const String fileExplanationPreviewMd = 'explaination.md';
   static const String fileMeta = 'meeting_meta.json';
 
   Future<Directory> resolveMeetingsRoot({String customRoot = ''}) async {
@@ -253,27 +255,39 @@ class MeetingStorageService {
       ),
     );
 
-    // 4) Visual workflow diagrams + explaination.md
-    final diagrams = await DiagramGenerator.generateClassDiagrams(
+    // 4) Per-topic visual diagrams + explaination.docx (with embedded visuals) + preview explaination.md
+    final topicVisuals = await DiagramGenerator.generateTopicVisuals(
       targetDir: targetDir,
       title: analysis.meetingTitle,
       topics: analysis.topicExplanations,
-      speakers: resolvedSpeakers,
-      segments: segments,
-      isVideo: noteMode == 'video',
     );
-    final explanationFile =
+
+    final overview = analysis.classOverview.trim().isNotEmpty
+        ? analysis.classOverview.trim()
+        : analysis.executiveSummary;
+
+    final explanationDocxFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileExplanation');
-    await explanationFile.writeAsString(
+    await DocxExporter.writeExplanationDocx(
+      outFile: explanationDocxFile,
+      title: analysis.meetingTitle,
+      overview: overview,
+      analysis: analysis,
+      topicImages: [
+        for (final v in topicVisuals) (file: v.file, caption: v.caption),
+      ],
+    );
+
+    final explanationPreviewFile =
+        File('${targetDir.path}${Platform.pathSeparator}$fileExplanationPreviewMd');
+    await explanationPreviewFile.writeAsString(
       _buildExplanationMarkdown(
         title: analysis.meetingTitle,
-        startedAt: startedAt,
-        durationSeconds: durationSeconds,
         analysis: analysis,
-        speakers: resolvedSpeakers,
-        workflowImageRel: diagrams.workflowImageRel,
-        speakerImageRel: diagrams.speakerImageRel,
-        noteMode: noteMode,
+        topicVisualRels: [
+          for (final v in topicVisuals)
+            (relPath: v.relPath, caption: v.caption),
+        ],
       ),
     );
 
@@ -290,7 +304,7 @@ class MeetingStorageService {
       fullNotesPath: fullNotesFile.path,
       summaryPath: summaryFile.path,
       highlightsPath: highlightsFile.path,
-      explanationPath: explanationFile.path,
+      explanationPath: explanationDocxFile.path,
       noteMode: noteMode,
       audioWavPath: finalWavPath,
       segments: segments,
@@ -506,12 +520,13 @@ class MeetingStorageService {
           try {
             final rawMap =
                 jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
-            if ((rawMap['explanationPath'] as String? ?? '').isEmpty) {
-              final expFile = File(
+            final curExp = (rawMap['explanationPath'] as String? ?? '');
+            if (curExp.isEmpty || curExp.endsWith('.md')) {
+              final docxFile = File(
                 '${entity.path}${Platform.pathSeparator}$fileExplanation',
               );
-              if (await expFile.exists()) {
-                rawMap['explanationPath'] = expFile.path;
+              if (await docxFile.exists()) {
+                rawMap['explanationPath'] = docxFile.path;
               }
             }
             final rec = MeetingRecord.fromJson(rawMap);
@@ -708,116 +723,63 @@ class MeetingStorageService {
 
   String _buildExplanationMarkdown({
     required String title,
-    required DateTime startedAt,
-    required int durationSeconds,
     required MeetingAnalysisResult analysis,
-    required Map<String, SpeakerProfile> speakers,
-    required String workflowImageRel,
-    required String speakerImageRel,
-    String noteMode = 'meeting',
+    required List<({String relPath, String caption})> topicVisualRels,
   }) {
-    final isVideo = noteMode == 'video';
-    final spkNames = speakers.entries
-        .where((e) => e.key != uncertainSpeakerId)
-        .map((e) => e.value.displayName)
-        .toList();
-
-    final buf = StringBuffer()
-      ..writeln('# $title — Complete Simple Explanation & Class Workflows')
-      ..writeln()
-      ..writeln('- **Date:** ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt)}')
-      ..writeln('- **Duration:** ${_formatDuration(durationSeconds)}')
-      ..writeln(
-        '- **Mode:** ${isVideo ? 'Video / Class Note-Taker' : 'Live Class & Meeting Explanation'}',
-      )
-      ..writeln('- **AI Engine:** ${analysis.engineUsed}')
-      ..writeln(
-        '- **Topics Covered:** ${maxInt(analysis.topicExplanations.length, analysis.topicsDiscussed.length)}',
-      );
-    if (!isVideo && spkNames.isNotEmpty) {
-      buf.writeln('- **Speakers / Instructors:** ${spkNames.join(', ')}');
-    }
-
     final overview = analysis.classOverview.trim().isNotEmpty
         ? analysis.classOverview.trim()
         : analysis.executiveSummary;
 
-    buf
-      ..writeln()
-      ..writeln('---')
-      ..writeln()
-      ..writeln('## Simple Class Overview (In Plain Words)')
+    final buf = StringBuffer()
+      ..writeln('# $title — Simple Visual Concept Guide')
       ..writeln()
       ..writeln(overview)
       ..writeln()
       ..writeln('---')
       ..writeln()
-      ..writeln('## Visual Class Concept Workflow')
-      ..writeln()
-      ..writeln('![Complete Class Workflow]($workflowImageRel)')
-      ..writeln()
-      ..writeln('### End-to-End Concept Flow (Mermaid Diagram)')
-      ..writeln()
-      ..writeln('```mermaid')
-      ..writeln('flowchart LR');
-
-    final topics = analysis.topicExplanations;
-    if (topics.isNotEmpty) {
-      for (var i = 0; i < topics.length; i++) {
-        final safeTopic = topics[i].topic.replaceAll('"', "'");
-        buf.writeln(
-          '    T${i + 1}["${i + 1}. $safeTopic (${topics[i].timestampRange})"]',
-        );
-        if (i > 0) {
-          buf.writeln('    T$i --> T${i + 1}');
-        }
-      }
-    } else {
-      buf.writeln(
-        '    T1["Class Core Overview"] --> T2["Key Takeaways & Action Steps"]',
-      );
-    }
-
-    buf
-      ..writeln('```')
-      ..writeln()
-      ..writeln('---')
-      ..writeln()
-      ..writeln(
-        isVideo
-            ? '## How the Instructor Explained the Class'
-            : '## How the Speakers Explained Each Part',
-      )
-      ..writeln()
-      ..writeln('![How the Speaker Explained the Class]($speakerImageRel)')
-      ..writeln()
-      ..writeln('---')
-      ..writeln()
-      ..writeln(
-        '## All Topics Explained Simply (With Examples & Step-by-Step Workflows)',
-      )
+      ..writeln('## Topics Covered & Visual Explanations')
       ..writeln();
 
+    final topics = analysis.topicExplanations;
     if (topics.isEmpty) {
       for (var i = 0; i < analysis.topicsDiscussed.length; i++) {
         buf
           ..writeln('### ${i + 1}. ${analysis.topicsDiscussed[i]}')
           ..writeln()
-          ..writeln('- **Simple Meaning:** ${analysis.executiveSummary}')
-          ..writeln();
+          ..writeln('- **Simple Meaning:** ${analysis.executiveSummary}');
+        if (i < topicVisualRels.length) {
+          buf
+            ..writeln()
+            ..writeln(
+              '![${topicVisualRels[i].caption}](${topicVisualRels[i].relPath})',
+            );
+        }
+        buf.writeln();
       }
     } else {
       final coveredLower = topics.map((e) => e.topic.toLowerCase()).toList();
       for (var i = 0; i < topics.length; i++) {
         final te = topics[i];
         buf
-          ..writeln('### ${i + 1}. ${te.topic} (`${te.timestampRange}`)')
+          ..writeln('### ${i + 1}. ${te.topic}')
           ..writeln()
-          ..writeln('- **In Simple Words:** ${te.simpleMeaning}')
-          ..writeln('- **How It Was Explained in Class:** ${te.howSpeakerExplained}')
-          ..writeln('- **Worked / Real-World Example:** ${te.realExample}');
+          ..writeln('- **In Simple Words:** ${te.simpleMeaning}');
+        if (i < topicVisualRels.length) {
+          buf
+            ..writeln()
+            ..writeln(
+              '![${topicVisualRels[i].caption}](${topicVisualRels[i].relPath})',
+            )
+            ..writeln();
+        }
+        if (te.howSpeakerExplained.isNotEmpty) {
+          buf.writeln('- **How It Works:** ${te.howSpeakerExplained}');
+        }
+        if (te.realExample.isNotEmpty) {
+          buf.writeln('- **Worked Example:** ${te.realExample}');
+        }
         if (te.workflowSteps.isNotEmpty) {
-          buf.writeln('- **Step-by-Step Workflow:**');
+          buf.writeln('- **Step-by-Step Guide:**');
           for (var s = 0; s < te.workflowSteps.length; s++) {
             buf.writeln('  ${s + 1}. ${te.workflowSteps[s]}');
           }
@@ -834,7 +796,7 @@ class MeetingStorageService {
           .toList();
       if (extraTopics.isNotEmpty) {
         buf
-          ..writeln('### Additional Supporting Topics Covered')
+          ..writeln('### Additional Topics Covered')
           ..writeln();
         for (final t in extraTopics) {
           buf.writeln('- **$t**');
@@ -843,28 +805,26 @@ class MeetingStorageService {
       }
     }
 
-    buf
-      ..writeln('---')
-      ..writeln()
-      ..writeln(
-        isVideo
-            ? '## Key Principles & Outcomes'
-            : '## Decisions & Key Takeaways',
-      )
-      ..writeln();
-    final outcomes = analysis.decisionsMade.isNotEmpty
-        ? analysis.decisionsMade
-        : analysis.importantPoints;
-    for (final d in outcomes) {
-      buf.writeln('- $d');
+    final outcomes = analysis.decisionsMade
+        .where((d) => !d.toLowerCase().contains('no explicit decisions'))
+        .toList();
+    if (outcomes.isNotEmpty || analysis.importantPoints.isNotEmpty) {
+      buf
+        ..writeln('---')
+        ..writeln()
+        ..writeln('## Key Principles & Core Takeaways')
+        ..writeln();
+      for (final item in [...outcomes, ...analysis.importantPoints]) {
+        buf.writeln('- $item');
+      }
     }
 
     buf
       ..writeln()
-      ..writeln('## Practice & Next Steps (Workflow Checklist)')
+      ..writeln('## Practice & Next Steps')
       ..writeln();
     if (analysis.actionItems.isEmpty) {
-      buf.writeln('- [ ] Review the class workflow above and practice key concepts.');
+      buf.writeln('- [ ] Review each visual diagram above and practice the worked examples.');
     } else {
       for (final item in analysis.actionItems) {
         buf.writeln('- [ ] $item');

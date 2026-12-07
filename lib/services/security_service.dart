@@ -22,6 +22,8 @@ class SecurityService {
     'api.nvidia.com',
     'api.groq.com',
     'generativelanguage.googleapis.com',
+    'en.wikipedia.org',
+    'upload.wikimedia.org',
   };
 
   static final RegExp _secretPattern = RegExp(

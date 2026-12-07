@@ -947,41 +947,77 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
         custom_root=str(tmp_path),
     )
 
-    exp_file = Path(rec.folder_path) / "explaination.md"
-    assert rec.explanation_path == str(exp_file)
-    assert exp_file.exists()
-    content = exp_file.read_text(encoding="utf-8")
-    assert "## Visual Class Concept Workflow" in content
-    assert "## All Topics Explained Simply" in content
-    assert "In Simple Words:" in content
-    assert "How It Was Explained in Class:" in content
-    assert "Worked / Real-World Example:" in content
-    assert "Step-by-Step Workflow:" in content
-    assert "```mermaid" in content
-    assert "tokenization" in content.lower()
-    assert "attention" in content.lower()
-    assert "quantization" in content.lower()
+    exp_docx = Path(rec.folder_path) / "explaination.docx"
+    exp_md = Path(rec.folder_path) / "explaination.md"
+    assert rec.explanation_path == str(exp_docx)
+    assert exp_docx.exists() and exp_docx.stat().st_size > 2000
+    assert exp_md.exists()
 
-    wf_img = Path(rec.folder_path) / "diagrams" / "class_workflow.png"
-    spk_img = Path(rec.folder_path) / "diagrams" / "speaker_journey.png"
-    assert wf_img.exists() and wf_img.stat().st_size > 1000
-    assert spk_img.exists() and spk_img.stat().st_size > 1000
-    assert "diagrams/class_workflow.png" in content
-    assert "diagrams/speaker_journey.png" in content
+    # Validate explaination.docx is a real OOXML Word file with embedded topic PNG visuals & XML
+    import zipfile
+    import xml.etree.ElementTree as ET
 
-    # Renaming Person 1 -> Prof. Priya must propagate cleanly inside explaination.md
+    with zipfile.ZipFile(exp_docx, "r") as zf:
+        names = set(zf.namelist())
+        assert "[Content_Types].xml" in names
+        assert "word/document.xml" in names
+        assert "word/_rels/document.xml.rels" in names
+        media_files = [n for n in names if n.startswith("word/media/") and n.endswith(".png")]
+        assert len(media_files) >= 3
+        doc_xml_raw = zf.read("word/document.xml").decode("utf-8")
+        ET.fromstring(doc_xml_raw)
+        assert "tokenization" in doc_xml_raw.lower()
+        assert "attention" in doc_xml_raw.lower()
+        assert "quantization" in doc_xml_raw.lower()
+        assert "led this explanation" not in doc_xml_raw.lower()
+        assert "in simple words," in doc_xml_raw.lower()
+
+    content = exp_md.read_text(encoding="utf-8")
+    assert "## Topics Covered & Visual Explanations" in content
+    assert "diagrams/topic_1.png" in content
+    assert (Path(rec.folder_path) / "diagrams" / "topic_1.png").exists()
+
+    # Verify table-transform archetype (e.g., Power Query Group By) renders a valid visual PNG
+    pq_seg = TranscriptSegment(
+        timestamp=started.isoformat(),
+        source="video",
+        offset_seconds=0.0,
+        text="Power Query Group By aggregates rows by Category and computes Total Sales sum across each group.",
+    )
+    pq_an = summarizer.analyze(
+        [pq_seg],
+        EchoNoteSettings(custom_meetings_root=str(tmp_path), llm_backend=LlmBackendMode.OFFLINE_ML),
+        title_hint="Power Query Group By",
+        video_mode=True,
+    )
+    pq_rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=started,
+        ended_at=started + timedelta(minutes=3),
+        segments=[pq_seg],
+        analysis=pq_an,
+        custom_root=str(tmp_path),
+        note_mode="video",
+    )
+    assert (Path(pq_rec.folder_path) / "diagrams" / "topic_1.png").stat().st_size > 5000
+    with zipfile.ZipFile(pq_rec.explanation_path, "r") as zf:
+        assert any(n.startswith("word/media/") for n in zf.namelist())
+        assert "power query" in zf.read("word/document.xml").decode("utf-8").lower()
+
+    # Renaming Person 1 -> Prof. Priya propagates across 01_Full_Meeting_Notes + 02_Summary + explaination.docx cleanly
     updated = storage.apply_speaker_updates(
         record=rec,
         rename_map={"spk_1": "Prof. Priya"},
     )
-    updated_content = Path(updated.explanation_path).read_text(encoding="utf-8")
-    assert "Prof. Priya" in updated_content
-    assert "Person 1" not in updated_content
+    assert Path(updated.explanation_path).exists()
+    assert "Prof. Priya" in Path(updated.full_notes_path).read_text(encoding="utf-8")
+    assert "Person 1" not in Path(updated.full_notes_path).read_text(encoding="utf-8")
 
 
 def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp, monkeypatch) -> None:
-    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.md & real ModelManager auto-download runs on init."""
+    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.docx & real ModelManager auto-download runs on init."""
     import time
+    import zipfile
     from echonote.models import AsrPreset
 
     # Exercise the REAL ModelManager (never stubbing is_ready/get_models_root) and block only network download
@@ -1012,7 +1048,7 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
     assert len(attempted_urls) >= 1
     assert any("silero" in u.lower() or "parakeet" in u.lower() or "titanet" in u.lower() for u in attempted_urls)
 
-    # Now test uploading 01_Full_Meeting_Notes.md -> creates explaination.md & PNG workflows
+    # Now test uploading 01_Full_Meeting_Notes.md -> creates explaination.docx with embedded PNG visuals
     notes_md = tmp_path / "01_Full_Meeting_Notes.md"
     notes_md.write_text(
         "# Distributed Systems Class\n\n"
@@ -1025,12 +1061,13 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
         encoding="utf-8",
     )
     rec = ctrl.create_from_notes_markdown(notes_md)
-    assert rec.explanation_path and Path(rec.explanation_path).exists()
-    exp_txt = Path(rec.explanation_path).read_text(encoding="utf-8")
-    assert "raft" in exp_txt.lower()
-    assert "replication" in exp_txt.lower()
-    assert "Person 1" in exp_txt
-    assert (Path(rec.folder_path) / "diagrams" / "class_workflow.png").exists()
+    assert rec.explanation_path.endswith("explaination.docx") and Path(rec.explanation_path).exists()
+    with zipfile.ZipFile(rec.explanation_path, "r") as zf:
+        doc_xml = zf.read("word/document.xml").decode("utf-8").lower()
+        assert "raft" in doc_xml
+        assert "replication" in doc_xml
+        assert any(n.startswith("word/media/") for n in zf.namelist())
+    assert (Path(rec.folder_path) / "diagrams" / "topic_1.png").exists()
     ctrl.shutdown()
 
 

@@ -21,7 +21,7 @@ from qfluentwidgets import (
 
 from ..controller import EchoNoteController
 from ..models import UNCERTAIN_SPEAKER_ID, MeetingRecord
-from ..storage import FILE_EXPLANATION, MeetingStorage
+from ..storage import FILE_EXPLANATION, FILE_EXPLANATION_MD, MeetingStorage
 from .speaker_widgets import ManageSpeakersPanel, TranscriptFeedWidget
 
 
@@ -70,7 +70,7 @@ class LibraryPage(QWidget):
 
         self.detail_title = SubtitleLabel("Select a Meeting", right_card)
         self.detail_meta = CaptionLabel(
-            "Full speaker-attributed transcript, summary, highlights/todos, visual explaination.md, and Manage Speakers.",
+            "Full transcript, summary, highlights/todos, explaination.docx visual topic guide, and Manage Speakers.",
             right_card,
         )
 
@@ -99,11 +99,13 @@ class LibraryPage(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(8)
         self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", right_card)
+        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open explaination.docx", right_card)
         self.btn_open_folder = PushButton(FIF.FOLDER, "Open Folder", right_card)
         self.btn_export = PushButton(FIF.SHARE, "Export (.md)", right_card)
         self.btn_resummarize = PushButton(FIF.SYNC, "Re-summarize", right_card)
         self.btn_delete = PushButton(FIF.DELETE, "Delete", right_card)
         actions.addWidget(self.btn_upload_notes)
+        actions.addWidget(self.btn_open_docx)
         actions.addWidget(self.btn_open_folder)
         actions.addWidget(self.btn_export)
         actions.addWidget(self.btn_resummarize)
@@ -120,6 +122,7 @@ class LibraryPage(QWidget):
         root.addLayout(split, 1)
 
         self.btn_upload_notes.clicked.connect(self._upload_notes_md)
+        self.btn_open_docx.clicked.connect(self._open_explanation_docx)
         self.btn_open_folder.clicked.connect(self._open_folder)
         self.btn_export.clicked.connect(self._export_md)
         self.btn_resummarize.clicked.connect(self._resummarize)
@@ -200,6 +203,7 @@ class LibraryPage(QWidget):
     def _render_detail(self) -> None:
         rec = self._selected
         has = rec is not None
+        self.btn_open_docx.setEnabled(has)
         self.btn_open_folder.setEnabled(has)
         self.btn_export.setEnabled(has)
         self.btn_resummarize.setEnabled(has)
@@ -247,7 +251,8 @@ class LibraryPage(QWidget):
             if self._active_tab == "summary":
                 path_str = rec.summary_path
             elif self._active_tab == "explanation":
-                path_str = rec.explanation_path or str(Path(rec.folder_path) / FILE_EXPLANATION)
+                md_preview = Path(rec.folder_path) / FILE_EXPLANATION_MD
+                path_str = str(md_preview) if md_preview.exists() else rec.explanation_path
             else:
                 path_str = rec.highlights_path
             p = Path(path_str)
@@ -273,6 +278,19 @@ class LibraryPage(QWidget):
     def _open_folder(self) -> None:
         if self._selected:
             os.startfile(self._selected.folder_path)  # noqa: S606
+
+    def _open_explanation_docx(self) -> None:
+        if not self._selected:
+            return
+        docx_p = Path(
+            self._selected.explanation_path
+            if self._selected.explanation_path.endswith(".docx")
+            else str(Path(self._selected.folder_path) / FILE_EXPLANATION)
+        )
+        if docx_p.exists():
+            os.startfile(str(docx_p))  # noqa: S606
+        else:
+            InfoBar.warning("Not Found", "explaination.docx not generated yet — click Re-summarize.", parent=self, duration=3000)
 
     def _export_md(self) -> None:
         if not self._selected:

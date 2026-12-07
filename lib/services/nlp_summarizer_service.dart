@@ -332,9 +332,24 @@ class NlpSummarizerService {
         usedTopics.add(topicName.toLowerCase());
       }
 
-      final lead = clauses.first;
-      final second = (clauses.length > 1 && !_isNearDuplicate(clauses[1], [lead]))
-          ? clauses[1]
+      String standaloneEnglish(String sentence) {
+        var sClean = sentence
+            .trim()
+            .replaceFirst(
+              RegExp(
+                r'^(?:today\s+(?:we|i)\s+(?:will\s+)?(?:are\s+)?(?:explain|cover|review|discuss|look\s+at|talk\s+about)\s+|first\s+topic\s+is\s+|second\s+topic\s+is\s+|third\s+topic\s+is\s+|in\s+this\s+(?:tutorial|lesson|meeting|session|video),?\s+(?:we|i)\s+(?:explain|cover|review|discuss)\s+)',
+                caseSensitive: false,
+              ),
+              '',
+            )
+            .trim();
+        if (sClean.isEmpty) sClean = sentence.trim();
+        return sClean[0].toUpperCase() + sClean.substring(1);
+      }
+
+      final lead = standaloneEnglish(clauses.first);
+      final second = (clauses.length > 1 && !_isNearDuplicate(clauses[1], [clauses.first]))
+          ? standaloneEnglish(clauses[1])
           : '';
       var simpleMeaning = lead.length > 1
           ? 'In simple words, ${lead[0].toLowerCase()}${lead.substring(1)}'
@@ -344,37 +359,21 @@ class NlpSummarizerService {
       }
 
       final firstIdea = lead.replaceFirst(RegExp(r'\.$'), '');
-      final lastIdea = clauses.last.replaceFirst(RegExp(r'\.$'), '');
-      String howExplained;
-      if (videoMode) {
-        howExplained = clauses.length > 1
-            ? 'Starts at $tsStart by introducing "$firstIdea" and builds the concept step by step through "$lastIdea".'
-            : 'Explained directly at $tsStart: "$firstIdea".';
+      final lastIdea = standaloneEnglish(clauses.last).replaceFirst(RegExp(r'\.$'), '');
+      final String howExplained;
+      if (clauses.length > 1 && firstIdea.toLowerCase() != lastIdea.toLowerCase()) {
+        howExplained =
+            'At its core, this works by starting with "$firstIdea" and moving step by step toward "$lastIdea".';
       } else {
-        final leadSp = speakerWords.entries.isNotEmpty
-            ? (speakerWords.entries.toList()
-                  ..sort((a, b) => b.value.compareTo(a.value)))
-                .first
-                .key
-            : 'Speaker 1';
-        if (speakerOrder.length > 1) {
-          final others = speakerOrder.where((s) => s != leadSp).join(', ');
-          howExplained =
-              '$leadSp led this explanation from $tsStart with collaboration from $others: they first framed "$firstIdea" and refined it into "$lastIdea".';
-        } else if (clauses.length > 1) {
-          howExplained =
-              '$leadSp walked through this topic step by step ($tsRange), beginning with "$firstIdea" and concluding with "$lastIdea".';
-        } else {
-          howExplained = '$leadSp explained at $tsStart: "$firstIdea".';
-        }
+        howExplained = 'This concept focuses directly on "$firstIdea".';
       }
 
       final exMatch = clauses.where((c) => exampleRegex.hasMatch(c)).toList();
       final realExample = exMatch.isNotEmpty
-          ? 'Example discussed: ${exMatch.first}'
+          ? 'For example: ${standaloneEnglish(exMatch.first)}'
           : (clauses.length > 1
-              ? 'Practical scenario covered: ${clauses[clauses.length ~/ 2]}'
-              : 'Core illustration: $lead');
+              ? 'Practical example: ${standaloneEnglish(clauses[clauses.length ~/ 2])}'
+              : 'Practical example: $lead');
 
       final stepIdxSet = clauses.length <= 4
           ? List<int>.generate(clauses.length, (i) => i)
@@ -386,16 +385,16 @@ class NlpSummarizerService {
             }.toList()
               ..sort());
       const stepLabels = [
-        'Introduce concept',
-        'Break down logic',
-        'Apply example',
-        'Key takeaway',
+        'Understand the input',
+        'Apply core logic',
+        'Walk through example',
+        'Expected outcome',
       ];
       final wfSteps = <String>[];
       for (var sIdx = 0; sIdx < min(4, stepIdxSet.length); sIdx++) {
         final lbl = stepLabels[min(sIdx, stepLabels.length - 1)];
-        final body =
-            clauses[stepIdxSet[sIdx]].replaceFirst(RegExp(r'\.$'), '');
+        final body = standaloneEnglish(clauses[stepIdxSet[sIdx]])
+            .replaceFirst(RegExp(r'\.$'), '');
         wfSteps.add('$lbl: $body');
       }
 
@@ -412,18 +411,8 @@ class NlpSummarizerService {
     }
 
     final topicNames = explanations.map((e) => e.topic).join(', ');
-    final allSpeakers = <String>[];
-    for (final s in nonEmpty) {
-      final sp = videoMode
-          ? 'Instructor'
-          : (s.speakerLabel.isEmpty ? 'Person 1' : s.speakerLabel);
-      if (!allSpeakers.contains(sp)) allSpeakers.add(sp);
-    }
-    final speakerNote = videoMode
-        ? 'Walked through chronologically by the presenter.'
-        : 'Explained by ${allSpeakers.take(6).join(", ")} across chronological sections.';
     final classOverview =
-        'In simple terms, $title covers ${explanations.length} connected topic${explanations.length == 1 ? "" : "s"}: $topicNames. $speakerNote';
+        'A plain-English visual guide to $topicNames. Each section below breaks down the core idea in simple words, shows a visual diagram of how it works, walks through the mechanism step by step, and provides a concrete worked example.';
     return (classOverview, explanations);
   }
 

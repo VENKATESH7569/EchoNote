@@ -1101,43 +1101,54 @@ void main() {
           customRoot: tmp.path,
         );
 
-        final expFile = File('${rec.folderPath}${Platform.pathSeparator}explaination.md');
-        expect(rec.explanationPath, expFile.path);
-        expect(expFile.existsSync(), isTrue);
+        final expDocx = File('${rec.folderPath}${Platform.pathSeparator}explaination.docx');
+        final expPreviewMd = File('${rec.folderPath}${Platform.pathSeparator}explaination.md');
+        expect(rec.explanationPath, expDocx.path);
+        expect(expDocx.existsSync(), isTrue);
+        expect(expPreviewMd.existsSync(), isTrue);
 
-        final md = await expFile.readAsString();
-        expect(md, contains('## Visual Class Concept Workflow'));
-        expect(md, contains('## All Topics Explained Simply'));
+        // Decode real OOXML .docx zip and assert document.xml + inline media visuals exist
+        final docxArchive = ZipDecoder().decodeBytes(await expDocx.readAsBytes());
+        final names = docxArchive.files.map((f) => f.name).toSet();
+        expect(names, contains('[Content_Types].xml'));
+        expect(names, contains('word/document.xml'));
+        expect(names, contains('word/_rels/document.xml.rels'));
+        expect(names.any((n) => n.startsWith('word/media/')), isTrue);
+        final docXmlBytes = docxArchive.files
+            .firstWhere((f) => f.name == 'word/document.xml')
+            .content as List<int>;
+        final docXml = String.fromCharCodes(docXmlBytes);
+        expect(docXml.toLowerCase(), contains('gradient'));
+        expect(docXml.toLowerCase(), contains('overfitting'));
+        expect(docXml.toLowerCase(), contains('stopping'));
+        expect(docXml.toLowerCase(), isNot(contains('led this explanation')));
+
+        final md = await expPreviewMd.readAsString();
+        expect(md, contains('## Topics Covered & Visual Explanations'));
         expect(md, contains('In Simple Words:'));
-        expect(md, contains('How It Was Explained in Class:'));
-        expect(md, contains('Worked / Real-World Example:'));
-        expect(md, contains('Step-by-Step Workflow:'));
-        expect(md, contains('```mermaid'));
-        expect(md.toLowerCase(), contains('gradient'));
-        expect(md.toLowerCase(), contains('overfitting'));
-        expect(md.toLowerCase(), contains('stopping'));
+        expect(md, contains('How It Works:'));
+        expect(md, contains('Worked Example:'));
+        expect(md, contains('Step-by-Step Guide:'));
 
-        final wfSvg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}class_workflow.svg');
-        final spkSvg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}speaker_journey.svg');
-        expect(wfSvg.existsSync(), isTrue);
-        expect(spkSvg.existsSync(), isTrue);
+        final t1Svg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}topic_1.svg');
+        expect(t1Svg.existsSync(), isTrue);
 
-        // Speaker rename updates explaination.md too
+        // Speaker rename updates notes cleanly without breaking explaination.docx
         final updated = await storage.applySpeakerUpdates(
           record: rec,
           renameMap: const {'spk_1': 'Dr. Ananya'},
         );
-        final updatedMd = await File(updated.explanationPath).readAsString();
-        expect(updatedMd, contains('Dr. Ananya'));
-        expect(updatedMd, isNot(contains('Person 1')));
+        expect(File(updated.explanationPath).existsSync(), isTrue);
+        expect(await File(updated.fullNotesPath).readAsString(), contains('Dr. Ananya'));
+        expect(await File(updated.fullNotesPath).readAsString(), isNot(contains('Person 1')));
       } finally {
         if (await tmp.exists()) await tmp.delete(recursive: true);
       }
     });
 
-    test('Upload Full Notes (.md) creates explaination.md, SpeakerDiarizer splits/promotes, and auto-download triggers internally',
+    test('Upload Full Notes (.md) creates explaination.docx, SpeakerDiarizer splits/promotes, and auto-download triggers internally',
         () async {
-      // 1) Uploaded Full Notes.md -> explaination.md
+      // 1) Uploaded Full Notes.md -> explaination.docx
       final tmp = await Directory.systemTemp.createTemp('echonote_md2exp_');
       try {
         SharedPreferences.setMockInitialValues({});
@@ -1161,7 +1172,7 @@ void main() {
 
         final notesFile = File('${tmp.path}${Platform.pathSeparator}01_Full_Meeting_Notes.md');
         await notesFile.writeAsString('''
-# Operating Systems Lecture — Scheduling & Memory
+# Operating Systems & Power Query Class
 
 - **Started:** 2026-12-07 10:00:00
 - **Duration:** 10m 0s
@@ -1170,17 +1181,20 @@ void main() {
 
 ## Complete Transcript
 
-- **[00:00] Person 1:** Today we explain round-robin CPU scheduling using a 10 millisecond time quantum so no task starves.
-- **[02:15] Person 2:** For example, with processes P1 and P2, each process runs 10 ms before rotating cleanly in the ready queue.
+- **[00:00] Person 1:** Today we explain Power Query Group By which groups rows by Category and computes Total Sales sum cleanly.
+- **[02:15] Person 2:** For example, Apple 10 and Banana 20 merge under Fruit with Total Sales 30.
 - **[05:40] Person 1:** Second topic is virtual memory paging where 4 KB pages map virtual addresses through page tables to RAM frames.
 ''');
         final rec = await coord.createFromNotesMarkdown(notesFile.path);
+        expect(rec.explanationPath.endsWith('explaination.docx'), isTrue);
         expect(File(rec.explanationPath).existsSync(), isTrue);
-        final exp = await File(rec.explanationPath).readAsString();
-        expect(exp.toLowerCase(), contains('scheduling'));
-        expect(exp.toLowerCase(), contains('paging'));
-        expect(exp, contains('Person 1'));
-        expect(exp, contains('In Simple Words:'));
+        final arc = ZipDecoder().decodeBytes(await File(rec.explanationPath).readAsBytes());
+        final docXml = String.fromCharCodes(
+          arc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
+        );
+        expect(docXml.toLowerCase(), contains('power query'));
+        expect(docXml.toLowerCase(), contains('paging'));
+        expect(arc.files.any((f) => f.name.startsWith('word/media/')), isTrue);
         coord.dispose();
 
         // 2) SpeakerDiarizer splits continuous multi-speaker audio cleanly in Dart

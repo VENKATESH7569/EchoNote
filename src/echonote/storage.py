@@ -7,7 +7,8 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .diagram_generator import generate_class_diagrams
+from .diagram_generator import generate_topic_visuals
+from .docx_exporter import write_explanation_docx
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -25,7 +26,8 @@ from .summarizer import SummarizerService
 FILE_FULL = "01_Full_Meeting_Notes.md"
 FILE_SUMMARY = "02_Meeting_Summary.md"
 FILE_HIGHLIGHTS = "03_Important_Points_And_Todos.md"
-FILE_EXPLANATION = "explaination.md"
+FILE_EXPLANATION = "explaination.docx"
+FILE_EXPLANATION_MD = "explaination.md"
 FILE_META = "meeting_meta.json"
 
 
@@ -178,16 +180,22 @@ class MeetingStorage:
         full_file = target_dir / FILE_FULL
         summary_file = target_dir / FILE_SUMMARY
         highlights_file = target_dir / FILE_HIGHLIGHTS
-        explanation_file = target_dir / FILE_EXPLANATION
-        is_video = note_mode == "video"
+        explanation_docx_file = target_dir / FILE_EXPLANATION
+        explanation_md_file = target_dir / FILE_EXPLANATION_MD
 
-        wf_img_rel, spk_img_rel = generate_class_diagrams(
+        topic_visuals = generate_topic_visuals(
             target_dir=target_dir,
             title=analysis.meeting_title,
             topics=analysis.topic_explanations,
-            speakers=resolved_speakers,
-            segments=segments,
-            is_video=is_video,
+        )
+        overview = analysis.class_overview.strip() or analysis.executive_summary
+
+        write_explanation_docx(
+            out_path=explanation_docx_file,
+            title=analysis.meeting_title,
+            overview=overview,
+            analysis=analysis,
+            topic_images=[(p, cap) for p, _rel, cap in topic_visuals],
         )
 
         full_file.write_text(
@@ -215,16 +223,11 @@ class MeetingStorage:
             ),
             encoding="utf-8",
         )
-        explanation_file.write_text(
+        explanation_md_file.write_text(
             self._build_explanation_md(
                 title=analysis.meeting_title,
-                started=started_at,
-                duration_s=duration_s,
                 analysis=analysis,
-                speakers=resolved_speakers,
-                workflow_img_rel=wf_img_rel,
-                speaker_img_rel=spk_img_rel,
-                note_mode=note_mode,
+                topic_visuals=[(rel, cap) for _p, rel, cap in topic_visuals],
             ),
             encoding="utf-8",
         )
@@ -242,7 +245,7 @@ class MeetingStorage:
             full_notes_path=str(full_file),
             summary_path=str(summary_file),
             highlights_path=str(highlights_file),
-            explanation_path=str(explanation_file),
+            explanation_path=str(explanation_docx_file),
             note_mode=note_mode,
             audio_wav_path=resolved_wav,
             segments=segments,
@@ -403,10 +406,11 @@ class MeetingStorage:
     @staticmethod
     def export_combined_markdown(record: MeetingRecord, dest_path: Path) -> Path:
         parts: list[str] = []
+        exp_md = Path(record.folder_path) / FILE_EXPLANATION_MD
         for p_str in (
             record.summary_path,
             record.highlights_path,
-            record.explanation_path,
+            str(exp_md),
             record.full_notes_path,
         ):
             if not p_str:
@@ -435,8 +439,11 @@ class MeetingStorage:
                     segs = [TranscriptSegment(**s) for s in raw.pop("segments", [])]
                     mode = raw.get("note_mode", "meeting")
                     speakers = {} if mode == "video" else self.ensure_speaker_profiles(segs, speakers)
-                    if not raw.get("explanation_path") and (d / FILE_EXPLANATION).exists():
+                    cur_exp = str(raw.get("explanation_path") or "")
+                    if (not cur_exp or cur_exp.endswith(".md")) and (d / FILE_EXPLANATION).exists():
                         raw["explanation_path"] = str(d / FILE_EXPLANATION)
+                    elif not cur_exp and (d / FILE_EXPLANATION_MD).exists():
+                        raw["explanation_path"] = str(d / FILE_EXPLANATION_MD)
                     records.append(MeetingRecord(**raw, segments=segs, speakers=speakers))
                 except Exception:
                     pass
@@ -562,98 +569,50 @@ class MeetingStorage:
     @staticmethod
     def _build_explanation_md(
         title: str,
-        started: datetime,
-        duration_s: int,
         analysis: MeetingAnalysis,
-        speakers: dict[str, SpeakerProfile],
-        workflow_img_rel: str,
-        speaker_img_rel: str,
-        note_mode: str = "meeting",
+        topic_visuals: list[tuple[str, str]],
     ) -> str:
-        is_video = note_mode == "video"
-        spk_names = [
-            p.display_name
-            for k, p in speakers.items()
-            if k != UNCERTAIN_SPEAKER_ID
-        ]
-        lines = [
-            f"# {title} — Complete Simple Explanation & Class Workflows",
-            "",
-            f"- **Date:** {started.strftime('%Y-%m-%d %H:%M')}",
-            f"- **Duration:** {_fmt_duration(duration_s)}",
-            f"- **Mode:** {'Video / Class Note-Taker' if is_video else 'Live Class & Meeting Explanation'}",
-            f"- **AI Engine:** {analysis.engine_used}",
-            f"- **Topics Covered:** {max(len(analysis.topic_explanations), len(analysis.topics_discussed))}",
-        ]
-        if not is_video and spk_names:
-            lines.append(f"- **Speakers / Instructors:** {', '.join(spk_names)}")
-
         overview = analysis.class_overview.strip() or analysis.executive_summary
-        lines.extend([
-            "",
-            "---",
-            "",
-            "## Simple Class Overview (In Plain Words)",
+        lines = [
+            f"# {title} — Simple Visual Concept Guide",
             "",
             overview,
             "",
             "---",
             "",
-            "## Visual Class Concept Workflow",
+            "## Topics Covered & Visual Explanations",
             "",
-            f"![Complete Class Workflow]({workflow_img_rel})",
-            "",
-            "### End-to-End Concept Flow (Mermaid Diagram)",
-            "",
-            "```mermaid",
-            "flowchart LR",
-        ])
+        ]
 
         topics = analysis.topic_explanations
-        if topics:
-            for idx, te in enumerate(topics):
-                safe_t = te.topic.replace('"', "'")
-                lines.append(f'    T{idx + 1}["{idx + 1}. {safe_t} ({te.timestamp_range})"]')
-                if idx > 0:
-                    lines.append(f"    T{idx} --> T{idx + 1}")
-        else:
-            lines.append('    T1["Class Core Overview"] --> T2["Key Takeaways & Action Steps"]')
-
-        lines.extend([
-            "```",
-            "",
-            "---",
-            "",
-            f"## {'How the Instructor Explained the Class' if is_video else 'How the Speakers Explained Each Part'}",
-            "",
-            f"![How the Speaker Explained the Class]({speaker_img_rel})",
-            "",
-            "---",
-            "",
-            "## All Topics Explained Simply (With Examples & Step-by-Step Workflows)",
-            "",
-        ])
-
         if not topics:
             for idx, t in enumerate(analysis.topics_discussed, 1):
                 lines.extend([
                     f"### {idx}. {t}",
                     "",
                     f"- **Simple Meaning:** {analysis.executive_summary}",
-                    "",
                 ])
+                if idx - 1 < len(topic_visuals):
+                    rel, cap = topic_visuals[idx - 1]
+                    lines.extend(["", f"![{cap}]({rel})"])
+                lines.append("")
         else:
             covered_lower = [te.topic.lower() for te in topics]
             for idx, te in enumerate(topics, 1):
                 lines.extend([
-                    f"### {idx}. {te.topic} (`{te.timestamp_range}`)",
+                    f"### {idx}. {te.topic}",
                     "",
                     f"- **In Simple Words:** {te.simple_meaning}",
-                    f"- **How It Was Explained in Class:** {te.how_speaker_explained}",
-                    f"- **Worked / Real-World Example:** {te.real_example}",
                 ])
+                if idx - 1 < len(topic_visuals):
+                    rel, cap = topic_visuals[idx - 1]
+                    lines.extend(["", f"![{cap}]({rel})", ""])
+                if te.how_speaker_explained:
+                    lines.append(f"- **How It Works:** {te.how_speaker_explained}")
+                if te.real_example:
+                    lines.append(f"- **Worked Example:** {te.real_example}")
                 if te.workflow_steps:
-                    lines.append("- **Step-by-Step Workflow:**")
+                    lines.append("- **Step-by-Step Guide:**")
                     for s_idx, step in enumerate(te.workflow_steps, 1):
                         lines.append(f"  {s_idx}. {step}")
                 lines.append("")
@@ -665,22 +624,26 @@ class MeetingStorage:
             ]
             if extra_topics:
                 lines.extend([
-                    "### Additional Supporting Topics Covered",
+                    "### Additional Topics Covered",
                     "",
                     *(f"- **{t}**" for t in extra_topics),
                     "",
                 ])
 
+        outcomes = [d for d in (analysis.decisions_made or []) if "no explicit decisions" not in d.lower()]
+        if outcomes or analysis.important_points:
+            lines.extend([
+                "---",
+                "",
+                "## Key Principles & Core Takeaways",
+                "",
+                *(f"- {d}" for d in [*outcomes, *analysis.important_points]),
+            ])
         lines.extend([
-            "---",
             "",
-            f"## {'Key Principles & Outcomes' if is_video else 'Decisions & Key Takeaways'}",
+            "## Practice & Next Steps",
             "",
-            *(f"- {d}" for d in (analysis.decisions_made or analysis.important_points)),
-            "",
-            "## Practice & Next Steps (Workflow Checklist)",
-            "",
-            *(f"- [ ] {a}" for a in analysis.action_items),
+            *(f"- [ ] {a}" for a in (analysis.action_items or ["Review each visual diagram above and practice the worked examples."])),
         ])
         if analysis.risks_and_blockers:
             lines.extend([

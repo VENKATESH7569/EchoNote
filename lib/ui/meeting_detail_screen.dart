@@ -45,11 +45,30 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     _fullNotes = await _readSafe(_record.fullNotesPath);
     _summary = await _readSafe(_record.summaryPath);
     _highlights = await _readSafe(_record.highlightsPath);
-    final expPath = _record.explanationPath.isNotEmpty
-        ? _record.explanationPath
-        : '${_record.folderPath}${Platform.pathSeparator}explaination.md';
-    _explanation = await _readSafe(expPath);
+    final expPreviewPath =
+        '${_record.folderPath}${Platform.pathSeparator}explaination.md';
+    _explanation = await _readSafe(expPreviewPath);
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _openOrShareDocx() async {
+    final docxPath = _record.explanationPath.endsWith('.docx')
+        ? _record.explanationPath
+        : '${_record.folderPath}${Platform.pathSeparator}explaination.docx';
+    if (!await File(docxPath).exists()) return;
+    if (Platform.isWindows) {
+      await Process.run('cmd', ['/c', 'start', '', docxPath]);
+    } else if (Platform.isMacOS) {
+      await Process.run('open', [docxPath]);
+    } else {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(docxPath)],
+          subject: '${_record.title} — explaination.docx',
+          text: 'Visual Explanation Word Document (explaination.docx)',
+        ),
+      );
+    }
   }
 
   Future<String> _readSafe(String path) async {
@@ -82,7 +101,7 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     final files = <XFile>[];
     final expPath = _record.explanationPath.isNotEmpty
         ? _record.explanationPath
-        : '${_record.folderPath}${Platform.pathSeparator}explaination.md';
+        : '${_record.folderPath}${Platform.pathSeparator}explaination.docx';
     for (final p in [
       _record.fullNotesPath,
       _record.summaryPath,
@@ -219,10 +238,32 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                     content: _highlights,
                     baseDirPath: _record.folderPath,
                   ),
-                  _MarkdownPane(
-                    fileName: 'explaination.md',
-                    content: _explanation,
-                    baseDirPath: _record.folderPath,
+                  Column(
+                    children: [
+                      MaterialBanner(
+                        content: const Text(
+                          'Visual topic guide with inline images saved as explaination.docx',
+                        ),
+                        actions: [
+                          TextButton.icon(
+                            onPressed: _openOrShareDocx,
+                            icon: const Icon(Icons.description_outlined),
+                            label: Text(
+                              (Platform.isWindows || Platform.isMacOS)
+                                  ? 'Open explaination.docx'
+                                  : 'Open / Share .docx',
+                            ),
+                          ),
+                        ],
+                      ),
+                      Expanded(
+                        child: _MarkdownPane(
+                          fileName: 'explaination.docx (Visual Preview)',
+                          content: _explanation,
+                          baseDirPath: _record.folderPath,
+                        ),
+                      ),
+                    ],
                   ),
                   if (!isVideo)
                     Padding(
