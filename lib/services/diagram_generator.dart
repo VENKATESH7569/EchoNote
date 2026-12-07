@@ -19,6 +19,16 @@ class DiagramGenerator {
     (0xFF059669, 0xFFECFDF5, 0xFF064E3B), // Emerald
   ];
 
+  static const Map<String, (int border, int tint)> _roleColors = {
+    'input': (0xFF334155, 0xFFF1F5F9),
+    'primary': (0xFF4F46E5, 0xFFEEF2FF),
+    'step': (0xFF2563EB, 0xFFEFF6FF),
+    'decision': (0xFFD97706, 0xFFFFFBEB),
+    'warning': (0xFFDC2626, 0xFFFEF2F2),
+    'output': (0xFF059669, 0xFFECFDF5),
+    'accent': (0xFF0D9488, 0xFFF0FDFA),
+  };
+
   static String _trunc(String text, int maxLen) {
     final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (clean.length <= maxLen) return clean;
@@ -57,83 +67,128 @@ class DiagramGenerator {
     canvas.drawParagraph(paragraph, ui.Offset(x, y));
   }
 
-  static String _detectKind(TopicExplanation te) {
-    final hay = '${te.topic} ${te.simpleMeaning} ${te.realExample}'.toLowerCase();
-    const tableWords = [
-      'group by', 'power query', 'pivot', 'sql', 'table', 'join', 'vlookup',
-      'xlookup', 'aggregate', 'dataframe', 'pandas', 'excel', 'column', 'rows',
-      'dataset',
-    ];
-    if (tableWords.any(hay.contains)) return 'table_transform';
-    const cmpWords = [
-      ' vs ', 'versus', 'compare', 'comparison', 'difference between', 'tradeoff',
-    ];
-    if (cmpWords.any(hay.contains)) return 'comparison';
-    return 'process';
-  }
-
-  static ({
-    String inTitle,
-    List<List<String>> inRows,
-    String opLabel,
-    List<List<String>> outRows,
-  }) _sampleTableData(TopicExplanation te) {
-    final hay = '${te.topic} ${te.simpleMeaning} ${te.realExample}'.toLowerCase();
-    if (hay.contains('join') || hay.contains('lookup')) {
-      return (
-        inTitle: 'Table A + Table B',
-        inRows: const [
-          ['ID', 'Name', 'DeptID'],
-          ['101', 'Asha', 'D1 -> Eng'],
-          ['102', 'Ravi', 'D2 -> Sales'],
-          ['103', 'Meera', 'D1 -> Eng'],
-        ],
-        opLabel: 'Match on Key ID',
-        outRows: const [
-          ['ID', 'Name', 'Department'],
-          ['101', 'Asha', 'Eng'],
-          ['102', 'Ravi', 'Sales'],
-          ['103', 'Meera', 'Eng'],
-        ],
-      );
-    }
-    if (hay.contains('pivot')) {
-      return (
-        inTitle: 'Long Raw Table',
-        inRows: const [
-          ['Month', 'Region', 'Sales'],
-          ['Jan', 'North', '200'],
-          ['Jan', 'South', '150'],
-          ['Feb', 'North', '240'],
-        ],
-        opLabel: 'Pivot Region Columns',
-        outRows: const [
-          ['Month', 'North', 'South'],
-          ['Jan', '200', '150'],
-          ['Feb', '240', '0'],
-        ],
-      );
-    }
-    return (
-      inTitle: 'Input Table (Raw Rows)',
-      inRows: const [
-        ['Category', 'Item', 'Sales'],
-        ['Fruit', 'Apple', '10'],
-        ['Fruit', 'Banana', '20'],
-        ['Veg', 'Carrot', '15'],
-      ],
-      opLabel: 'Group By Category (Sum)',
-      outRows: const [
-        ['Category', 'Total Sales'],
-        ['Fruit', '30  (10+20)'],
-        ['Veg', '15'],
-      ],
+  static void _drawArrow(
+    ui.Canvas canvas,
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    int colorValue,
+  ) {
+    final paint = ui.Paint()
+      ..color = ui.Color(colorValue)
+      ..strokeWidth = 2.8;
+    canvas.drawLine(ui.Offset(x1, y1), ui.Offset(x2, y2), paint);
+    final ang = math.atan2(y2 - y1, x2 - x1);
+    const head = 10.0;
+    canvas.drawLine(
+      ui.Offset(x2, y2),
+      ui.Offset(
+        x2 - head * math.cos(ang - 0.45),
+        y2 - head * math.sin(ang - 0.45),
+      ),
+      paint,
+    );
+    canvas.drawLine(
+      ui.Offset(x2, y2),
+      ui.Offset(
+        x2 - head * math.cos(ang + 0.45),
+        y2 - head * math.sin(ang + 0.45),
+      ),
+      paint,
     );
   }
 
-  static Future<bool> _renderTopicPng(
+  static DiagramSpec _resolveSpec(TopicExplanation te) {
+    if (te.diagramSpec != null && te.diagramSpec!.diagramType.isNotEmpty) {
+      final spec = te.diagramSpec!;
+      if (spec.beforeAfter == null && te.beforeAfterTable != null) {
+        return DiagramSpec(
+          diagramType: spec.diagramType,
+          title: spec.title,
+          caption: spec.caption,
+          nodes: spec.nodes,
+          edges: spec.edges,
+          bars: spec.bars,
+          beforeAfter: te.beforeAfterTable,
+        );
+      }
+      return spec;
+    }
+
+    if (te.beforeAfterTable != null) {
+      return DiagramSpec(
+        diagramType: 'before_after',
+        title: _trunc(te.topic, 54),
+        caption: 'Transformation overview for ${te.topic}',
+        beforeAfter: te.beforeAfterTable,
+      );
+    }
+
+    final steps = te.workflowSteps.isNotEmpty
+        ? te.workflowSteps.take(4).toList()
+        : [
+            te.simpleMeaning,
+            te.howSpeakerExplained.isNotEmpty
+                ? te.howSpeakerExplained
+                : 'Apply core mechanism',
+            te.realExample.isNotEmpty ? te.realExample : 'Verify outcome',
+          ];
+    final nodes = <DiagramNode>[];
+    final edges = <DiagramEdge>[];
+    for (var i = 0; i < steps.length; i++) {
+      final s = steps[i];
+      final colon = s.indexOf(':');
+      final lbl = colon >= 0 ? s.substring(0, colon) : 'Step ${i + 1}';
+      final sub = colon >= 0 ? s.substring(colon + 1) : s;
+      nodes.add(
+        DiagramNode(
+          id: 'n$i',
+          label: _trunc(lbl, 22),
+          sublabel: _trunc(sub, 76),
+          role: i == 0 ? 'input' : (i == steps.length - 1 ? 'output' : 'step'),
+        ),
+      );
+      if (i > 0) edges.add(DiagramEdge(src: 'n${i - 1}', dst: 'n$i'));
+    }
+    return DiagramSpec(
+      diagramType: 'pipeline',
+      title: _trunc(te.topic, 54),
+      caption: 'Concept flow for ${te.topic}',
+      nodes: nodes,
+      edges: edges,
+    );
+  }
+
+  /// Validates PNG magic bytes, size, and pixel dimensions encoded in IHDR.
+  static Future<bool> validatePngFile(File outFile) async {
+    try {
+      if (!await outFile.exists()) return false;
+      final raw = await outFile.readAsBytes();
+      if (raw.length < 2500) return false;
+      if (raw[0] != 0x89 ||
+          raw[1] != 0x50 ||
+          raw[2] != 0x4E ||
+          raw[3] != 0x47 ||
+          raw[4] != 0x0D ||
+          raw[5] != 0x0A ||
+          raw[6] != 0x1A ||
+          raw[7] != 0x0A) {
+        return false;
+      }
+      final bd = ByteData.sublistView(raw, 16, 24);
+      final w = bd.getUint32(0);
+      final h = bd.getUint32(4);
+      return w >= 400 && h >= 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _renderSpecPng(
     File outFile,
     TopicExplanation te,
+    DiagramSpec spec,
     int idx,
   ) async {
     try {
@@ -148,26 +203,32 @@ class DiagramGenerator {
       );
 
       final (accent, tint, dark) = _palette[idx % _palette.length];
+      final dtype = (spec.diagramType.isEmpty ? 'pipeline' : spec.diagramType).toLowerCase();
+
       canvas.drawRect(
-        const ui.Rect.fromLTWH(0, 0, w, 92),
+        const ui.Rect.fromLTWH(0, 0, w, 90),
         ui.Paint()
           ..shader = ui.Gradient.linear(
             const ui.Offset(0, 0),
-            const ui.Offset(w, 92),
+            const ui.Offset(w, 90),
             [ui.Color(dark), ui.Color(accent)],
           ),
       );
 
-      final kind = _detectKind(te);
-      final tag = kind == 'table_transform'
-          ? 'DATA TRANSFORMATION DIAGRAM'
-          : kind == 'comparison'
-              ? 'CONCEPT COMPARISON DIAGRAM'
-              : 'VISUAL CONCEPT & STEP FLOW';
-
+      const badgeMap = {
+        'before_after': 'BEFORE vs AFTER TRANSFORMATION',
+        'decision_tree': 'DECISION LOGIC & BRANCHING',
+        'architecture': 'SYSTEM ARCHITECTURE & DATA FLOW',
+        'data_flow': 'DATA FLOW DIAGRAM',
+        'comparison': 'CONCEPT COMPARISON',
+        'hierarchy': 'HIERARCHICAL STRUCTURE',
+        'sequence': 'SEQUENCE & INTERACTION FLOW',
+        'chart': 'QUANTITATIVE METRICS CHART',
+        'ipo': 'INPUT -> PROCESS -> OUTPUT',
+      };
       _drawText(
         canvas,
-        tag,
+        badgeMap[dtype] ?? 'CONCEPT PROCESS FLOW',
         x: 36,
         y: 16,
         maxWidth: w - 72,
@@ -177,7 +238,7 @@ class DiagramGenerator {
       );
       _drawText(
         canvas,
-        _trunc(te.topic, 58),
+        _trunc(spec.title.isNotEmpty ? spec.title : te.topic, 58),
         x: 36,
         y: 38,
         maxWidth: w - 72,
@@ -187,9 +248,9 @@ class DiagramGenerator {
         maxLines: 1,
       );
 
-      // Simple Intuition box
+      // Core Intuition box
       final sumRect = ui.RRect.fromRectAndRadius(
-        const ui.Rect.fromLTWH(36, 112, w - 72, 76),
+        const ui.Rect.fromLTWH(36, 108, w - 72, 68),
         const ui.Radius.circular(10),
       );
       canvas.drawRRect(sumRect, ui.Paint()..color = ui.Color(tint));
@@ -198,13 +259,13 @@ class DiagramGenerator {
         ui.Paint()
           ..color = ui.Color(accent)
           ..style = ui.PaintingStyle.stroke
-          ..strokeWidth = 1.6,
+          ..strokeWidth = 1.4,
       );
       _drawText(
         canvas,
-        'Simple Intuition:',
+        'Core Concept:',
         x: 52,
-        y: 120,
+        y: 114,
         maxWidth: 200,
         fontSize: 13,
         colorValue: dark,
@@ -212,17 +273,25 @@ class DiagramGenerator {
       );
       _drawText(
         canvas,
-        _trunc(te.simpleMeaning, 175),
+        _trunc(te.simpleMeaning, 170),
         x: 52,
-        y: 140,
+        y: 134,
         maxWidth: w - 104,
-        fontSize: 14,
+        fontSize: 13.5,
         colorValue: 0xFF1E293B,
         maxLines: 2,
       );
 
-      if (kind == 'table_transform') {
-        final tData = _sampleTableData(te);
+      if (dtype == 'before_after' && spec.beforeAfter != null) {
+        final ba = spec.beforeAfter!;
+        final inRows = [
+          if (ba.beforeHeaders.isNotEmpty) ba.beforeHeaders,
+          ...ba.beforeRows,
+        ];
+        final outRows = [
+          if (ba.afterHeaders.isNotEmpty) ba.afterHeaders,
+          ...ba.afterRows,
+        ];
 
         void drawTable(
           double tx,
@@ -234,7 +303,7 @@ class DiagramGenerator {
         ) {
           _drawText(
             canvas,
-            titleTxt,
+            _trunc(titleTxt, 34),
             x: tx,
             y: ty - 28,
             maxWidth: tw,
@@ -242,21 +311,21 @@ class DiagramGenerator {
             colorValue: hdrColor,
             weight: ui.FontWeight.bold,
           );
-          const rowH = 44.0;
-          final cols = rows.first.length;
+          if (rows.isEmpty) return;
+          final rowH = math.min(46.0, 220.0 / math.max(1, rows.length));
+          final cols = math.max(1, rows.first.length);
           final cw = tw / cols;
-          for (var r = 0; r < rows.length; r++) {
+          for (var r = 0; r < math.min(6, rows.length); r++) {
             final ry = ty + r * rowH;
             for (var c = 0; c < cols; c++) {
+              final cell = c < rows[r].length ? rows[r][c] : '';
               final rx = tx + c * cw;
               final rect = ui.Rect.fromLTWH(rx, ry, cw, rowH);
               canvas.drawRect(
                 rect,
                 ui.Paint()
                   ..color = ui.Color(
-                    r == 0
-                        ? hdrColor
-                        : (r.isOdd ? 0xFFEEF2FF : 0xFFFFFFFF),
+                    r == 0 ? hdrColor : (r.isOdd ? 0xFFEEF2FF : 0xFFFFFFFF),
                   ),
               );
               canvas.drawRect(
@@ -268,9 +337,9 @@ class DiagramGenerator {
               );
               _drawText(
                 canvas,
-                _trunc(rows[r][c], 18),
+                _trunc(cell, 18),
                 x: rx + 8,
-                y: ry + 12,
+                y: ry + rowH * 0.28,
                 maxWidth: cw - 16,
                 fontSize: 13,
                 colorValue: r == 0 ? 0xFFFFFFFF : 0xFF0F172A,
@@ -281,19 +350,19 @@ class DiagramGenerator {
           }
         }
 
-        drawTable(44, 250, 390, tData.inRows, tData.inTitle, 0xFF334155);
-        drawTable(w - 434, 250, 390, tData.outRows, 'Result Output Table', accent);
+        drawTable(42, 244, 395, inRows, ba.beforeTitle, 0xFF334155);
+        drawTable(w - 437, 244, 395, outRows, ba.afterTitle, accent);
 
         final midRect = ui.RRect.fromRectAndRadius(
-          const ui.Rect.fromLTWH(458, 286, w - 916, 78),
+          const ui.Rect.fromLTWH(458, 282, w - 916, 84),
           const ui.Radius.circular(12),
         );
         canvas.drawRRect(midRect, ui.Paint()..color = ui.Color(dark));
         _drawText(
           canvas,
-          _trunc(tData.opLabel, 34),
+          _trunc(ba.operationLabel, 38),
           x: 468,
-          y: 306,
+          y: 302,
           maxWidth: w - 936,
           fontSize: 14,
           colorValue: 0xFFFFFFFF,
@@ -301,24 +370,138 @@ class DiagramGenerator {
           align: ui.TextAlign.center,
           maxLines: 2,
         );
-        final arr = ui.Paint()
-          ..color = ui.Color(accent)
-          ..strokeWidth = 3.0;
-        canvas.drawLine(const ui.Offset(436, 325), const ui.Offset(456, 325), arr);
-        canvas.drawLine(const ui.Offset(w - 456, 325), const ui.Offset(w - 436, 325), arr);
-      } else if (kind == 'comparison') {
-        final parts = te.topic.split(RegExp(r'\s+(?:vs\.?|versus|and)\s+', caseSensitive: false));
-        final leftLbl = parts.isNotEmpty ? parts[0].trim() : 'Approach A';
-        final rightLbl = parts.length > 1 ? parts[1].trim() : 'Approach B';
-        final steps = te.workflowSteps.isNotEmpty
-            ? te.workflowSteps
-            : [te.howSpeakerExplained, te.realExample];
-        final cols = [(leftLbl, 44.0, 0xFF2563EB), (rightLbl, w / 2 + 16, 0xFF0D9488)];
-        for (var ci = 0; ci < cols.length; ci++) {
-          final (lbl, bx, cHex) = cols[ci];
+        _drawArrow(canvas, 438, 324, 456, 324, accent);
+        _drawArrow(canvas, w - 456, 324, w - 438, 324, accent);
+      } else if (dtype == 'decision_tree' && spec.nodes.length >= 3) {
+        void drawCard(double x, double y, double bw, double bh, DiagramNode node) {
+          final (cBorder, _) = _roleColors[node.role] ?? (accent, 0xFFFFFFFF);
+          final card = ui.RRect.fromRectAndRadius(
+            ui.Rect.fromLTWH(x, y, bw, bh),
+            const ui.Radius.circular(12),
+          );
+          canvas.drawRRect(card, ui.Paint()..color = const ui.Color(0xFFFFFFFF));
+          canvas.drawRRect(
+            card,
+            ui.Paint()
+              ..color = ui.Color(cBorder)
+              ..style = ui.PaintingStyle.stroke
+              ..strokeWidth = 2.0,
+          );
+          canvas.drawRect(
+            ui.Rect.fromLTWH(x, y, bw, 34),
+            ui.Paint()..color = ui.Color(cBorder),
+          );
+          _drawText(
+            canvas,
+            _trunc(node.label, 24),
+            x: x + 10,
+            y: y + 8,
+            maxWidth: bw - 20,
+            fontSize: 14,
+            colorValue: 0xFFFFFFFF,
+            weight: ui.FontWeight.bold,
+            maxLines: 1,
+          );
+          _drawText(
+            canvas,
+            _trunc(node.sublabel.isNotEmpty ? node.sublabel : node.label, 110),
+            x: x + 12,
+            y: y + 42,
+            maxWidth: bw - 24,
+            fontSize: 13,
+            colorValue: 0xFF1E293B,
+            maxLines: 4,
+          );
+        }
+
+        drawCard(44, 284, 260, 128, spec.nodes[0]);
+        drawCard(380, 284, 290, 128, spec.nodes[1]);
+        _drawArrow(canvas, 306, 348, 378, 348, accent);
+
+        drawCard(770, 204, 386, 128, spec.nodes[2]);
+        _drawArrow(canvas, 672, 320, 768, 268, 0xFF059669);
+        _drawText(
+          canvas,
+          'Yes / Pass',
+          x: 678,
+          y: 264,
+          maxWidth: 90,
+          fontSize: 12,
+          colorValue: 0xFF059669,
+          weight: ui.FontWeight.bold,
+        );
+
+        if (spec.nodes.length > 3) {
+          drawCard(770, 368, 386, 128, spec.nodes[3]);
+          _drawArrow(canvas, 672, 376, 768, 432, 0xFFDC2626);
+          _drawText(
+            canvas,
+            'Else / Fix',
+            x: 678,
+            y: 418,
+            maxWidth: 90,
+            fontSize: 12,
+            colorValue: 0xFFDC2626,
+            weight: ui.FontWeight.bold,
+          );
+        }
+      } else if (dtype == 'chart' && spec.bars.isNotEmpty) {
+        final bars = spec.bars.take(5).toList();
+        var maxV = 1.0;
+        for (final b in bars) {
+          if (b.value.abs() > maxV) maxV = b.value.abs();
+        }
+        final rowH = math.min(52.0, 280.0 / math.max(1, bars.length));
+        const startY = 224.0;
+        const barLeft = 290.0;
+        const barMaxW = w - barLeft - 180.0;
+        for (var bi = 0; bi < bars.length; bi++) {
+          final b = bars[bi];
+          final by = startY + bi * (rowH + 10);
+          final (cHex, _, _) = _palette[(idx + bi) % _palette.length];
+          _drawText(
+            canvas,
+            _trunc(b.label, 24),
+            x: 44,
+            y: by + rowH * 0.25,
+            maxWidth: 234,
+            fontSize: 14,
+            colorValue: 0xFF0F172A,
+            weight: ui.FontWeight.bold,
+            align: ui.TextAlign.right,
+            maxLines: 1,
+          );
+          final bw = math.max(28.0, barMaxW * (b.value.abs() / maxV));
+          canvas.drawRRect(
+            ui.RRect.fromRectAndRadius(
+              ui.Rect.fromLTWH(barLeft, by + 6, bw, rowH - 12),
+              const ui.Radius.circular(8),
+            ),
+            ui.Paint()..color = ui.Color(cHex),
+          );
+          final valS = b.value == b.value.roundToDouble()
+              ? '${b.value.toInt()}'
+              : b.value.toStringAsFixed(1);
+          _drawText(
+            canvas,
+            '$valS ${b.unit}'.trim(),
+            x: barLeft + bw + 12,
+            y: by + rowH * 0.25,
+            maxWidth: 140,
+            fontSize: 13.5,
+            colorValue: 0xFF1E293B,
+            weight: ui.FontWeight.bold,
+            maxLines: 1,
+          );
+        }
+      } else if (dtype == 'comparison' && spec.nodes.length >= 2) {
+        for (var ci = 0; ci < 2; ci++) {
+          final node = spec.nodes[ci];
+          final bx = ci == 0 ? 44.0 : w / 2 + 16;
           final cw = w / 2 - 60;
+          final cHex = ci == 0 ? 0xFF2563EB : 0xFF0D9488;
           final rRect = ui.RRect.fromRectAndRadius(
-            ui.Rect.fromLTWH(bx, 214, cw, 280),
+            ui.Rect.fromLTWH(bx, 206, cw, 286),
             const ui.Radius.circular(12),
           );
           canvas.drawRRect(rRect, ui.Paint()..color = const ui.Color(0xFFFFFFFF));
@@ -330,49 +513,158 @@ class DiagramGenerator {
               ..strokeWidth = 2.0,
           );
           canvas.drawRect(
-            ui.Rect.fromLTWH(bx, 214, cw, 44),
+            ui.Rect.fromLTWH(bx, 206, cw, 44),
             ui.Paint()..color = ui.Color(cHex),
           );
           _drawText(
             canvas,
-            _trunc(lbl, 34),
+            _trunc(node.label, 32),
             x: bx + 14,
-            y: 226,
+            y: 218,
             maxWidth: cw - 28,
             fontSize: 16,
             colorValue: 0xFFFFFFFF,
             weight: ui.FontWeight.bold,
+            maxLines: 1,
           );
-          final body = ci < steps.length ? steps[ci] : te.simpleMeaning;
           _drawText(
             canvas,
-            _trunc(body, 220),
+            _trunc(node.sublabel, 220),
             x: bx + 16,
-            y: 274,
+            y: 266,
             maxWidth: cw - 32,
             fontSize: 14,
             colorValue: 0xFF1E293B,
             maxLines: 8,
           );
         }
+      } else if (dtype == 'hierarchy' && spec.nodes.length >= 2) {
+        final root = spec.nodes.first;
+        final children = spec.nodes.skip(1).take(4).toList();
+        const rx = w / 2 - 210;
+        canvas.drawRRect(
+          ui.RRect.fromRectAndRadius(
+            const ui.Rect.fromLTWH(rx, 202, 420, 74),
+            const ui.Radius.circular(12),
+          ),
+          ui.Paint()..color = ui.Color(dark),
+        );
+        _drawText(
+          canvas,
+          _trunc(root.label, 34),
+          x: rx + 12,
+          y: 226,
+          maxWidth: 396,
+          fontSize: 16,
+          colorValue: 0xFFFFFFFF,
+          weight: ui.FontWeight.bold,
+          align: ui.TextAlign.center,
+          maxLines: 1,
+        );
+        final nC = children.length;
+        const gap = 28.0;
+        final cw = (w - 84 - (nC - 1) * gap) / nC;
+        final conn = ui.Paint()
+          ..color = ui.Color(accent)
+          ..strokeWidth = 2.2;
+        canvas.drawLine(const ui.Offset(w / 2, 276), const ui.Offset(w / 2, 306), conn);
+        if (nC > 1) {
+          canvas.drawLine(
+            ui.Offset(42 + cw / 2, 306),
+            ui.Offset(w - 42 - cw / 2, 306),
+            conn,
+          );
+        }
+        for (var ci = 0; ci < nC; ci++) {
+          final ch = children[ci];
+          final cx = 42 + ci * (cw + gap);
+          canvas.drawLine(
+            ui.Offset(cx + cw / 2, 306),
+            ui.Offset(cx + cw / 2, 330),
+            conn,
+          );
+          final (cHex, _, dHex) = _palette[(idx + ci) % _palette.length];
+          final chCard = ui.RRect.fromRectAndRadius(
+            ui.Rect.fromLTWH(cx, 330, cw, 165),
+            const ui.Radius.circular(10),
+          );
+          canvas.drawRRect(chCard, ui.Paint()..color = const ui.Color(0xFFFFFFFF));
+          canvas.drawRRect(
+            chCard,
+            ui.Paint()
+              ..color = ui.Color(cHex)
+              ..style = ui.PaintingStyle.stroke
+              ..strokeWidth = 1.8,
+          );
+          canvas.drawRect(
+            ui.Rect.fromLTWH(cx, 330, cw, 34),
+            ui.Paint()..color = ui.Color(dHex),
+          );
+          _drawText(
+            canvas,
+            _trunc(ch.label, 24),
+            x: cx + 10,
+            y: 338,
+            maxWidth: cw - 20,
+            fontSize: 13.5,
+            colorValue: 0xFFFFFFFF,
+            weight: ui.FontWeight.bold,
+            maxLines: 1,
+          );
+          _drawText(
+            canvas,
+            _trunc(ch.sublabel, 120),
+            x: cx + 10,
+            y: 374,
+            maxWidth: cw - 20,
+            fontSize: 13,
+            colorValue: 0xFF1E293B,
+            maxLines: 5,
+          );
+        }
       } else {
-        final steps = te.workflowSteps.isNotEmpty
-            ? te.workflowSteps.take(4).toList()
+        final nodes = spec.nodes.isNotEmpty
+            ? spec.nodes.take(4).toList()
             : [
-                te.simpleMeaning,
-                te.howSpeakerExplained.isNotEmpty
-                    ? te.howSpeakerExplained
-                    : 'Apply core logic sequentially',
-                te.realExample.isNotEmpty ? te.realExample : 'Verify output',
+                const DiagramNode(
+                  id: 'i',
+                  label: 'Input',
+                  sublabel: 'Prepare initial state',
+                  role: 'input',
+                ),
+                DiagramNode(
+                  id: 'p',
+                  label: 'Core Mechanism',
+                  sublabel: _trunc(
+                    te.howSpeakerExplained.isNotEmpty
+                        ? te.howSpeakerExplained
+                        : te.simpleMeaning,
+                    90,
+                  ),
+                  role: 'primary',
+                ),
+                DiagramNode(
+                  id: 'o',
+                  label: 'Verified Output',
+                  sublabel: _trunc(
+                    te.expectedResult.isNotEmpty
+                        ? te.expectedResult
+                        : (te.keyTakeaway.isNotEmpty ? te.keyTakeaway : 'Reliable result'),
+                    90,
+                  ),
+                  role: 'output',
+                ),
               ];
+        final nNodes = nodes.length;
         const marginX = 42.0;
-        const gap = 34.0;
-        final boxW = (w - 2 * marginX - (steps.length - 1) * gap) / steps.length;
-        const boxH = 260.0;
-        const topY = 224.0;
-        for (var i = 0; i < steps.length; i++) {
+        const gap = 42.0;
+        final boxW = (w - 2 * marginX - (nNodes - 1) * gap) / nNodes;
+        const boxH = 265.0;
+        const topY = 216.0;
+        for (var i = 0; i < nNodes; i++) {
+          final node = nodes[i];
           final sx = marginX + i * (boxW + gap);
-          final (scHex, _, sdHex) = _palette[(idx + i) % _palette.length];
+          final (hdrHex, _) = _roleColors[node.role] ?? (accent, tint);
           final card = ui.RRect.fromRectAndRadius(
             ui.Rect.fromLTWH(sx, topY, boxW, boxH),
             const ui.Radius.circular(12),
@@ -381,51 +673,51 @@ class DiagramGenerator {
           canvas.drawRRect(
             card,
             ui.Paint()
-              ..color = ui.Color(scHex)
+              ..color = ui.Color(hdrHex)
               ..style = ui.PaintingStyle.stroke
               ..strokeWidth = 2.0,
           );
           canvas.drawRect(
-            ui.Rect.fromLTWH(sx, topY, boxW, 38),
-            ui.Paint()..color = ui.Color(sdHex),
+            ui.Rect.fromLTWH(sx, topY, boxW, 40),
+            ui.Paint()..color = ui.Color(hdrHex),
           );
           _drawText(
             canvas,
-            'Step ${i + 1}',
-            x: sx + 12,
-            y: topY + 10,
-            maxWidth: boxW - 24,
+            _trunc(node.label, 24),
+            x: sx + 10,
+            y: topY + 11,
+            maxWidth: boxW - 20,
             fontSize: 14,
             colorValue: 0xFFFFFFFF,
             weight: ui.FontWeight.bold,
+            maxLines: 1,
           );
           _drawText(
             canvas,
-            _trunc(steps[i], 170),
+            _trunc(node.sublabel.isNotEmpty ? node.sublabel : node.label, 170),
             x: sx + 14,
-            y: topY + 50,
+            y: topY + 52,
             maxWidth: boxW - 28,
-            fontSize: 14,
+            fontSize: 13.5,
             colorValue: 0xFF1E293B,
             maxLines: 8,
           );
-          if (i < steps.length - 1) {
-            final arr = ui.Paint()
-              ..color = ui.Color(accent)
-              ..strokeWidth = 3.0;
-            final ax1 = sx + boxW + 4;
-            final ax2 = sx + boxW + gap - 6;
-            const ay = topY + boxH * 0.5;
-            canvas.drawLine(ui.Offset(ax1, ay), ui.Offset(ax2, ay), arr);
-            canvas.drawLine(ui.Offset(ax2 - 8, ay - 6), ui.Offset(ax2, ay), arr);
-            canvas.drawLine(ui.Offset(ax2 - 8, ay + 6), ui.Offset(ax2, ay), arr);
+          if (i < nNodes - 1) {
+            _drawArrow(
+              canvas,
+              sx + boxW + 4,
+              topY + boxH * 0.5,
+              sx + boxW + gap - 6,
+              topY + boxH * 0.5,
+              accent,
+            );
           }
         }
       }
 
-      // Worked Example Box at bottom
+      // Worked Example & Outcome footer
       final exRect = ui.RRect.fromRectAndRadius(
-        const ui.Rect.fromLTWH(36, 520, w - 72, 124),
+        const ui.Rect.fromLTWH(36, 520, w - 72, 126),
         const ui.Radius.circular(10),
       );
       canvas.drawRRect(exRect, ui.Paint()..color = const ui.Color(0xFFF0FDFA));
@@ -438,24 +730,26 @@ class DiagramGenerator {
       );
       _drawText(
         canvas,
-        'Worked Example:',
+        'Worked Example & Outcome:',
         x: 52,
         y: 528,
-        maxWidth: 220,
+        maxWidth: 260,
         fontSize: 14,
         colorValue: 0xFF0F766E,
         weight: ui.FontWeight.bold,
       );
+      final footerTxt = te.realExample.isNotEmpty
+          ? te.realExample
+          : (te.expectedResult.isNotEmpty
+              ? te.expectedResult
+              : (spec.caption.isNotEmpty ? spec.caption : te.howSpeakerExplained));
       _drawText(
         canvas,
-        _trunc(
-          te.realExample.isNotEmpty ? te.realExample : te.howSpeakerExplained,
-          260,
-        ),
+        _trunc(footerTxt, 260),
         x: 52,
         y: 552,
         maxWidth: w - 104,
-        fontSize: 14,
+        fontSize: 13.5,
         colorValue: 0xFF0F172A,
         maxLines: 4,
       );
@@ -473,6 +767,62 @@ class DiagramGenerator {
     }
   }
 
+  static Future<bool> _renderTopicPngWithRetry(
+    File outFile,
+    TopicExplanation te,
+    int idx,
+  ) async {
+    final spec = _resolveSpec(te);
+    if (spec.diagramType.toLowerCase() == 'none') return false;
+
+    if (await _renderSpecPng(outFile, te, spec, idx) &&
+        await validatePngFile(outFile)) {
+      return true;
+    }
+
+    final ipoSpec = DiagramSpec(
+      diagramType: 'ipo',
+      title: _trunc(te.topic, 54),
+      caption: 'Simplified input-process-output flow for ${te.topic}',
+      nodes: [
+        const DiagramNode(
+          id: 'in',
+          label: 'Input',
+          sublabel: 'Clean source data or request',
+          role: 'input',
+        ),
+        DiagramNode(
+          id: 'proc',
+          label: 'Core Rule',
+          sublabel: _trunc(te.simpleMeaning, 80),
+          role: 'primary',
+        ),
+        DiagramNode(
+          id: 'out',
+          label: 'Expected Output',
+          sublabel: _trunc(
+            te.expectedResult.isNotEmpty ? te.expectedResult : 'Verified result',
+            80,
+          ),
+          role: 'output',
+        ),
+      ],
+      edges: const [
+        DiagramEdge(src: 'in', dst: 'proc'),
+        DiagramEdge(src: 'proc', dst: 'out'),
+      ],
+    );
+
+    if (await _renderSpecPng(outFile, te, ipoSpec, idx) &&
+        await validatePngFile(outFile)) {
+      return true;
+    }
+    if (await outFile.exists()) {
+      await outFile.delete();
+    }
+    return false;
+  }
+
   static String _esc(String v) => v
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
@@ -487,9 +837,15 @@ class DiagramGenerator {
   ) async {
     final (accent, tint, dark) = _palette[idx % _palette.length];
     String hex(int c) => '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
-    final steps = te.workflowSteps.isNotEmpty
-        ? te.workflowSteps.take(4).toList()
-        : [te.simpleMeaning];
+    final spec = _resolveSpec(te);
+    final steps = spec.nodes.isNotEmpty
+        ? spec.nodes
+            .take(4)
+            .map((n) => n.sublabel.isNotEmpty ? n.sublabel : n.label)
+            .toList()
+        : (te.workflowSteps.isNotEmpty
+            ? te.workflowSteps.take(4).toList()
+            : [te.simpleMeaning]);
     final bw = ((1120 - (steps.length - 1) * 24) / math.max(1, steps.length)).floor();
     final boxes = StringBuffer();
     for (var i = 0; i < steps.length; i++) {
@@ -497,18 +853,18 @@ class DiagramGenerator {
       boxes
         ..writeln('<rect x="$x" y="210" width="$bw" height="240" rx="12" fill="#FFFFFF" stroke="${hex(accent)}" stroke-width="2"/>')
         ..writeln('<rect x="$x" y="210" width="$bw" height="38" rx="8" fill="${hex(dark)}"/>')
-        ..writeln('<text x="${x + 14}" y="235" fill="#FFFFFF" font-family="sans-serif" font-size="14" font-weight="bold">Step ${i + 1}</text>')
+        ..writeln('<text x="${x + 14}" y="235" fill="#FFFFFF" font-family="sans-serif" font-size="14" font-weight="bold">Stage ${i + 1}</text>')
         ..writeln('<text x="${x + 14}" y="274" fill="#1E293B" font-family="sans-serif" font-size="13">${_esc(_trunc(steps[i], 60))}</text>');
     }
     final svg = '''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680">
 <rect width="1200" height="680" fill="#F8FAFC"/>
 <rect width="1200" height="92" fill="${hex(dark)}"/>
-<text x="36" y="60" fill="#FFFFFF" font-family="sans-serif" font-size="26" font-weight="bold">${_esc(_trunc(te.topic, 54))}</text>
+<text x="36" y="60" fill="#FFFFFF" font-family="sans-serif" font-size="26" font-weight="bold">${_esc(_trunc(spec.title.isNotEmpty ? spec.title : te.topic, 54))}</text>
 <rect x="36" y="112" width="1128" height="76" rx="10" fill="${hex(tint)}" stroke="${hex(accent)}"/>
 <text x="52" y="156" fill="#0F172A" font-family="sans-serif" font-size="15">${_esc(_trunc(te.simpleMeaning, 115))}</text>
 ${boxes.toString()}
 <rect x="36" y="500" width="1128" height="120" rx="10" fill="#F0FDFA" stroke="#0F766E"/>
-<text x="52" y="554" fill="#0F172A" font-family="sans-serif" font-size="15">Example: ${_esc(_trunc(te.realExample, 110))}</text>
+<text x="52" y="554" fill="#0F172A" font-family="sans-serif" font-size="15">Example: ${_esc(_trunc(te.realExample.isNotEmpty ? te.realExample : te.expectedResult, 110))}</text>
 </svg>
 ''';
     await outFile.writeAsString(svg);
@@ -569,13 +925,22 @@ ${boxes.toString()}
     return null;
   }
 
-  /// Generates a dedicated educational explanation diagram per topic (plus optional Wikimedia reference).
+  /// Generates validated DiagramSpec PNG/SVG visuals per topic (respecting 'none' or includeDiagrams=false).
   static Future<List<({File file, String relPath, String caption})>> generateTopicVisuals({
     required Directory targetDir,
     required String title,
     required List<TopicExplanation> topics,
     bool fetchWebImages = true,
+    bool includeDiagrams = true,
+    void Function(String)? onProgress,
   }) async {
+    if (!includeDiagrams) return [];
+    if (onProgress != null) {
+      try {
+        onProgress('Creating diagrams...');
+      } catch (_) {}
+    }
+
     final diagDir = Directory('${targetDir.path}${Platform.pathSeparator}diagrams');
     if (!await diagDir.exists()) {
       await diagDir.create(recursive: true);
@@ -602,20 +967,29 @@ ${boxes.toString()}
     for (var i = 0; i < items.length; i++) {
       final te = items[i];
       final idx = i + 1;
+      final spec = _resolveSpec(te);
+      if (spec.diagramType.toLowerCase() == 'none') {
+        out.add((
+          file: File('${diagDir.path}${Platform.pathSeparator}__none_$idx.skip'),
+          relPath: '',
+          caption: '',
+        ));
+        continue;
+      }
+
       final pngFile = File('${diagDir.path}${Platform.pathSeparator}topic_$idx.png');
       final svgFile = File('${diagDir.path}${Platform.pathSeparator}topic_$idx.svg');
       await _writeTopicSvg(svgFile, te, i);
-      final okPng = await _renderTopicPng(pngFile, te, i);
+      final okPng = await _renderTopicPngWithRetry(pngFile, te, i);
       final primaryFile = okPng ? pngFile : svgFile;
       final relPath = okPng ? 'diagrams/topic_$idx.png' : 'diagrams/topic_$idx.svg';
+      final caption = spec.caption.isNotEmpty
+          ? spec.caption
+          : 'Visual Diagram — ${te.topic}';
       if (fetchWebImages) {
         await _tryFetchEducationalImage(te.topic, diagDir, idx);
       }
-      out.add((
-        file: primaryFile,
-        relPath: relPath,
-        caption: 'Visual Diagram — ${te.topic}',
-      ));
+      out.add((file: primaryFile, relPath: relPath, caption: caption));
     }
     return out;
   }
@@ -635,8 +1009,9 @@ ${boxes.toString()}
       topics: topics,
       fetchWebImages: false,
     );
-    final first = list.isNotEmpty ? list.first.relPath : 'diagrams/topic_1.png';
-    final second = list.length > 1 ? list[1].relPath : first;
+    final valid = list.where((v) => v.relPath.isNotEmpty).toList();
+    final first = valid.isNotEmpty ? valid.first.relPath : 'diagrams/topic_1.png';
+    final second = valid.length > 1 ? valid[1].relPath : first;
     return (workflowImageRel: first, speakerImageRel: second);
   }
 }

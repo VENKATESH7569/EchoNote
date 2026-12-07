@@ -64,6 +64,447 @@ enum AudioCaptureMode {
   micOnly,
 }
 
+enum DocxStylePreset {
+  visualGuide,
+  standardSummary,
+  detailedNotes,
+  technicalGuide,
+  executiveSummary,
+  actionsAndDecisions;
+
+  String get label {
+    switch (this) {
+      case DocxStylePreset.visualGuide:
+        return 'Visual Learning Guide';
+      case DocxStylePreset.standardSummary:
+        return 'Standard Meeting Summary';
+      case DocxStylePreset.detailedNotes:
+        return 'Detailed Meeting Notes';
+      case DocxStylePreset.technicalGuide:
+        return 'Technical Learning Guide';
+      case DocxStylePreset.executiveSummary:
+        return 'Executive Summary';
+      case DocxStylePreset.actionsAndDecisions:
+        return 'Action Items and Decisions';
+    }
+  }
+}
+
+enum ExplanationDepth {
+  beginner,
+  intermediate,
+  advanced;
+
+  String get label {
+    switch (this) {
+      case ExplanationDepth.beginner:
+        return 'Beginner';
+      case ExplanationDepth.intermediate:
+        return 'Intermediate';
+      case ExplanationDepth.advanced:
+        return 'Advanced';
+    }
+  }
+}
+
+class DocGenOptions {
+  const DocGenOptions({
+    this.style = DocxStylePreset.visualGuide,
+    this.depth = ExplanationDepth.beginner,
+    this.includeDiagrams = true,
+    this.includeExamples = true,
+    this.includeCode = true,
+    this.includeExercises = true,
+    this.includeGlossary = true,
+    this.includeSourceRefs = true,
+  });
+
+  final DocxStylePreset style;
+  final ExplanationDepth depth;
+  final bool includeDiagrams;
+  final bool includeExamples;
+  final bool includeCode;
+  final bool includeExercises;
+  final bool includeGlossary;
+  final bool includeSourceRefs;
+
+  DocGenOptions copyWith({
+    DocxStylePreset? style,
+    ExplanationDepth? depth,
+    bool? includeDiagrams,
+    bool? includeExamples,
+    bool? includeCode,
+    bool? includeExercises,
+    bool? includeGlossary,
+    bool? includeSourceRefs,
+  }) =>
+      DocGenOptions(
+        style: style ?? this.style,
+        depth: depth ?? this.depth,
+        includeDiagrams: includeDiagrams ?? this.includeDiagrams,
+        includeExamples: includeExamples ?? this.includeExamples,
+        includeCode: includeCode ?? this.includeCode,
+        includeExercises: includeExercises ?? this.includeExercises,
+        includeGlossary: includeGlossary ?? this.includeGlossary,
+        includeSourceRefs: includeSourceRefs ?? this.includeSourceRefs,
+      );
+
+  DocGenOptions withPresetDefaults() {
+    switch (style) {
+      case DocxStylePreset.executiveSummary:
+        return DocGenOptions(
+          style: style,
+          depth: depth,
+          includeDiagrams: false,
+          includeExamples: false,
+          includeCode: false,
+          includeExercises: false,
+          includeGlossary: false,
+          includeSourceRefs: false,
+        );
+      case DocxStylePreset.actionsAndDecisions:
+        return DocGenOptions(
+          style: style,
+          depth: depth,
+          includeDiagrams: false,
+          includeExamples: false,
+          includeCode: false,
+          includeExercises: false,
+          includeGlossary: false,
+          includeSourceRefs: includeSourceRefs,
+        );
+      case DocxStylePreset.standardSummary:
+        return DocGenOptions(
+          style: style,
+          depth: depth,
+          includeDiagrams: includeDiagrams,
+          includeExamples: true,
+          includeCode: false,
+          includeExercises: false,
+          includeGlossary: false,
+          includeSourceRefs: false,
+        );
+      case DocxStylePreset.visualGuide:
+      case DocxStylePreset.detailedNotes:
+      case DocxStylePreset.technicalGuide:
+        return this;
+    }
+  }
+}
+
+class BeforeAfterTable {
+  const BeforeAfterTable({
+    this.title = 'Before and After Transformation',
+    this.operationLabel = 'Transform',
+    this.beforeTitle = 'Before (Input)',
+    this.beforeHeaders = const [],
+    this.beforeRows = const [],
+    this.afterTitle = 'After (Output)',
+    this.afterHeaders = const [],
+    this.afterRows = const [],
+  });
+
+  final String title;
+  final String operationLabel;
+  final String beforeTitle;
+  final List<String> beforeHeaders;
+  final List<List<String>> beforeRows;
+  final String afterTitle;
+  final List<String> afterHeaders;
+  final List<List<String>> afterRows;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'operationLabel': operationLabel,
+        'beforeTitle': beforeTitle,
+        'beforeHeaders': beforeHeaders,
+        'beforeRows': beforeRows,
+        'afterTitle': afterTitle,
+        'afterHeaders': afterHeaders,
+        'afterRows': afterRows,
+      };
+
+  factory BeforeAfterTable.fromJson(Map<String, dynamic> json) {
+    List<List<String>> parseRows(dynamic raw) => (raw as List<dynamic>? ?? [])
+        .whereType<List<dynamic>>()
+        .map((r) => r.map((c) => c.toString()).toList())
+        .toList();
+    return BeforeAfterTable(
+      title: json['title'] as String? ?? 'Before and After Transformation',
+      operationLabel: json['operationLabel'] as String? ?? 'Transform',
+      beforeTitle: json['beforeTitle'] as String? ?? 'Before (Input)',
+      beforeHeaders: (json['beforeHeaders'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      beforeRows: parseRows(json['beforeRows']),
+      afterTitle: json['afterTitle'] as String? ?? 'After (Output)',
+      afterHeaders: (json['afterHeaders'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      afterRows: parseRows(json['afterRows']),
+    );
+  }
+}
+
+class DiagramNode {
+  const DiagramNode({
+    required this.id,
+    required this.label,
+    this.sublabel = '',
+    this.role = 'step',
+  });
+
+  final String id;
+  final String label;
+  final String sublabel;
+  final String role;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'sublabel': sublabel,
+        'role': role,
+      };
+
+  factory DiagramNode.fromJson(Map<String, dynamic> json) => DiagramNode(
+        id: json['id'] as String? ?? 'n1',
+        label: json['label'] as String? ?? 'Step',
+        sublabel: json['sublabel'] as String? ?? '',
+        role: json['role'] as String? ?? 'step',
+      );
+}
+
+class DiagramEdge {
+  const DiagramEdge({
+    required this.src,
+    required this.dst,
+    this.label = '',
+  });
+
+  final String src;
+  final String dst;
+  final String label;
+
+  Map<String, dynamic> toJson() => {
+        'src': src,
+        'dst': dst,
+        'label': label,
+      };
+
+  factory DiagramEdge.fromJson(Map<String, dynamic> json) => DiagramEdge(
+        src: json['src'] as String? ?? '',
+        dst: json['dst'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+      );
+}
+
+class ChartBar {
+  const ChartBar({
+    required this.label,
+    required this.value,
+    this.unit = '',
+  });
+
+  final String label;
+  final double value;
+  final String unit;
+
+  Map<String, dynamic> toJson() => {
+        'label': label,
+        'value': value,
+        'unit': unit,
+      };
+
+  factory ChartBar.fromJson(Map<String, dynamic> json) => ChartBar(
+        label: json['label'] as String? ?? '',
+        value: (json['value'] as num?)?.toDouble() ?? 0.0,
+        unit: json['unit'] as String? ?? '',
+      );
+}
+
+class DiagramSpec {
+  const DiagramSpec({
+    this.diagramType = 'pipeline',
+    this.title = '',
+    this.caption = '',
+    this.nodes = const [],
+    this.edges = const [],
+    this.bars = const [],
+    this.beforeAfter,
+  });
+
+  final String diagramType;
+  final String title;
+  final String caption;
+  final List<DiagramNode> nodes;
+  final List<DiagramEdge> edges;
+  final List<ChartBar> bars;
+  final BeforeAfterTable? beforeAfter;
+
+  Map<String, dynamic> toJson() => {
+        'diagramType': diagramType,
+        'title': title,
+        'caption': caption,
+        'nodes': nodes.map((e) => e.toJson()).toList(),
+        'edges': edges.map((e) => e.toJson()).toList(),
+        'bars': bars.map((e) => e.toJson()).toList(),
+        if (beforeAfter != null) 'beforeAfter': beforeAfter!.toJson(),
+      };
+
+  factory DiagramSpec.fromJson(Map<String, dynamic> json) => DiagramSpec(
+        diagramType: json['diagramType'] as String? ?? 'pipeline',
+        title: json['title'] as String? ?? '',
+        caption: json['caption'] as String? ?? '',
+        nodes: (json['nodes'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(DiagramNode.fromJson)
+            .toList(),
+        edges: (json['edges'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(DiagramEdge.fromJson)
+            .toList(),
+        bars: (json['bars'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(ChartBar.fromJson)
+            .toList(),
+        beforeAfter: json['beforeAfter'] is Map<String, dynamic>
+            ? BeforeAfterTable.fromJson(
+                json['beforeAfter'] as Map<String, dynamic>,
+              )
+            : null,
+      );
+}
+
+class CodeExampleSpec {
+  const CodeExampleSpec({
+    required this.title,
+    required this.language,
+    required this.code,
+    required this.purpose,
+    this.lineExplanations = const [],
+    this.inputsDescription = '',
+    this.outputsDescription = '',
+    this.dependenciesNotes = '',
+    this.commonErrors = const [],
+  });
+
+  final String title;
+  final String language;
+  final String code;
+  final String purpose;
+  final List<String> lineExplanations;
+  final String inputsDescription;
+  final String outputsDescription;
+  final String dependenciesNotes;
+  final List<String> commonErrors;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'language': language,
+        'code': code,
+        'purpose': purpose,
+        'lineExplanations': lineExplanations,
+        'inputsDescription': inputsDescription,
+        'outputsDescription': outputsDescription,
+        'dependenciesNotes': dependenciesNotes,
+        'commonErrors': commonErrors,
+      };
+
+  factory CodeExampleSpec.fromJson(Map<String, dynamic> json) =>
+      CodeExampleSpec(
+        title: json['title'] as String? ?? 'Example Snippet',
+        language: json['language'] as String? ?? 'code',
+        code: json['code'] as String? ?? '',
+        purpose: json['purpose'] as String? ?? '',
+        lineExplanations: (json['lineExplanations'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        inputsDescription: json['inputsDescription'] as String? ?? '',
+        outputsDescription: json['outputsDescription'] as String? ?? '',
+        dependenciesNotes: json['dependenciesNotes'] as String? ?? '',
+        commonErrors: (json['commonErrors'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+      );
+}
+
+class ActionItemEntry {
+  const ActionItemEntry({
+    required this.task,
+    this.owner = 'Unassigned',
+    this.deadline = 'Not specified',
+    this.status = 'Open',
+  });
+
+  final String task;
+  final String owner;
+  final String deadline;
+  final String status;
+
+  Map<String, dynamic> toJson() => {
+        'task': task,
+        'owner': owner,
+        'deadline': deadline,
+        'status': status,
+      };
+
+  factory ActionItemEntry.fromJson(Map<String, dynamic> json) =>
+      ActionItemEntry(
+        task: json['task'] as String? ?? '',
+        owner: json['owner'] as String? ?? 'Unassigned',
+        deadline: json['deadline'] as String? ?? 'Not specified',
+        status: json['status'] as String? ?? 'Open',
+      );
+}
+
+class GlossaryEntry {
+  const GlossaryEntry({
+    required this.term,
+    required this.definition,
+    this.context = '',
+  });
+
+  final String term;
+  final String definition;
+  final String context;
+
+  Map<String, dynamic> toJson() => {
+        'term': term,
+        'definition': definition,
+        'context': context,
+      };
+
+  factory GlossaryEntry.fromJson(Map<String, dynamic> json) => GlossaryEntry(
+        term: json['term'] as String? ?? '',
+        definition: json['definition'] as String? ?? '',
+        context: json['context'] as String? ?? '',
+      );
+}
+
+class QAItem {
+  const QAItem({
+    required this.question,
+    required this.answer,
+    this.topic = '',
+  });
+
+  final String question;
+  final String answer;
+  final String topic;
+
+  Map<String, dynamic> toJson() => {
+        'question': question,
+        'answer': answer,
+        'topic': topic,
+      };
+
+  factory QAItem.fromJson(Map<String, dynamic> json) => QAItem(
+        question: json['question'] as String? ?? '',
+        answer: json['answer'] as String? ?? '',
+        topic: json['topic'] as String? ?? '',
+      );
+}
+
 class SpeakerProfile {
   SpeakerProfile({
     required this.speakerId,
@@ -207,6 +648,19 @@ class TopicExplanation {
     required this.howSpeakerExplained,
     required this.realExample,
     this.workflowSteps = const [],
+    this.subtopics = const [],
+    this.whyItMatters = '',
+    this.expectedResult = '',
+    this.beforeAfterTable,
+    this.realWorldUseCases = const [],
+    this.commonMistakes = const [],
+    this.bestPractices = const [],
+    this.keyTakeaway = '',
+    this.codeExamples = const [],
+    this.meetingFacts = const [],
+    this.educationalNotes = const [],
+    this.relatedTopics = const [],
+    this.diagramSpec,
   });
 
   final String topic;
@@ -215,6 +669,19 @@ class TopicExplanation {
   final String howSpeakerExplained;
   final String realExample;
   final List<String> workflowSteps;
+  final List<String> subtopics;
+  final String whyItMatters;
+  final String expectedResult;
+  final BeforeAfterTable? beforeAfterTable;
+  final List<String> realWorldUseCases;
+  final List<String> commonMistakes;
+  final List<String> bestPractices;
+  final String keyTakeaway;
+  final List<CodeExampleSpec> codeExamples;
+  final List<String> meetingFacts;
+  final List<String> educationalNotes;
+  final List<String> relatedTopics;
+  final DiagramSpec? diagramSpec;
 
   Map<String, dynamic> toJson() => {
         'topic': topic,
@@ -223,6 +690,20 @@ class TopicExplanation {
         'howSpeakerExplained': howSpeakerExplained,
         'realExample': realExample,
         'workflowSteps': workflowSteps,
+        'subtopics': subtopics,
+        'whyItMatters': whyItMatters,
+        'expectedResult': expectedResult,
+        if (beforeAfterTable != null)
+          'beforeAfterTable': beforeAfterTable!.toJson(),
+        'realWorldUseCases': realWorldUseCases,
+        'commonMistakes': commonMistakes,
+        'bestPractices': bestPractices,
+        'keyTakeaway': keyTakeaway,
+        'codeExamples': codeExamples.map((e) => e.toJson()).toList(),
+        'meetingFacts': meetingFacts,
+        'educationalNotes': educationalNotes,
+        'relatedTopics': relatedTopics,
+        if (diagramSpec != null) 'diagramSpec': diagramSpec!.toJson(),
       };
 
   factory TopicExplanation.fromJson(Map<String, dynamic> json) =>
@@ -235,6 +716,42 @@ class TopicExplanation {
         workflowSteps: (json['workflowSteps'] as List<dynamic>? ?? [])
             .map((e) => e.toString())
             .toList(),
+        subtopics: (json['subtopics'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        whyItMatters: json['whyItMatters'] as String? ?? '',
+        expectedResult: json['expectedResult'] as String? ?? '',
+        beforeAfterTable: json['beforeAfterTable'] is Map<String, dynamic>
+            ? BeforeAfterTable.fromJson(
+                json['beforeAfterTable'] as Map<String, dynamic>,
+              )
+            : null,
+        realWorldUseCases: (json['realWorldUseCases'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        commonMistakes: (json['commonMistakes'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        bestPractices: (json['bestPractices'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        keyTakeaway: json['keyTakeaway'] as String? ?? '',
+        codeExamples: (json['codeExamples'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(CodeExampleSpec.fromJson)
+            .toList(),
+        meetingFacts: (json['meetingFacts'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        educationalNotes: (json['educationalNotes'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        relatedTopics: (json['relatedTopics'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        diagramSpec: json['diagramSpec'] is Map<String, dynamic>
+            ? DiagramSpec.fromJson(json['diagramSpec'] as Map<String, dynamic>)
+            : null,
       );
 }
 
@@ -251,6 +768,21 @@ class MeetingAnalysisResult {
     required this.engineUsed,
     this.classOverview = '',
     this.topicExplanations = const [],
+    this.domain = 'General Knowledge & Training',
+    this.meetingPurpose = '',
+    this.targetAudience = 'Learners and Practitioners',
+    this.actionItemEntries = const [],
+    this.businessRules = const [],
+    this.qaItems = const [],
+    this.bestPracticesSummary = const [],
+    this.learningOutcomes = const [],
+    this.practiceExercises = const [],
+    this.glossary = const [],
+    this.sttRepairs = const [],
+    this.uncertainInterpretations = const [],
+    this.codeRelevant = false,
+    this.docStyle = DocxStylePreset.visualGuide,
+    this.explanationDepth = ExplanationDepth.beginner,
   });
 
   final String meetingTitle;
@@ -264,6 +796,123 @@ class MeetingAnalysisResult {
   final String engineUsed;
   final String classOverview;
   final List<TopicExplanation> topicExplanations;
+  final String domain;
+  final String meetingPurpose;
+  final String targetAudience;
+  final List<ActionItemEntry> actionItemEntries;
+  final List<String> businessRules;
+  final List<QAItem> qaItems;
+  final List<String> bestPracticesSummary;
+  final List<String> learningOutcomes;
+  final List<String> practiceExercises;
+  final List<GlossaryEntry> glossary;
+  final List<String> sttRepairs;
+  final List<String> uncertainInterpretations;
+  final bool codeRelevant;
+  final DocxStylePreset docStyle;
+  final ExplanationDepth explanationDepth;
+
+  Map<String, dynamic> toJson() => {
+        'meetingTitle': meetingTitle,
+        'folderSlug': folderSlug,
+        'executiveSummary': executiveSummary,
+        'topicsDiscussed': topicsDiscussed,
+        'decisionsMade': decisionsMade,
+        'importantPoints': importantPoints,
+        'actionItems': actionItems,
+        'risksAndBlockers': risksAndBlockers,
+        'engineUsed': engineUsed,
+        'classOverview': classOverview,
+        'topicExplanations': topicExplanations.map((e) => e.toJson()).toList(),
+        'domain': domain,
+        'meetingPurpose': meetingPurpose,
+        'targetAudience': targetAudience,
+        'actionItemEntries': actionItemEntries.map((e) => e.toJson()).toList(),
+        'businessRules': businessRules,
+        'qaItems': qaItems.map((e) => e.toJson()).toList(),
+        'bestPracticesSummary': bestPracticesSummary,
+        'learningOutcomes': learningOutcomes,
+        'practiceExercises': practiceExercises,
+        'glossary': glossary.map((e) => e.toJson()).toList(),
+        'sttRepairs': sttRepairs,
+        'uncertainInterpretations': uncertainInterpretations,
+        'codeRelevant': codeRelevant,
+        'docStyle': docStyle.name,
+        'explanationDepth': explanationDepth.name,
+      };
+
+  factory MeetingAnalysisResult.fromJson(Map<String, dynamic> json) =>
+      MeetingAnalysisResult(
+        meetingTitle: json['meetingTitle'] as String? ?? 'Meeting Notes',
+        folderSlug: json['folderSlug'] as String? ?? 'Meeting_Notes',
+        executiveSummary: json['executiveSummary'] as String? ?? '',
+        topicsDiscussed: (json['topicsDiscussed'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        decisionsMade: (json['decisionsMade'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        importantPoints: (json['importantPoints'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        actionItems: (json['actionItems'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        risksAndBlockers: (json['risksAndBlockers'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        engineUsed: json['engineUsed'] as String? ?? 'Offline ML',
+        classOverview: json['classOverview'] as String? ?? '',
+        topicExplanations: (json['topicExplanations'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(TopicExplanation.fromJson)
+            .toList(),
+        domain: json['domain'] as String? ?? 'General Knowledge & Training',
+        meetingPurpose: json['meetingPurpose'] as String? ?? '',
+        targetAudience:
+            json['targetAudience'] as String? ?? 'Learners and Practitioners',
+        actionItemEntries: (json['actionItemEntries'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(ActionItemEntry.fromJson)
+            .toList(),
+        businessRules: (json['businessRules'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        qaItems: (json['qaItems'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(QAItem.fromJson)
+            .toList(),
+        bestPracticesSummary:
+            (json['bestPracticesSummary'] as List<dynamic>? ?? [])
+                .map((e) => e.toString())
+                .toList(),
+        learningOutcomes: (json['learningOutcomes'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        practiceExercises: (json['practiceExercises'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        glossary: (json['glossary'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(GlossaryEntry.fromJson)
+            .toList(),
+        sttRepairs: (json['sttRepairs'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        uncertainInterpretations:
+            (json['uncertainInterpretations'] as List<dynamic>? ?? [])
+                .map((e) => e.toString())
+                .toList(),
+        codeRelevant: json['codeRelevant'] as bool? ?? false,
+        docStyle: DocxStylePreset.values.firstWhere(
+          (e) => e.name == json['docStyle'],
+          orElse: () => DocxStylePreset.visualGuide,
+        ),
+        explanationDepth: ExplanationDepth.values.firstWhere(
+          (e) => e.name == json['explanationDepth'],
+          orElse: () => ExplanationDepth.beginner,
+        ),
+      );
 }
 
 class MeetingRecord {
@@ -386,6 +1035,14 @@ class EchoNoteSettings {
     this.groqApiKey = '',
     this.groqModel = 'llama-3.3-70b-versatile',
     this.hiddenMeetingFolders = const [],
+    this.docStyle = DocxStylePreset.visualGuide,
+    this.explanationDepth = ExplanationDepth.beginner,
+    this.docIncludeDiagrams = true,
+    this.docIncludeExamples = true,
+    this.docIncludeCode = true,
+    this.docIncludeExercises = true,
+    this.docIncludeGlossary = true,
+    this.docIncludeSourceRefs = true,
   });
 
   final AppMode noteMode;
@@ -410,6 +1067,25 @@ class EchoNoteSettings {
   final String groqApiKey;
   final String groqModel;
   final List<String> hiddenMeetingFolders;
+  final DocxStylePreset docStyle;
+  final ExplanationDepth explanationDepth;
+  final bool docIncludeDiagrams;
+  final bool docIncludeExamples;
+  final bool docIncludeCode;
+  final bool docIncludeExercises;
+  final bool docIncludeGlossary;
+  final bool docIncludeSourceRefs;
+
+  DocGenOptions buildDocOptions() => DocGenOptions(
+        style: docStyle,
+        depth: explanationDepth,
+        includeDiagrams: docIncludeDiagrams,
+        includeExamples: docIncludeExamples,
+        includeCode: docIncludeCode,
+        includeExercises: docIncludeExercises,
+        includeGlossary: docIncludeGlossary,
+        includeSourceRefs: docIncludeSourceRefs,
+      );
 
   AudioCaptureMode get audioCaptureMode {
     if (captureSystemAudio && captureMic) {
@@ -458,6 +1134,14 @@ class EchoNoteSettings {
     String? groqApiKey,
     String? groqModel,
     List<String>? hiddenMeetingFolders,
+    DocxStylePreset? docStyle,
+    ExplanationDepth? explanationDepth,
+    bool? docIncludeDiagrams,
+    bool? docIncludeExamples,
+    bool? docIncludeCode,
+    bool? docIncludeExercises,
+    bool? docIncludeGlossary,
+    bool? docIncludeSourceRefs,
   }) {
     return EchoNoteSettings(
       noteMode: noteMode ?? this.noteMode,
@@ -483,6 +1167,14 @@ class EchoNoteSettings {
       groqApiKey: groqApiKey ?? this.groqApiKey,
       groqModel: groqModel ?? this.groqModel,
       hiddenMeetingFolders: hiddenMeetingFolders ?? this.hiddenMeetingFolders,
+      docStyle: docStyle ?? this.docStyle,
+      explanationDepth: explanationDepth ?? this.explanationDepth,
+      docIncludeDiagrams: docIncludeDiagrams ?? this.docIncludeDiagrams,
+      docIncludeExamples: docIncludeExamples ?? this.docIncludeExamples,
+      docIncludeCode: docIncludeCode ?? this.docIncludeCode,
+      docIncludeExercises: docIncludeExercises ?? this.docIncludeExercises,
+      docIncludeGlossary: docIncludeGlossary ?? this.docIncludeGlossary,
+      docIncludeSourceRefs: docIncludeSourceRefs ?? this.docIncludeSourceRefs,
     );
   }
 
@@ -509,6 +1201,14 @@ class EchoNoteSettings {
         'groqApiKey': groqApiKey,
         'groqModel': groqModel,
         'hiddenMeetingFolders': hiddenMeetingFolders,
+        'docStyle': docStyle.name,
+        'explanationDepth': explanationDepth.name,
+        'docIncludeDiagrams': docIncludeDiagrams,
+        'docIncludeExamples': docIncludeExamples,
+        'docIncludeCode': docIncludeCode,
+        'docIncludeExercises': docIncludeExercises,
+        'docIncludeGlossary': docIncludeGlossary,
+        'docIncludeSourceRefs': docIncludeSourceRefs,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -558,6 +1258,20 @@ class EchoNoteSettings {
       hiddenMeetingFolders: (json['hiddenMeetingFolders'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
           .toList(),
+      docStyle: DocxStylePreset.values.firstWhere(
+        (e) => e.name == json['docStyle'],
+        orElse: () => DocxStylePreset.visualGuide,
+      ),
+      explanationDepth: ExplanationDepth.values.firstWhere(
+        (e) => e.name == json['explanationDepth'],
+        orElse: () => ExplanationDepth.beginner,
+      ),
+      docIncludeDiagrams: json['docIncludeDiagrams'] as bool? ?? true,
+      docIncludeExamples: json['docIncludeExamples'] as bool? ?? true,
+      docIncludeCode: json['docIncludeCode'] as bool? ?? true,
+      docIncludeExercises: json['docIncludeExercises'] as bool? ?? true,
+      docIncludeGlossary: json['docIncludeGlossary'] as bool? ?? true,
+      docIncludeSourceRefs: json['docIncludeSourceRefs'] as bool? ?? true,
     );
   }
 }

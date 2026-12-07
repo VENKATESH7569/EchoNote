@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,6 +8,8 @@ import 'package:archive/archive_io.dart';
 import 'package:echonote/models/meeting_models.dart';
 import 'package:echonote/services/asr_service.dart';
 import 'package:echonote/services/audio_platform_service.dart';
+import 'package:echonote/services/diagram_generator.dart';
+import 'package:echonote/services/docx_exporter.dart';
 import 'package:echonote/services/llm_service.dart';
 import 'package:echonote/services/meeting_coordinator.dart';
 import 'package:echonote/services/meeting_storage_service.dart';
@@ -14,6 +17,7 @@ import 'package:echonote/services/model_manager_service.dart';
 import 'package:echonote/services/nlp_summarizer_service.dart';
 import 'package:echonote/services/security_service.dart';
 import 'package:echonote/services/speaker_diarizer.dart';
+import 'package:echonote/ui/doc_options_dialog.dart';
 import 'package:echonote/ui/live_listener_tab.dart';
 import 'package:echonote/ui/models_settings_tab.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1206,6 +1210,411 @@ void main() {
         combined.setRange(v1.length + gap.length, combined.length, v2);
         final splitParts = await SpeakerDiarizer.splitOnSpeakerChanges(combined);
         expect(splitParts.length, greaterThanOrEqualTo(2));
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    test('EducationalPipeline: messy Power Query STT repair, zero generic titles, demo vs decision vs genuine actions, and math-verified Group By table',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_pq_pipe_');
+      try {
+        final coord = MeetingCoordinator(
+          platform: _FakeAudioPlatform(),
+          modelManager: _FakeModelManager(tmp),
+        );
+        await coord.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tmp.path,
+            llmBackend: LlmBackendMode.offlineMlOnly,
+          ),
+        );
+
+        final rawMd = '''# Analytics Data Prep Workshop
+
+- **Started:** 2026-12-07 09:00:00
+
+---
+
+## Complete Transcript
+
+- **[00:00] Person 1:** Um okay so can you see my screen? Uh today we look at for query and how applied steps work.
+- **[00:45] Person 1:** Every transformation stays in applied steps. Every transformation stays in applied steps.
+- **[01:15] Person 1:** I'll show you how to open the advanced header and inspect the M query script.
+- **[01:50] Person 1:** I'll remove this column and let me click Group I to aggregate sales by Category.
+- **[02:30] Person 2:** Suppose Apple costs 10 in Fruit, Banana costs 20 in Fruit, and Carrot costs 15 in Veg. Group By gives Fruit count 2 sum 30 and Veg count 1 sum 15.
+- **[03:10] Person 1:** You can also check the power value function later if needed.
+- **[03:45] Person 1:** Rule: never delete applied steps referenced downstream without updating dependent formulas.
+- **[04:10] Person 1:** We agreed to freeze schema changes by Friday.
+- **[04:30] Person 2:** Rahul will audit the gateway credentials before Wednesday.
+''';
+        final notesFile = File('${tmp.path}${Platform.pathSeparator}uploaded_notes.md');
+        await notesFile.writeAsString(rawMd);
+
+        final rec = await coord.createFromNotesMarkdown(notesFile.path);
+        // Uploaded markdown remains unmutated
+        expect(await notesFile.readAsString(), rawMd);
+
+        final meta = jsonDecode(
+          await File('${rec.folderPath}${Platform.pathSeparator}meeting_meta.json')
+              .readAsString(),
+        ) as Map<String, dynamic>;
+        final anJson = meta['analysis'] as Map<String, dynamic>;
+        final an = MeetingAnalysisResult.fromJson(anJson);
+
+        final repairsLow = an.sttRepairs.join(' ').toLowerCase();
+        expect(repairsLow, contains('power query'));
+        expect(repairsLow, contains('advanced editor'));
+        expect(repairsLow, contains('group by'));
+        expect(
+          an.uncertainInterpretations.join(' ').toLowerCase(),
+          contains('power value function'),
+        );
+
+        const banned = {'data', 'step', 'column', 'table', 'change', 'data sales'};
+        for (final t in an.topicsDiscussed) {
+          expect(banned.contains(t.trim().toLowerCase()), isFalse);
+        }
+
+        final hlText = await File(rec.highlightsPath).readAsString();
+        expect(hlText.toLowerCase(), isNot(contains("i'll show you")));
+        expect(hlText.toLowerCase(), isNot(contains("i'll remove this column")));
+        expect(hlText.toLowerCase(), isNot(contains('let me click')));
+        expect(hlText.toLowerCase(), contains('audit the gateway credentials'));
+        final actionsPart = hlText.split('## Things To Do (Action Items)').last;
+        expect(actionsPart.toLowerCase(), isNot(contains('freeze schema changes')));
+        expect(
+          (await File(rec.summaryPath).readAsString()).toLowerCase(),
+          contains('freeze schema changes'),
+        );
+
+        final arc = ZipDecoder().decodeBytes(await File(rec.explanationPath).readAsBytes());
+        final names = arc.files.map((f) => f.name).toSet();
+        expect(names, contains('word/header1.xml'));
+        expect(names, contains('word/footer1.xml'));
+        expect(names, contains('word/settings.xml'));
+        final docXml = String.fromCharCodes(
+          arc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
+        );
+        expect(docXml, contains('<w:tbl'));
+        expect(docXml, contains('TOC'));
+        expect(docXml, contains('Fruit'));
+        expect(docXml, contains('30'));
+        expect(docXml, contains('45'));
+        expect(an.glossary, isNotEmpty);
+        expect(an.learningOutcomes, isNotEmpty);
+
+        coord.dispose();
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    test('Domain-agnostic clinical non-code gating, code-relevant guide, DiagramSpec retry, and DOCX preset export',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_dom_');
+      try {
+        final storage = MeetingStorageService();
+        final nlp = NlpSummarizerService();
+        final now = DateTime(2026, 12, 7, 15, 0, 0);
+
+        // 1) Clinical triage -> NO code blocks hallucinated
+        final clinSegs = [
+          TranscriptSegment(
+            timestamp: now,
+            source: 'system',
+            speakerId: 'spk_1',
+            speakerLabel: 'Dr. Nair',
+            offsetSeconds: 0,
+            text:
+                'In emergency triage, NEWS2 vital signs scoring flags sepsis risk early using respiratory rate, SpO2, temperature, and systolic blood pressure.',
+          ),
+          TranscriptSegment(
+            timestamp: now.add(const Duration(seconds: 45)),
+            source: 'system',
+            speakerId: 'spk_2',
+            speakerLabel: 'Nurse Sam',
+            offsetSeconds: 45,
+            text:
+                'If the score reaches 7 or higher, escalate immediately within 10 minutes; scores 1 to 4 stay on hourly observation.',
+          ),
+        ];
+        const clinOpts = DocGenOptions(
+          style: DocxStylePreset.visualGuide,
+          depth: ExplanationDepth.intermediate,
+          includeCode: true,
+        );
+        final clinAn = nlp.analyze(
+          clinSegs,
+          titleHint: 'Emergency Triage & NEWS2 Escalation',
+          docOptions: clinOpts,
+        );
+        expect(clinAn.codeRelevant, isFalse);
+        for (final te in clinAn.topicExplanations) {
+          expect(te.codeExamples, isEmpty);
+        }
+
+        final clinRec = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: now,
+          endedAt: now.add(const Duration(minutes: 3)),
+          segments: clinSegs,
+          analysis: clinAn,
+          customRoot: tmp.path,
+          docOptions: clinOpts,
+        );
+        final clinArc = ZipDecoder().decodeBytes(await File(clinRec.explanationPath).readAsBytes());
+        final clinXml = String.fromCharCodes(
+          clinArc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
+        );
+        expect(clinXml, isNot(contains('Consolas')));
+
+        // Executive Summary preset keeps DOCX concise & omits visuals
+        final execFile = File('${tmp.path}${Platform.pathSeparator}exec.docx');
+        await DocxExporter.writeExplanationDocx(
+          outFile: execFile,
+          title: 'Executive Brief',
+          overview: clinAn.executiveSummary,
+          analysis: clinAn,
+          topicImages: const [],
+          options: const DocGenOptions(style: DocxStylePreset.executiveSummary),
+        );
+        final execArc = ZipDecoder().decodeBytes(await execFile.readAsBytes());
+        expect(execArc.files.any((f) => f.name.startsWith('word/media/')), isFalse);
+
+        // 2) Software REST API -> codeRelevant=true + Consolas XML code card
+        final apiSegs = [
+          TranscriptSegment(
+            timestamp: now,
+            source: 'system',
+            speakerId: 'spk_1',
+            speakerLabel: 'Lead Dev',
+            offsetSeconds: 0,
+            text:
+                'Our FastAPI Python endpoint validates the JSON request payload with Pydantic, queries SQL rows, and returns HTTP 422 on invalid input.',
+          ),
+        ];
+        const techOpts = DocGenOptions(
+          style: DocxStylePreset.technicalGuide,
+          depth: ExplanationDepth.advanced,
+          includeCode: true,
+        );
+        final apiAn = nlp.analyze(
+          apiSegs,
+          titleHint: 'FastAPI Schema Validation',
+          docOptions: techOpts,
+        );
+        expect(apiAn.codeRelevant, isTrue);
+        expect(apiAn.topicExplanations.any((t) => t.codeExamples.isNotEmpty), isTrue);
+        final apiRec = await storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: now,
+          endedAt: now.add(const Duration(minutes: 2)),
+          segments: apiSegs,
+          analysis: apiAn,
+          customRoot: tmp.path,
+          docOptions: techOpts,
+        );
+        final apiArc = ZipDecoder().decodeBytes(await File(apiRec.explanationPath).readAsBytes());
+        final apiXml = String.fromCharCodes(
+          apiArc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
+        );
+        expect(apiXml, contains('Consolas'));
+
+        // 3) DiagramSpec 'none' skip + fallback recovery
+        final diagOut = Directory('${tmp.path}${Platform.pathSeparator}diag_check');
+        final visuals = await DiagramGenerator.generateTopicVisuals(
+          targetDir: diagOut,
+          title: 'Visual Check',
+          topics: const [
+            TopicExplanation(
+              topic: 'Skipped Visual Topic',
+              timestampRange: '00:00',
+              simpleMeaning: 'In simple words, use tables when visuals are unnecessary.',
+              howSpeakerExplained: 'Checklist guidance.',
+              realExample: 'Example check.',
+              diagramSpec: DiagramSpec(diagramType: 'none', title: 'None'),
+            ),
+            TopicExplanation(
+              topic: 'Decision Routing Rule',
+              timestampRange: '01:00',
+              simpleMeaning: 'In simple words, route valid items forward and flag errors.',
+              howSpeakerExplained: 'Evaluates threshold condition.',
+              realExample: 'Latency above 200ms triggers alert.',
+              diagramSpec: DiagramSpec(diagramType: 'decision_tree', title: 'Decision Routing'),
+            ),
+          ],
+          fetchWebImages: false,
+          includeDiagrams: true,
+        );
+        expect(visuals.length, 2);
+        expect(visuals[0].relPath, isEmpty);
+        expect(visuals[1].relPath, isNotEmpty);
+        expect(await visuals[1].file.exists(), isTrue);
+      } finally {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+
+    testWidgets('ModelsSettingsTab Document Generation controls work at 360x800 without overflow and DocOptionsDialog returns selection',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final tempRoot = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('echonote_doc_ui_'),
+      );
+      final coord = (await tester.runAsync(() async {
+        final c = MeetingCoordinator(
+          platform: _FakeAudioPlatform(),
+          modelManager: _FakeModelManager(tempRoot!),
+        );
+        await c.updateSettings(EchoNoteSettings(customMeetingsRoot: tempRoot.path));
+        return c;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: coord,
+              builder: (_, _) => ModelsSettingsTab(coordinator: coord),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.scrollUntilVisible(
+        find.text('Include Visual Diagrams'),
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Document Style Preset'), findsOneWidget);
+      expect(find.text('Explanation Depth'), findsOneWidget);
+
+      await tester.tap(find.text('Include Visual Diagrams'));
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(coord.settings.docIncludeDiagrams, isFalse);
+      expect(tester.takeException(), isNull);
+
+      // Test DocOptionsDialog selection cleanly
+      DocGenOptions? dialogResult;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async {
+                  dialogResult = await showDocGenOptionsDialog(
+                    ctx,
+                    const DocGenOptions(),
+                  );
+                },
+                child: const Text('Open Options'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Options'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Include Glossary'));
+      await tester.tap(find.text('Include Glossary'));
+      await tester.pump();
+      await tester.tap(find.text('Generate DOCX'));
+      await tester.pumpAndSettle();
+      expect(dialogResult, isNotNull);
+      expect(dialogResult!.includeGlossary, isFalse);
+
+      await tester.runAsync(() async {
+        coord.dispose();
+        if (await tempRoot!.exists()) {
+          await tempRoot.delete(recursive: true);
+        }
+      });
+    });
+
+    test('Compact Power Query session separates topics cleanly, splits mixed decision/Ananya action, and avoids power fence',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('echonote_compact_pq_');
+      try {
+        final coord = MeetingCoordinator(
+          platform: _FakeAudioPlatform(),
+          modelManager: _FakeModelManager(tmp),
+        );
+        await coord.updateSettings(
+          EchoNoteSettings(
+            customMeetingsRoot: tmp.path,
+            llmBackend: LlmBackendMode.offlineMlOnly,
+          ),
+        );
+
+        final notesFile = File('${tmp.path}${Platform.pathSeparator}compact_pq.md');
+        await notesFile.writeAsString('''# Power Query Data Prep Session
+
+## Complete Transcript
+
+- **[00:00] Person 1:** Today we are looking at for query and applied steps so data cleans stay repeatable without losing original Excel files.
+- **[00:40] Person 1:** I'll show you how to open the advanced header and inspect the M script.
+- **[01:15] Person 2:** In Group I, aggregations count total sales per category: Apple 10 Fruit, Banana 20 Fruit, Carrot 15 Veg gives Fruit sum 30 and Veg sum 15.
+- **[01:55] Person 1:** We agreed to freeze schema contracts by Friday, and Ananya will validate refresh credentials before Thursday.
+''');
+
+        final rec = await coord.createFromNotesMarkdown(notesFile.path);
+        final meta = jsonDecode(
+          await File('${rec.folderPath}${Platform.pathSeparator}meeting_meta.json')
+              .readAsString(),
+        ) as Map<String, dynamic>;
+        final an = MeetingAnalysisResult.fromJson(meta['analysis'] as Map<String, dynamic>);
+
+        final topicsLow = an.topicsDiscussed.map((t) => t.trim().toLowerCase()).toList();
+        expect(topicsLow.length, greaterThanOrEqualTo(2));
+        expect(topicsLow, isNot(contains('count total')));
+        expect(
+          topicsLow.any((t) => t.contains('power query') || t.contains('applied steps')),
+          isTrue,
+        );
+        expect(
+          topicsLow.any((t) => t.contains('group by') || t.contains('aggregat')),
+          isTrue,
+        );
+
+        final decLow = an.decisionsMade.join(' | ').toLowerCase();
+        expect(decLow, contains('freeze schema contracts by friday'));
+        expect(decLow, isNot(contains('ananya')));
+
+        expect(
+          an.actionItemEntries.any(
+            (e) =>
+                e.owner == 'Ananya' &&
+                e.task.toLowerCase().contains('validate refresh credentials before thursday'),
+          ),
+          isTrue,
+        );
+
+        for (final te in an.topicExplanations) {
+          final body = '${te.simpleMeaning} ${te.howSpeakerExplained}'.toLowerCase();
+          expect(body, isNot(contains('today we are looking at')));
+          expect(body, isNot(contains("i'll show you")));
+          expect(body, isNot(contains('freeze schema contracts')));
+          expect(body, isNot(contains('ananya')));
+        }
+
+        final expMd = await File('${rec.folderPath}${Platform.pathSeparator}explaination.md')
+            .readAsString();
+        expect(expMd, contains('```powerquery'));
+        expect(expMd, isNot(contains('```power\n')));
+        expect(expMd, isNot(contains('```power\r\n')));
+
+        coord.dispose();
       } finally {
         if (await tmp.exists()) await tmp.delete(recursive: true);
       }

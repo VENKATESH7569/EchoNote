@@ -162,6 +162,8 @@ class MeetingStorageService {
     String? audioWavPath,
     String customRoot = '',
     String noteMode = 'meeting',
+    DocGenOptions? docOptions,
+    void Function(String)? onStageProgress,
   }) async {
     final root = await resolveMeetingsRoot(customRoot: customRoot);
     final isVideo = noteMode == 'video';
@@ -256,10 +258,19 @@ class MeetingStorageService {
     );
 
     // 4) Per-topic visual diagrams + explaination.docx (with embedded visuals) + preview explaination.md
+    final opts = (docOptions ??
+            DocGenOptions(
+              style: analysis.docStyle,
+              depth: analysis.explanationDepth,
+            ))
+        .withPresetDefaults();
+
     final topicVisuals = await DiagramGenerator.generateTopicVisuals(
       targetDir: targetDir,
       title: analysis.meetingTitle,
       topics: analysis.topicExplanations,
+      includeDiagrams: opts.includeDiagrams,
+      onProgress: onStageProgress,
     );
 
     final overview = analysis.classOverview.trim().isNotEmpty
@@ -276,6 +287,8 @@ class MeetingStorageService {
       topicImages: [
         for (final v in topicVisuals) (file: v.file, caption: v.caption),
       ],
+      options: opts,
+      onProgress: onStageProgress,
     );
 
     final explanationPreviewFile =
@@ -322,20 +335,7 @@ class MeetingStorageService {
   ) async {
     final payload = record.toJson();
     if (analysis != null) {
-      payload['analysis'] = {
-        'meetingTitle': analysis.meetingTitle,
-        'folderSlug': analysis.folderSlug,
-        'executiveSummary': analysis.executiveSummary,
-        'topicsDiscussed': analysis.topicsDiscussed,
-        'decisionsMade': analysis.decisionsMade,
-        'importantPoints': analysis.importantPoints,
-        'actionItems': analysis.actionItems,
-        'risksAndBlockers': analysis.risksAndBlockers,
-        'engineUsed': analysis.engineUsed,
-        'classOverview': analysis.classOverview,
-        'topicExplanations':
-            analysis.topicExplanations.map((e) => e.toJson()).toList(),
-      };
+      payload['analysis'] = analysis.toJson();
     }
     final metaFile = File('${targetDir.path}${Platform.pathSeparator}$fileMeta');
     await metaFile.writeAsString(
@@ -404,25 +404,7 @@ class MeetingStorageService {
         final rawMap = jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
         final rawAn = rawMap['analysis'] as Map<String, dynamic>?;
         if (rawAn != null) {
-          List<String> sl(String k) =>
-              (rawAn[k] as List<dynamic>? ?? []).map((e) => e.toString()).toList();
-          final parsedExplanations = (rawAn['topicExplanations'] as List<dynamic>? ?? [])
-              .whereType<Map<String, dynamic>>()
-              .map(TopicExplanation.fromJson)
-              .toList();
-          analysis = MeetingAnalysisResult(
-            meetingTitle: rawAn['meetingTitle'] as String? ?? record.title,
-            folderSlug: rawAn['folderSlug'] as String? ?? record.folderName,
-            executiveSummary: rawAn['executiveSummary'] as String? ?? '',
-            topicsDiscussed: sl('topicsDiscussed'),
-            decisionsMade: sl('decisionsMade'),
-            importantPoints: sl('importantPoints'),
-            actionItems: sl('actionItems'),
-            risksAndBlockers: sl('risksAndBlockers'),
-            engineUsed: rawAn['engineUsed'] as String? ?? record.engineUsed,
-            classOverview: rawAn['classOverview'] as String? ?? '',
-            topicExplanations: parsedExplanations,
-          );
+          analysis = MeetingAnalysisResult.fromJson(rawAn);
         }
       } catch (_) {}
     }
@@ -472,9 +454,48 @@ class MeetingStorageService {
               workflowSteps: te.workflowSteps
                   .map((w) => _replaceSpeakerTokens(w, oldToNew))
                   .toList(),
+              subtopics: te.subtopics,
+              whyItMatters: te.whyItMatters,
+              expectedResult: te.expectedResult,
+              beforeAfterTable: te.beforeAfterTable,
+              realWorldUseCases: te.realWorldUseCases,
+              commonMistakes: te.commonMistakes,
+              bestPractices: te.bestPractices,
+              keyTakeaway: te.keyTakeaway,
+              codeExamples: te.codeExamples,
+              meetingFacts: te.meetingFacts
+                  .map((f) => _replaceSpeakerTokens(f, oldToNew))
+                  .toList(),
+              educationalNotes: te.educationalNotes,
+              relatedTopics: te.relatedTopics,
+              diagramSpec: te.diagramSpec,
             ),
           )
           .toList(),
+      domain: analysis.domain,
+      meetingPurpose: analysis.meetingPurpose,
+      targetAudience: analysis.targetAudience,
+      actionItemEntries: analysis.actionItemEntries
+          .map(
+            (e) => ActionItemEntry(
+              task: _replaceSpeakerTokens(e.task, oldToNew),
+              owner: _replaceSpeakerTokens(e.owner, oldToNew),
+              deadline: e.deadline,
+              status: e.status,
+            ),
+          )
+          .toList(),
+      businessRules: analysis.businessRules,
+      qaItems: analysis.qaItems,
+      bestPracticesSummary: analysis.bestPracticesSummary,
+      learningOutcomes: analysis.learningOutcomes,
+      practiceExercises: analysis.practiceExercises,
+      glossary: analysis.glossary,
+      sttRepairs: analysis.sttRepairs,
+      uncertainInterpretations: analysis.uncertainInterpretations,
+      codeRelevant: analysis.codeRelevant,
+      docStyle: analysis.docStyle,
+      explanationDepth: analysis.explanationDepth,
     );
 
     return saveFinalMeeting(
@@ -493,6 +514,8 @@ class MeetingStorageService {
   Future<MeetingRecord> updateSummaryFiles({
     required MeetingRecord existing,
     required MeetingAnalysisResult analysis,
+    DocGenOptions? docOptions,
+    void Function(String)? onStageProgress,
   }) async {
     final targetDir = Directory(existing.folderPath);
     return saveFinalMeeting(
@@ -505,6 +528,8 @@ class MeetingStorageService {
       audioWavPath: existing.audioWavPath,
       customRoot: targetDir.parent.path,
       noteMode: existing.noteMode,
+      docOptions: docOptions,
+      onStageProgress: onStageProgress,
     );
   }
 
@@ -747,7 +772,7 @@ class MeetingStorageService {
           ..writeln('### ${i + 1}. ${analysis.topicsDiscussed[i]}')
           ..writeln()
           ..writeln('- **Simple Meaning:** ${analysis.executiveSummary}');
-        if (i < topicVisualRels.length) {
+        if (i < topicVisualRels.length && topicVisualRels[i].relPath.isNotEmpty) {
           buf
             ..writeln()
             ..writeln(
@@ -764,7 +789,7 @@ class MeetingStorageService {
           ..writeln('### ${i + 1}. ${te.topic}')
           ..writeln()
           ..writeln('- **In Simple Words:** ${te.simpleMeaning}');
-        if (i < topicVisualRels.length) {
+        if (i < topicVisualRels.length && topicVisualRels[i].relPath.isNotEmpty) {
           buf
             ..writeln()
             ..writeln(
@@ -772,17 +797,72 @@ class MeetingStorageService {
             )
             ..writeln();
         }
+        if (te.whyItMatters.isNotEmpty) {
+          buf.writeln('- **Why It Matters:** ${te.whyItMatters}');
+        }
         if (te.howSpeakerExplained.isNotEmpty) {
           buf.writeln('- **How It Works:** ${te.howSpeakerExplained}');
         }
         if (te.realExample.isNotEmpty) {
           buf.writeln('- **Worked Example:** ${te.realExample}');
         }
+        if (te.expectedResult.isNotEmpty) {
+          buf.writeln('- **Expected Result:** ${te.expectedResult}');
+        }
         if (te.workflowSteps.isNotEmpty) {
           buf.writeln('- **Step-by-Step Guide:**');
           for (var s = 0; s < te.workflowSteps.length; s++) {
             buf.writeln('  ${s + 1}. ${te.workflowSteps[s]}');
           }
+        }
+        if (te.beforeAfterTable != null && te.beforeAfterTable!.beforeRows.isNotEmpty) {
+          final ba = te.beforeAfterTable!;
+          buf
+            ..writeln()
+            ..writeln('**${ba.beforeTitle} -> ${ba.afterTitle} (${ba.operationLabel})**')
+            ..writeln();
+          if (ba.afterHeaders.isNotEmpty) {
+            buf.writeln('| ${ba.afterHeaders.join(' | ')} |');
+            buf.writeln('| ${ba.afterHeaders.map((_) => '---').join(' | ')} |');
+            for (final row in ba.afterRows) {
+              buf.writeln('| ${row.join(' | ')} |');
+            }
+            buf.writeln();
+          }
+        }
+        if (analysis.codeRelevant && te.codeExamples.isNotEmpty) {
+          for (final ce in te.codeExamples) {
+            final langLow = ce.language.trim().toLowerCase();
+            final codeLow = ce.code.toLowerCase();
+            final String lang;
+            if (langLow.contains('power query') || langLow == 'm') {
+              lang = (codeLow.contains('select ') && codeLow.contains('from '))
+                  ? 'sql'
+                  : 'powerquery';
+            } else if (langLow.contains('sql')) {
+              lang = 'sql';
+            } else if (langLow.contains('python')) {
+              lang = 'python';
+            } else {
+              final first = langLow.split(RegExp(r'\s+')).first;
+              lang = first.isEmpty ? 'text' : first;
+            }
+            buf
+              ..writeln()
+              ..writeln('**${ce.title} (${ce.language}):**')
+              ..writeln('```$lang')
+              ..writeln(ce.code)
+              ..writeln('```');
+          }
+        }
+        if (te.commonMistakes.isNotEmpty) {
+          buf.writeln('- **Common Mistakes:** ${te.commonMistakes.join('; ')}');
+        }
+        if (te.bestPractices.isNotEmpty) {
+          buf.writeln('- **Best Practices:** ${te.bestPractices.join('; ')}');
+        }
+        if (te.keyTakeaway.isNotEmpty) {
+          buf.writeln('- **Key Takeaway:** ${te.keyTakeaway}');
         }
         buf.writeln();
       }

@@ -21,6 +21,7 @@ from .model_manager import ASR_PRESETS, LLM_PRESETS, ModelManager
 from .models import (
     AppMode,
     AudioCaptureMode,
+    DocGenOptions,
     EchoNoteSettings,
     ListenerStatus,
     MeetingRecord,
@@ -426,7 +427,14 @@ class EchoNoteController(QObject):
                 self.segments = list(segs_copy)
             else:
                 speakers = {} if is_video else self.asr.get_detected_speakers()
-            analysis = self.summarizer.analyze(segs_copy, self.settings, video_mode=is_video)
+            opts = self.settings.build_doc_options()
+            analysis = self.summarizer.analyze(
+                segs_copy,
+                self.settings,
+                video_mode=is_video,
+                doc_options=opts,
+                on_stage_progress=self._set_banner,
+            )
             record = self.storage.save_final_meeting(
                 draft_folder=self._draft_folder,
                 started_at=self._session_start,
@@ -437,6 +445,8 @@ class EchoNoteController(QObject):
                 audio_wav_path=str(self._wav_path) if self._wav_path else None,
                 custom_root=self.settings.custom_meetings_root,
                 note_mode=self.settings.note_mode.value,
+                doc_options=opts,
+                on_stage_progress=self._set_banner,
             )
 
             self._draft_folder = None
@@ -534,9 +544,15 @@ class EchoNoteController(QObject):
                 else:
                     speakers = {} if is_video else self.asr.get_detected_speakers()
                 self.segments = list(segs)
-                self._set_banner("Generating structured 4-file summary, explaination.md & workflows...")
+                self._set_banner("Generating structured 4-file summary, explaination.docx & visuals...")
+                opts = self.settings.build_doc_options()
                 analysis = self.summarizer.analyze(
-                    segs, self.settings, title_hint=title_hint, video_mode=is_video
+                    segs,
+                    self.settings,
+                    title_hint=title_hint,
+                    video_mode=is_video,
+                    doc_options=opts,
+                    on_stage_progress=self._set_banner,
                 )
                 record = self.storage.save_final_meeting(
                     draft_folder=None,
@@ -548,6 +564,8 @@ class EchoNoteController(QObject):
                     audio_wav_path=media_path if Path(media_path).suffix.lower() == ".wav" else None,
                     custom_root=self.settings.custom_meetings_root,
                     note_mode=AppMode.VIDEO.value if is_video else AppMode.MEETING.value,
+                    doc_options=opts,
+                    on_stage_progress=self._set_banner,
                 )
                 self._set_banner(f'Saved 4 files & workflow diagrams in "{record.folder_name}"')
                 self.refresh_library()
@@ -565,8 +583,12 @@ class EchoNoteController(QObject):
 
         threading.Thread(target=job, daemon=True).start()
 
-    def create_from_notes_markdown(self, md_path: str | Path) -> MeetingRecord:
-        """Converts an uploaded Full Notes / Markdown file into a full folder with explaination.md & diagrams."""
+    def create_from_notes_markdown(
+        self,
+        md_path: str | Path,
+        doc_options: DocGenOptions | None = None,
+    ) -> MeetingRecord:
+        """Converts an uploaded Full Notes / Markdown file into a full folder with explaination.docx & diagrams."""
         p = Path(md_path)
         raw_md = p.read_text(encoding="utf-8")
         now = datetime.now()
@@ -581,8 +603,14 @@ class EchoNoteController(QObject):
 
         max_offset = max((s.offset_seconds or 0.0) for s in segs)
         duration_s = max(60, int(round(max_offset)) if max_offset > 0 else len(segs) * 20)
+        opts = doc_options or self.settings.build_doc_options()
         analysis = self.summarizer.analyze(
-            segs, self.settings, title_hint=title_hint, video_mode=is_video
+            segs,
+            self.settings,
+            title_hint=title_hint,
+            video_mode=is_video,
+            doc_options=opts,
+            on_stage_progress=self._set_banner,
         )
         record = self.storage.save_final_meeting(
             draft_folder=None,
@@ -593,21 +621,27 @@ class EchoNoteController(QObject):
             speakers=speakers,
             custom_root=self.settings.custom_meetings_root,
             note_mode=detected_mode,
+            doc_options=opts,
+            on_stage_progress=self._set_banner,
         )
         return record
 
-    def create_from_notes_markdown_async(self, md_path: str | Path) -> None:
+    def create_from_notes_markdown_async(
+        self,
+        md_path: str | Path,
+        doc_options: DocGenOptions | None = None,
+    ) -> None:
         if self.status != ListenerStatus.IDLE:
             return
         self.status = ListenerStatus.PROCESSING
         self._open_explanation_next = True
-        self._set_banner(f"Converting {Path(md_path).name} into visual explaination.md...")
+        self._set_banner(f"Converting {Path(md_path).name} into visual explaination.docx...")
         self.state_changed.emit()
 
         def job() -> None:
             try:
-                record = self.create_from_notes_markdown(md_path)
-                self._set_banner(f'Created explaination.md & workflows in "{record.folder_name}"')
+                record = self.create_from_notes_markdown(md_path, doc_options=doc_options)
+                self._set_banner(f'Document ready — explaination.docx & visuals saved in "{record.folder_name}"')
                 self.refresh_library()
                 self.meeting_saved.emit(record)
             except Exception as exc:

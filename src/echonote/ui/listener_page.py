@@ -24,6 +24,7 @@ from ..controller import EchoNoteController
 from ..media_extractor import MEDIA_FILE_FILTER
 from ..model_manager import ASR_PRESETS
 from ..models import AppMode, AudioCaptureMode, ListenerStatus
+from .doc_options_dialog import prompt_doc_options
 from .speaker_widgets import TranscriptFeedWidget
 
 
@@ -271,12 +272,14 @@ class ListenerPage(QWidget):
     def _pick_notes_markdown(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Upload Full Notes (.md) to Create explaination.md",
+            "Upload Full Notes (.md) to Create explaination.docx",
             "",
             "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
         )
         if path:
-            self.ctrl.create_from_notes_markdown_async(path)
+            chosen = prompt_doc_options(self, self.ctrl.settings.build_doc_options())
+            if chosen is not None:
+                self.ctrl.create_from_notes_markdown_async(path, doc_options=chosen)
 
     def _import_video_url(self) -> None:
         url = self.url_input.text().strip()
@@ -346,6 +349,7 @@ class ListenerPage(QWidget):
         self.timer_label.setText(f"{hh:02d}:{mm:02d}:{ss:02d}")
 
         if st == ListenerStatus.IDLE:
+            self.level_bar.setRange(0, 100)
             self.status_title.setText(
                 "Video / YouTube Note-Taker Ready" if is_video else "Meeting Notes Taker Ready"
             )
@@ -360,11 +364,13 @@ class ListenerPage(QWidget):
             self.status_pill.setText("Ready")
             self._apply_pill_style("#94A3B8")
         elif st == ListenerStatus.STANDBY:
+            self.level_bar.setRange(0, 100)
             self.status_title.setText("Standby Auto-Detect Active")
             self.status_sub.setText("Waiting for audio playback or speech to start automatically...")
             self.status_pill.setText("Standby")
             self._apply_pill_style("#14B8A6")
         elif st == ListenerStatus.LISTENING:
+            self.level_bar.setRange(0, 100)
             self.status_title.setText(
                 "Capturing Continuous Video Notes" if is_video else "Recording & Identifying Speakers"
             )
@@ -374,17 +380,19 @@ class ListenerPage(QWidget):
             self.status_pill.setText("Recording")
             self._apply_pill_style("#EF4444")
         elif st == ListenerStatus.PAUSED:
+            self.level_bar.setRange(0, 100)
             self.status_title.setText("Note-Taker Paused")
             self.status_sub.setText(f"Paused at {hh:02d}:{mm:02d}:{ss:02d} — click Resume to continue")
             self.status_pill.setText("Paused")
             self._apply_pill_style("#F59E0B")
         elif st == ListenerStatus.PROCESSING:
+            self.level_bar.setRange(0, 0)
             self.status_title.setText(
-                "Generating Video Summary, 4 Files & Workflow Diagrams..."
+                "Generating Video Summary, Visuals & explaination.docx..."
                 if is_video
-                else "Analyzing Speakers, Generating 4 Files & Visual Workflows..."
+                else "Analyzing Concepts, Visual Diagrams & explaination.docx..."
             )
-            self.status_sub.setText(self.ctrl.status_banner or "Saving 4 Markdown files & diagrams...")
+            self.status_sub.setText(self.ctrl.status_banner or "Processing stages and writing explaination.docx...")
             self.status_pill.setText("Processing")
             self._apply_pill_style("#6366F1")
 

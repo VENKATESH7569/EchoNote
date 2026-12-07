@@ -2,7 +2,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
+import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
+import 'doc_options_dialog.dart';
 import 'meeting_detail_screen.dart';
 
 class MeetingsLibraryTab extends StatefulWidget {
@@ -30,6 +32,35 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
 
     return Column(
       children: [
+        if (c.status == ListenerStatus.processingNotes &&
+            c.statusBanner.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Card(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(c.statusBanner)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Column(
@@ -55,31 +86,42 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: () async {
-                      final picked = await FilePicker.pickFile(type: FileType.any);
-                      final path = picked?.path;
-                      if (path == null) return;
-                      try {
-                        final rec = await c.createFromNotesMarkdown(path);
-                        if (context.mounted) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => MeetingDetailScreen(
-                                record: rec,
-                                coordinator: c,
-                                initialTabIndex: 3,
-                              ),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('$e')),
-                          );
-                        }
-                      }
-                    },
+                    onPressed: c.status == ListenerStatus.processingNotes
+                        ? null
+                        : () async {
+                            final picked =
+                                await FilePicker.pickFile(type: FileType.any);
+                            final path = picked?.path;
+                            if (path == null || !context.mounted) return;
+                            final chosen = await showDocGenOptionsDialog(
+                              context,
+                              c.settings.buildDocOptions(),
+                            );
+                            if (chosen == null || !context.mounted) return;
+                            try {
+                              final rec = await c.createFromNotesMarkdown(
+                                path,
+                                docOptions: chosen,
+                              );
+                              if (context.mounted) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => MeetingDetailScreen(
+                                      record: rec,
+                                      coordinator: c,
+                                      initialTabIndex: 3,
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$e')),
+                                );
+                              }
+                            }
+                          },
                     icon: const Icon(Icons.description_outlined, size: 18),
                     label: const Text('Notes (.md) -> Explain'),
                   ),

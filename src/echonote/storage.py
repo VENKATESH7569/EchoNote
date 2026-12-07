@@ -6,13 +6,18 @@ import shutil
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Callable
 
 from .diagram_generator import generate_topic_visuals
 from .docx_exporter import write_explanation_docx
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
+    ActionItemEntry,
+    DocGenOptions,
+    DocxStylePreset,
     EchoNoteSettings,
+    ExplanationDepth,
     MeetingAnalysis,
     MeetingRecord,
     SpeakerProfile,
@@ -143,6 +148,8 @@ class MeetingStorage:
         audio_wav_path: str | None = None,
         custom_root: str = "",
         note_mode: str = "meeting",
+        doc_options: DocGenOptions | None = None,
+        on_stage_progress: Callable[[str], None] | None = None,
     ) -> MeetingRecord:
         root = self.resolve_root(custom_root)
         is_video = note_mode == "video"
@@ -183,10 +190,25 @@ class MeetingStorage:
         explanation_docx_file = target_dir / FILE_EXPLANATION
         explanation_md_file = target_dir / FILE_EXPLANATION_MD
 
+        opts = (
+            doc_options
+            if doc_options is not None
+            else DocGenOptions(
+                style=DocxStylePreset(analysis.doc_style)
+                if analysis.doc_style in {e.value for e in DocxStylePreset}
+                else DocxStylePreset.VISUAL_GUIDE,
+                depth=ExplanationDepth(analysis.explanation_depth)
+                if analysis.explanation_depth in {e.value for e in ExplanationDepth}
+                else ExplanationDepth.BEGINNER,
+            )
+        ).with_preset_defaults()
+
         topic_visuals = generate_topic_visuals(
             target_dir=target_dir,
             title=analysis.meeting_title,
             topics=analysis.topic_explanations,
+            include_diagrams=opts.include_diagrams,
+            on_progress=on_stage_progress,
         )
         overview = analysis.class_overview.strip() or analysis.executive_summary
 
@@ -196,7 +218,14 @@ class MeetingStorage:
             overview=overview,
             analysis=analysis,
             topic_images=[(p, cap) for p, _rel, cap in topic_visuals],
+            options=opts,
+            on_progress=on_stage_progress,
         )
+        if on_stage_progress is not None:
+            try:
+                on_stage_progress("Document ready")
+            except Exception:
+                pass
 
         full_file.write_text(
             self._build_full_md(
@@ -322,32 +351,7 @@ class MeetingStorage:
                 raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 raw_an = raw_meta.get("analysis")
                 if isinstance(raw_an, dict):
-                    raw_tes = raw_an.get("topic_explanations") or []
-                    parsed_tes = [
-                        TopicExplanation(
-                            topic=str(te.get("topic", "Core Topic")),
-                            timestamp_range=str(te.get("timestamp_range", "00:00")),
-                            simple_meaning=str(te.get("simple_meaning", "")),
-                            how_speaker_explained=str(te.get("how_speaker_explained", "")),
-                            real_example=str(te.get("real_example", "")),
-                            workflow_steps=[str(w) for w in (te.get("workflow_steps") or [])],
-                        )
-                        for te in raw_tes
-                        if isinstance(te, dict)
-                    ]
-                    analysis = MeetingAnalysis(
-                        meeting_title=str(raw_an.get("meeting_title", record.title)),
-                        folder_slug=str(raw_an.get("folder_slug", record.folder_name)),
-                        executive_summary=str(raw_an.get("executive_summary", "")),
-                        topics_discussed=[str(x) for x in (raw_an.get("topics_discussed") or [])],
-                        decisions_made=[str(x) for x in (raw_an.get("decisions_made") or [])],
-                        important_points=[str(x) for x in (raw_an.get("important_points") or [])],
-                        action_items=[str(x) for x in (raw_an.get("action_items") or [])],
-                        risks_and_blockers=[str(x) for x in (raw_an.get("risks_and_blockers") or [])],
-                        engine_used=str(raw_an.get("engine_used", record.engine_used)),
-                        class_overview=str(raw_an.get("class_overview", "")),
-                        topic_explanations=parsed_tes,
-                    )
+                    analysis = MeetingAnalysis.from_dict(raw_an)
             except Exception:
                 analysis = None
 
@@ -355,29 +359,30 @@ class MeetingStorage:
             analysis = summarizer.analyze(record.segments, settings or EchoNoteSettings())
 
         if analysis is not None:
-            analysis = MeetingAnalysis(
-                meeting_title=_replace_speaker_tokens(analysis.meeting_title, old_to_new),
-                folder_slug=analysis.folder_slug,
-                executive_summary=_replace_speaker_tokens(analysis.executive_summary, old_to_new),
-                topics_discussed=[_replace_speaker_tokens(t, old_to_new) for t in analysis.topics_discussed],
-                decisions_made=[_replace_speaker_tokens(d, old_to_new) for d in analysis.decisions_made],
-                important_points=[_replace_speaker_tokens(p, old_to_new) for p in analysis.important_points],
-                action_items=[_replace_speaker_tokens(a, old_to_new) for a in analysis.action_items],
-                risks_and_blockers=[_replace_speaker_tokens(r, old_to_new) for r in analysis.risks_and_blockers],
-                engine_used=analysis.engine_used,
-                class_overview=_replace_speaker_tokens(analysis.class_overview, old_to_new),
-                topic_explanations=[
-                    TopicExplanation(
-                        topic=_replace_speaker_tokens(te.topic, old_to_new),
-                        timestamp_range=te.timestamp_range,
-                        simple_meaning=_replace_speaker_tokens(te.simple_meaning, old_to_new),
-                        how_speaker_explained=_replace_speaker_tokens(te.how_speaker_explained, old_to_new),
-                        real_example=_replace_speaker_tokens(te.real_example, old_to_new),
-                        workflow_steps=[_replace_speaker_tokens(w, old_to_new) for w in te.workflow_steps],
-                    )
-                    for te in analysis.topic_explanations
-                ],
-            )
+            analysis.meeting_title = _replace_speaker_tokens(analysis.meeting_title, old_to_new)
+            analysis.executive_summary = _replace_speaker_tokens(analysis.executive_summary, old_to_new)
+            analysis.topics_discussed = [_replace_speaker_tokens(t, old_to_new) for t in analysis.topics_discussed]
+            analysis.decisions_made = [_replace_speaker_tokens(d, old_to_new) for d in analysis.decisions_made]
+            analysis.important_points = [_replace_speaker_tokens(p, old_to_new) for p in analysis.important_points]
+            analysis.action_items = [_replace_speaker_tokens(a, old_to_new) for a in analysis.action_items]
+            analysis.risks_and_blockers = [_replace_speaker_tokens(r, old_to_new) for r in analysis.risks_and_blockers]
+            analysis.class_overview = _replace_speaker_tokens(analysis.class_overview, old_to_new)
+            analysis.action_item_entries = [
+                ActionItemEntry(
+                    task=_replace_speaker_tokens(e.task, old_to_new),
+                    owner=_replace_speaker_tokens(e.owner, old_to_new),
+                    deadline=e.deadline,
+                    status=e.status,
+                )
+                for e in analysis.action_item_entries
+            ]
+            for te in analysis.topic_explanations:
+                te.topic = _replace_speaker_tokens(te.topic, old_to_new)
+                te.simple_meaning = _replace_speaker_tokens(te.simple_meaning, old_to_new)
+                te.how_speaker_explained = _replace_speaker_tokens(te.how_speaker_explained, old_to_new)
+                te.real_example = _replace_speaker_tokens(te.real_example, old_to_new)
+                te.workflow_steps = [_replace_speaker_tokens(w, old_to_new) for w in te.workflow_steps]
+                te.meeting_facts = [_replace_speaker_tokens(f, old_to_new) for f in te.meeting_facts]
 
         started = datetime.fromisoformat(record.started_at)
         ended = datetime.fromisoformat(record.ended_at)
@@ -606,15 +611,53 @@ class MeetingStorage:
                 ])
                 if idx - 1 < len(topic_visuals):
                     rel, cap = topic_visuals[idx - 1]
-                    lines.extend(["", f"![{cap}]({rel})", ""])
+                    if rel:
+                        lines.extend(["", f"![{cap}]({rel})", ""])
+                if te.why_it_matters:
+                    lines.append(f"- **Why It Matters:** {te.why_it_matters}")
                 if te.how_speaker_explained:
                     lines.append(f"- **How It Works:** {te.how_speaker_explained}")
                 if te.real_example:
                     lines.append(f"- **Worked Example:** {te.real_example}")
+                if te.expected_result:
+                    lines.append(f"- **Expected Result:** {te.expected_result}")
                 if te.workflow_steps:
                     lines.append("- **Step-by-Step Guide:**")
                     for s_idx, step in enumerate(te.workflow_steps, 1):
                         lines.append(f"  {s_idx}. {step}")
+                if te.before_after_table and te.before_after_table.before_rows:
+                    ba = te.before_after_table
+                    lines.extend(["", f"**{ba.before_title} -> {ba.after_title} ({ba.operation_label})**", ""])
+                    if ba.after_headers:
+                        lines.append("| " + " | ".join(ba.after_headers) + " |")
+                        lines.append("| " + " | ".join("---" for _ in ba.after_headers) + " |")
+                        for row in ba.after_rows:
+                            lines.append("| " + " | ".join(row) + " |")
+                        lines.append("")
+                if analysis.code_relevant and te.code_examples:
+                    for ce in te.code_examples:
+                        lang_low = (ce.language or "").strip().lower()
+                        if "power query" in lang_low or lang_low == "m":
+                            fence = "sql" if ("select " in ce.code.lower() and "from " in ce.code.lower()) else "powerquery"
+                        elif "sql" in lang_low:
+                            fence = "sql"
+                        elif "python" in lang_low:
+                            fence = "python"
+                        else:
+                            fence = (lang_low.split()[0] if lang_low else "text") or "text"
+                        lines.extend([
+                            "",
+                            f"**{ce.title} ({ce.language}):**",
+                            f"```{fence}",
+                            ce.code,
+                            "```",
+                        ])
+                if te.common_mistakes:
+                    lines.append(f"- **Common Mistakes:** {'; '.join(te.common_mistakes)}")
+                if te.best_practices:
+                    lines.append(f"- **Best Practices:** {'; '.join(te.best_practices)}")
+                if te.key_takeaway:
+                    lines.append(f"- **Key Takeaway:** {te.key_takeaway}")
                 lines.append("")
 
             extra_topics = [

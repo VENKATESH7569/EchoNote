@@ -19,7 +19,13 @@ from qfluentwidgets import (
 
 from ..controller import EchoNoteController
 from ..model_manager import ASR_PRESETS, LLM_PRESETS
-from ..models import LlmBackendMode
+from ..models import (
+    DOCX_STYLE_LABELS,
+    EXPLANATION_DEPTH_LABELS,
+    DocxStylePreset,
+    ExplanationDepth,
+    LlmBackendMode,
+)
 
 
 class ModelsPage(QWidget):
@@ -109,7 +115,7 @@ class ModelsPage(QWidget):
         )
 
         self.llm_desc = CaptionLabel(
-            f"{llm_spec.subtitle} Automatically writes 4 Markdown files including explaination.md with visual PNG workflow diagrams.",
+            f"{llm_spec.subtitle} Automatically builds explaination.docx + visual diagrams & 4 Markdown files.",
             ai_card,
         )
         self.llm_desc.setWordWrap(True)
@@ -209,12 +215,96 @@ class ModelsPage(QWidget):
 
         root.addWidget(st_card)
 
-        # Section 4: Security & Privacy Vault
+        # Section 4: Document Generation Settings (DOCX)
+        doc_card = CardWidget(body)
+        dc = QVBoxLayout(doc_card)
+        dc.setContentsMargins(16, 14, 16, 14)
+        dc.setSpacing(8)
+        dc.addWidget(StrongBodyLabel("4. Document Generation Settings (DOCX)", doc_card))
+        doc_info = CaptionLabel(
+            "Customize the style, depth, visual diagrams, worked examples, code cards, and study appendices inside explaination.docx.",
+            doc_card,
+        )
+        doc_info.setWordWrap(True)
+        dc.addWidget(doc_info)
+
+        style_row = QHBoxLayout()
+        style_row.addWidget(BodyLabel("Document Style Preset", doc_card))
+        style_row.addStretch(1)
+        self.cmb_doc_style = ComboBox(doc_card)
+        self._doc_styles = list(DocxStylePreset)
+        for p in self._doc_styles:
+            self.cmb_doc_style.addItem(DOCX_STYLE_LABELS[p])
+        self.cmb_doc_style.setCurrentIndex(
+            self._doc_styles.index(self.ctrl.settings.doc_style)
+            if self.ctrl.settings.doc_style in self._doc_styles
+            else 0
+        )
+        self.cmb_doc_style.setMinimumWidth(250)
+        self.cmb_doc_style.currentIndexChanged.connect(
+            lambda idx: self.ctrl.update_settings(doc_style=self._doc_styles[idx])
+        )
+        style_row.addWidget(self.cmb_doc_style)
+        dc.addLayout(style_row)
+
+        depth_row = QHBoxLayout()
+        depth_row.addWidget(BodyLabel("Explanation Depth", doc_card))
+        depth_row.addStretch(1)
+        self.cmb_doc_depth = ComboBox(doc_card)
+        self._doc_depths = list(ExplanationDepth)
+        for d in self._doc_depths:
+            self.cmb_doc_depth.addItem(EXPLANATION_DEPTH_LABELS[d])
+        self.cmb_doc_depth.setCurrentIndex(
+            self._doc_depths.index(self.ctrl.settings.explanation_depth)
+            if self.ctrl.settings.explanation_depth in self._doc_depths
+            else 0
+        )
+        self.cmb_doc_depth.setMinimumWidth(250)
+        self.cmb_doc_depth.currentIndexChanged.connect(
+            lambda idx: self.ctrl.update_settings(explanation_depth=self._doc_depths[idx])
+        )
+        depth_row.addWidget(self.cmb_doc_depth)
+        dc.addLayout(depth_row)
+
+        def _add_doc_switch(title: str, value: bool, attr_name: str) -> SwitchButton:
+            row = QHBoxLayout()
+            row.addWidget(BodyLabel(title, doc_card))
+            row.addStretch(1)
+            sw = SwitchButton(doc_card)
+            sw.setChecked(value)
+            sw.checkedChanged.connect(
+                lambda chk, key=attr_name: self.ctrl.update_settings(**{key: chk})
+            )
+            row.addWidget(sw)
+            dc.addLayout(row)
+            return sw
+
+        self.sw_doc_diagrams = _add_doc_switch(
+            "Include Visual Diagrams", self.ctrl.settings.doc_include_diagrams, "doc_include_diagrams"
+        )
+        self.sw_doc_examples = _add_doc_switch(
+            "Include Worked Examples", self.ctrl.settings.doc_include_examples, "doc_include_examples"
+        )
+        self.sw_doc_code = _add_doc_switch(
+            "Include Code Examples (when relevant)", self.ctrl.settings.doc_include_code, "doc_include_code"
+        )
+        self.sw_doc_exercises = _add_doc_switch(
+            "Include Practice Exercises", self.ctrl.settings.doc_include_exercises, "doc_include_exercises"
+        )
+        self.sw_doc_glossary = _add_doc_switch(
+            "Include Glossary", self.ctrl.settings.doc_include_glossary, "doc_include_glossary"
+        )
+        self.sw_doc_source_refs = _add_doc_switch(
+            "Include Source References", self.ctrl.settings.doc_include_source_refs, "doc_include_source_refs"
+        )
+        root.addWidget(doc_card)
+
+        # Section 5: Security & Privacy Vault
         sec_card = CardWidget(body)
         sec = QVBoxLayout(sec_card)
         sec.setContentsMargins(16, 14, 16, 14)
         sec.setSpacing(8)
-        sec.addWidget(StrongBodyLabel("4. Security, Privacy & Encrypted Vault", sec_card))
+        sec.addWidget(StrongBodyLabel("5. Security, Privacy & Encrypted Vault", sec_card))
         sec_info = CaptionLabel(
             "API keys are encrypted at rest with Windows DPAPI per-user cryptography. "
             "Model downloads enforce strict HTTPS host allowlists, TLS verification, "

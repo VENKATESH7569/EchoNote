@@ -1071,6 +1071,375 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
     ctrl.shutdown()
 
 
+def test_messy_power_query_pipeline_stt_repair_actions_and_docx_tables(tmp_path: Path, qapp) -> None:
+    """Validates messy STT repair, no generic titles, demo vs decision vs genuine action separation, and DOCX XML tables/media."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    from PySide6.QtGui import QImage
+
+    storage = MeetingStorage()
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
+
+    notes_md = tmp_path / "messy_power_query.md"
+    raw_content = (
+        "# Analytics Data Prep Workshop\n\n"
+        "- **Started:** 2026-12-07 09:00:00\n\n"
+        "---\n\n"
+        "## Complete Transcript\n\n"
+        "- **[00:00] Person 1:** Um okay so can you see my screen? Uh today we look at for query and how applied steps work.\n"
+        "- **[00:45] Person 1:** Every transformation stays in applied steps. Every transformation stays in applied steps.\n"
+        "- **[01:15] Person 1:** I'll show you how to open the advanced header and inspect the M query script.\n"
+        "- **[01:50] Person 1:** I'll remove this column and let me click Group I to aggregate sales by Category.\n"
+        "- **[02:30] Person 2:** Suppose Apple costs 10 in Fruit, Banana costs 20 in Fruit, and Carrot costs 15 in Veg. Group By gives Fruit count 2 sum 30 and Veg count 1 sum 15.\n"
+        "- **[03:10] Person 1:** You can also check the power value function later if needed.\n"
+        "- **[03:45] Person 1:** Rule: never delete applied steps referenced downstream without updating dependent formulas.\n"
+        "- **[04:10] Person 1:** We agreed to freeze schema changes by Friday.\n"
+        "- **[04:30] Person 2:** Rahul will audit the gateway credentials before Wednesday.\n"
+    )
+    notes_md.write_text(raw_content, encoding="utf-8")
+
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = settings
+    ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
+    rec = ctrl.create_from_notes_markdown(notes_md)
+
+    # Original file MUST remain completely unmutated
+    assert notes_md.read_text(encoding="utf-8") == raw_content
+
+    import json
+    meta = json.loads((Path(rec.folder_path) / "meeting_meta.json").read_text(encoding="utf-8"))
+    an_raw = meta["analysis"]
+    repairs_joined = " ".join(an_raw.get("stt_repairs", [])).lower()
+    uncertain_joined = " ".join(an_raw.get("uncertain_interpretations", [])).lower()
+    assert "power query" in repairs_joined
+    assert "advanced editor" in repairs_joined
+    assert "group by" in repairs_joined
+    assert "power value function" in uncertain_joined
+
+    # Never emit banned generic topic headings
+    banned = {"data", "step", "column", "table", "change", "data sales"}
+    topics_low = [t.strip().lower() for t in an_raw.get("topics_discussed", [])]
+    assert topics_low and all(t not in banned for t in topics_low)
+    assert any("power query" in t or "applied steps" in t or "group by" in t for t in topics_low)
+
+    # Presenter UI narration & pure decisions must NOT be misclassified as action items
+    hl_text = Path(rec.highlights_path).read_text(encoding="utf-8")
+    hl_low = hl_text.lower()
+    assert "i'll show you" not in hl_low
+    assert "i'll remove this column" not in hl_low
+    assert "let me click" not in hl_low
+    assert "audit the gateway credentials" in hl_low
+
+    actions_section = hl_text.split("## Things To Do (Action Items)", 1)[-1]
+    assert "freeze schema changes" not in actions_section.lower()
+    sum_text = Path(rec.summary_path).read_text(encoding="utf-8").lower()
+    assert "freeze schema changes" in sum_text
+
+    # Inspect generated explaination.docx OOXML + embedded media
+    docx_path = Path(rec.explanation_path)
+    assert docx_path.exists()
+    with zipfile.ZipFile(docx_path, "r") as zf:
+        names = set(zf.namelist())
+        for req in ("word/document.xml", "word/header1.xml", "word/footer1.xml", "word/settings.xml"):
+            assert req in names
+            ET.fromstring(zf.read(req).decode("utf-8"))
+        assert "w:updateFields" in zf.read("word/settings.xml").decode("utf-8")
+        doc_xml = zf.read("word/document.xml").decode("utf-8")
+        assert "<w:tbl" in doc_xml
+        assert "TOC" in doc_xml
+        assert "Fruit" in doc_xml and "30" in doc_xml and "45" in doc_xml
+        assert "no explicit action items" not in doc_xml.lower()
+        png_names = [n for n in names if n.startswith("word/media/") and n.endswith(".png")]
+        assert len(png_names) >= 2
+        for pn in png_names:
+            tmp_img = tmp_path / Path(pn).name
+            tmp_img.write_bytes(zf.read(pn))
+            qi = QImage(str(tmp_img))
+            assert not qi.isNull() and qi.width() >= 1200 and qi.height() >= 680
+            sample_colors = {qi.pixel(x, y) for x in (60, 400, 800, 1100) for y in (45, 250, 560)}
+            assert len(sample_colors) >= 4
+    ctrl.shutdown()
+
+
+def test_domain_agnostic_clinical_vs_code_gating_presets_and_diagram_retry(tmp_path: Path, qapp) -> None:
+    """Verifies domain-agnostic Healthcare triage (no code), Software API (code + Consolas), presets, DiagramSpec retry, and UI controls."""
+    import zipfile
+    from echonote.diagram_generator import _render_topic_png_with_retry, generate_topic_visuals, validate_png_file
+    from echonote.docx_exporter import write_explanation_docx
+    from echonote.educational_pipeline import validate_and_repair_analysis
+    from echonote.models import (
+        DiagramSpec,
+        DocGenOptions,
+        DocxStylePreset,
+        ExplanationDepth,
+        MeetingAnalysis,
+        TopicExplanation,
+    )
+    from echonote.ui.doc_options_dialog import DocOptionsDialog
+    from echonote.ui.main_window import EchoNoteMainWindow
+
+    storage = MeetingStorage()
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    now = datetime(2026, 12, 7, 14, 0, 0)
+
+    # 1) Healthcare / Clinical triage domain -> NO code blocks hallucinated!
+    clin_segs = [
+        TranscriptSegment(
+            timestamp=now.isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Dr. Nair",
+            offset_seconds=0.0,
+            text="In emergency triage, NEWS2 vital signs scoring flags sepsis risk early based on respiratory rate, SpO2, temperature, and systolic blood pressure.",
+        ),
+        TranscriptSegment(
+            timestamp=(now + timedelta(seconds=60)).isoformat(),
+            source="system",
+            speaker_id="spk_2",
+            speaker_label="Nurse Sam",
+            offset_seconds=60.0,
+            text="If score reaches 7 or higher, immediately escalate to critical care within 10 minutes; scores 1 to 4 stay on hourly ward monitoring.",
+        ),
+    ]
+    clin_opts = DocGenOptions(
+        style=DocxStylePreset.VISUAL_GUIDE,
+        depth=ExplanationDepth.INTERMEDIATE,
+        include_code=True,
+    )
+    clin_an = summarizer.analyze(
+        clin_segs,
+        EchoNoteSettings(custom_meetings_root=str(tmp_path), llm_backend=LlmBackendMode.OFFLINE_ML),
+        title_hint="Emergency Triage & NEWS2 Escalation",
+        doc_options=clin_opts,
+    )
+    assert clin_an.code_relevant is False
+    assert all(not te.code_examples for te in clin_an.topic_explanations)
+    assert "sepsis" in " ".join(clin_an.topics_discussed).lower() or "triage" in " ".join(clin_an.topics_discussed).lower()
+
+    clin_rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=now,
+        ended_at=now + timedelta(minutes=3),
+        segments=clin_segs,
+        analysis=clin_an,
+        custom_root=str(tmp_path),
+        doc_options=clin_opts,
+    )
+    with zipfile.ZipFile(clin_rec.explanation_path, "r") as zf:
+        doc_xml = zf.read("word/document.xml").decode("utf-8")
+        assert "Consolas" not in doc_xml
+
+    # Executive Summary preset omits heavy visuals/glossary/exercises cleanly
+    exec_docx = tmp_path / "exec_summary.docx"
+    write_explanation_docx(
+        exec_docx,
+        title="Executive Triage Brief",
+        overview=clin_an.executive_summary,
+        analysis=clin_an,
+        topic_images=[],
+        options=DocGenOptions(style=DocxStylePreset.EXECUTIVE_SUMMARY),
+    )
+    with zipfile.ZipFile(exec_docx, "r") as zf:
+        assert not any(n.startswith("word/media/") for n in zf.namelist())
+        assert "Practice Exercises" not in zf.read("word/document.xml").decode("utf-8")
+
+    # 2) Software REST API domain -> codeRelevant=True + TECHNICAL_GUIDE emits Consolas code card
+    api_segs = [
+        TranscriptSegment(
+            timestamp=now.isoformat(),
+            source="system",
+            speaker_id="spk_1",
+            speaker_label="Lead Dev",
+            offset_seconds=0.0,
+            text="Our FastAPI REST endpoint validates the Python request payload schema using Pydantic, runs SQL query filtering, and returns HTTP 422 on invalid JSON.",
+        ),
+    ]
+    tech_opts = DocGenOptions(
+        style=DocxStylePreset.TECHNICAL_GUIDE,
+        depth=ExplanationDepth.ADVANCED,
+        include_code=True,
+    )
+    api_an = summarizer.analyze(
+        api_segs,
+        EchoNoteSettings(custom_meetings_root=str(tmp_path), llm_backend=LlmBackendMode.OFFLINE_ML),
+        title_hint="FastAPI Schema Validation",
+        doc_options=tech_opts,
+    )
+    assert api_an.code_relevant is True
+    assert any(te.code_examples for te in api_an.topic_explanations)
+    api_rec = storage.save_final_meeting(
+        draft_folder=None,
+        started_at=now,
+        ended_at=now + timedelta(minutes=2),
+        segments=api_segs,
+        analysis=api_an,
+        custom_root=str(tmp_path),
+        doc_options=tech_opts,
+    )
+    with zipfile.ZipFile(api_rec.explanation_path, "r") as zf:
+        assert "Consolas" in zf.read("word/document.xml").decode("utf-8")
+
+    # 3) Multi-format DiagramSpec + retry fallback + 'none' skipping
+    diag_dir = tmp_path / "diag_formats"
+    diag_dir.mkdir(parents=True, exist_ok=True)
+    for fmt in ("decision_tree", "architecture", "comparison", "hierarchy", "chart"):
+        te = TopicExplanation(
+            topic=f"Sample {fmt}",
+            timestamp_range="00:00",
+            simple_meaning="Clear breakdown of the core mechanism.",
+            how_speaker_explained="Follows structured transition paths.",
+            real_example="Concrete validation case.",
+            diagram_spec=DiagramSpec(diagram_type=fmt, title=f"Sample {fmt}"),
+        )
+        out_p = diag_dir / f"{fmt}.png"
+        assert _render_topic_png_with_retry(out_p, te, 0)
+        assert validate_png_file(out_p)
+
+    skipped = generate_topic_visuals(
+        diag_dir,
+        "Skipped",
+        [TopicExplanation("Plain Rule", "00:00", "In simple words, keep rules clear.", "Follow checklist.", "Example check.", diagram_spec=DiagramSpec(diagram_type="none"))],
+        fetch_web_images=False,
+    )
+    assert skipped and skipped[0][1] == ""
+
+    # 4) Stage 5 repair strips banned generic headings & filters empty action noise
+    dirty = MeetingAnalysis(
+        meeting_title="Repair Check",
+        folder_slug="repair_check",
+        executive_summary="Summary text.",
+        topics_discussed=["Data", "Step", "Connection Pooling"],
+        decisions_made=[],
+        important_points=[],
+        action_items=["No explicit action items identified."],
+        risks_and_blockers=[],
+        engine_used="test",
+    )
+    repaired = validate_and_repair_analysis(dirty, DocGenOptions())
+    assert "Data" not in repaired.topics_discussed and "Step" not in repaired.topics_discussed
+    assert "Connection Pooling" in repaired.topics_discussed
+
+    # 5) UI Customization: DocOptionsDialog, ModelsPage customization card, ListenerPage PROCESSING state
+    dlg = DocOptionsDialog(DocGenOptions())
+    dlg.cmb_style.setCurrentIndex(list(DocxStylePreset).index(DocxStylePreset.TECHNICAL_GUIDE))
+    dlg.cmb_depth.setCurrentIndex(list(ExplanationDepth).index(ExplanationDepth.ADVANCED))
+    dlg.sw_exercises.setChecked(False)
+    chosen = dlg.selected_options()
+    assert chosen.style == DocxStylePreset.TECHNICAL_GUIDE
+    assert chosen.depth == ExplanationDepth.ADVANCED
+    assert chosen.include_exercises is False
+
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = EchoNoteSettings(custom_meetings_root=str(tmp_path), llm_backend=LlmBackendMode.OFFLINE_ML)
+    ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
+    win = EchoNoteMainWindow(ctrl)
+    win.models_page.sw_doc_glossary.setChecked(False)
+    qapp.processEvents()
+    assert ctrl.settings.doc_include_glossary is False
+
+    ctrl.status = ListenerStatus.PROCESSING
+    ctrl.status_banner = "Stage 4: Generating explanations..."
+    win.listener_page.refresh()
+    assert win.listener_page.level_bar.maximum() == 0
+    assert "Stage 4" in win.listener_page.status_sub.text()
+    ctrl.status = ListenerStatus.IDLE
+    win.listener_page.refresh()
+    assert win.listener_page.level_bar.maximum() == 100
+    win.quit_app()
+
+
+def test_compact_transcript_topic_separation_mixed_decision_action_and_crisp_offscreen_glyphs(
+    tmp_path: Path, qapp
+) -> None:
+    """Regressions: no 'Count Total' collapse, mixed decision+Ananya split, no raw framing in meanings, powerquery fence, and real Qt glyph pixels."""
+    import json
+    import zipfile
+    from PySide6.QtGui import QColor, QFontDatabase, QImage
+    from echonote.diagram_generator import _register_qt_fonts
+
+    storage = MeetingStorage()
+    summarizer = SummarizerService(ModelManager(models_root=tmp_path))
+    settings = EchoNoteSettings(
+        custom_meetings_root=str(tmp_path),
+        llm_backend=LlmBackendMode.OFFLINE_ML,
+    )
+
+    notes_md = tmp_path / "compact_pq_audit.md"
+    notes_md.write_text(
+        "# Power Query Data Prep Session\n\n"
+        "## Complete Transcript\n\n"
+        "- **[00:00] Person 1:** Today we are looking at for query and applied steps so data cleans stay repeatable without losing original Excel files.\n"
+        "- **[00:40] Person 1:** I'll show you how to open the advanced header and inspect the M script.\n"
+        "- **[01:15] Person 2:** In Group I, aggregations count total sales per category: Apple 10 Fruit, Banana 20 Fruit, Carrot 15 Veg gives Fruit sum 30 and Veg sum 15.\n"
+        "- **[01:55] Person 1:** We agreed to freeze schema contracts by Friday, and Ananya will validate refresh credentials before Thursday.\n",
+        encoding="utf-8",
+    )
+
+    ctrl = EchoNoteController(storage=storage)
+    ctrl.settings = settings
+    ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
+    rec = ctrl.create_from_notes_markdown(notes_md)
+    ctrl.shutdown()
+
+    meta = json.loads((Path(rec.folder_path) / "meeting_meta.json").read_text(encoding="utf-8"))
+    an = meta["analysis"]
+
+    topics_low = [t.strip().lower() for t in an.get("topics_discussed", [])]
+    assert len(topics_low) >= 2
+    assert "count total" not in topics_low
+    assert any("power query" in t or "applied steps" in t for t in topics_low)
+    assert any("group by" in t or "aggregat" in t for t in topics_low)
+
+    # Pure decision separated from Ananya's action item
+    dec_low = " | ".join(an.get("decisions_made", [])).lower()
+    assert "freeze schema contracts by friday" in dec_low
+    assert "ananya" not in dec_low
+
+    action_entries = an.get("action_item_entries", [])
+    assert any(
+        e.get("owner") == "Ananya"
+        and "validate refresh credentials before thursday" in e.get("task", "").lower()
+        for e in action_entries
+    ), f"Expected Ananya action item entry, got: {action_entries}"
+
+    # Simple Meaning / How It Works must be clean standalone explanations (no transcript/decision leakage)
+    for te in an.get("topic_explanations", []):
+        joined_body = f"{te.get('simple_meaning', '')} {te.get('how_speaker_explained', '')}".lower()
+        assert "today we are looking at" not in joined_body
+        assert "i'll show you" not in joined_body
+        assert "freeze schema contracts" not in joined_body
+        assert "ananya" not in joined_body
+
+    exp_md = (Path(rec.folder_path) / "explaination.md").read_text(encoding="utf-8")
+    assert "```powerquery" in exp_md
+    assert "```power\n" not in exp_md and "```power\r\n" not in exp_md
+
+    # Verify Qt offscreen font registration & actual rendered glyph pixels (no white tofu box / empty canvas)
+    fam = _register_qt_fonts()
+    assert fam and QFontDatabase.families()
+    with zipfile.ZipFile(rec.explanation_path, "r") as zf:
+        png_names = [n for n in zf.namelist() if n.startswith("word/media/") and n.endswith(".png")]
+        assert len(png_names) >= 2
+        img_path = tmp_path / Path(png_names[0]).name
+        img_path.write_bytes(zf.read(png_names[0]))
+        qi = QImage(str(img_path))
+        assert not qi.isNull() and qi.width() >= 1200 and qi.height() >= 680
+        # Header title region (x=28..700, y=38..84): count bright glyph pixels on indigo banner
+        bright_header_pixels = 0
+        bright_x_cols: set[int] = set()
+        for y in range(40, 84, 2):
+            for x in range(28, 700, 2):
+                c = QColor(qi.pixel(x, y))
+                if c.red() >= 220 and c.green() >= 220 and c.blue() >= 220:
+                    bright_header_pixels += 1
+                    bright_x_cols.add(x)
+        assert bright_header_pixels >= 80 and len(bright_x_cols) >= 25
+
+
 @pytest.fixture(scope="session")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

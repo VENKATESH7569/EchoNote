@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/meeting_models.dart';
 import '../services/meeting_coordinator.dart';
 import '../services/model_manager_service.dart';
+import 'doc_options_dialog.dart';
 import 'manage_speakers_widget.dart';
 import 'meeting_detail_screen.dart';
 
@@ -177,7 +178,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
         accent = Colors.amber.shade700;
         icon = Icons.pause_circle_outline_rounded;
       case ListenerStatus.processingNotes:
-        title = 'Generating 3 Meeting Files...';
+        title = 'Generating Visual Guide & DOCX...';
         accent = cs.secondary;
         icon = Icons.auto_awesome;
     }
@@ -214,11 +215,15 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        status == ListenerStatus.paused
-                            ? 'Paused at $hh:$mm:$ss  •  Tap Resume to continue this meeting'
-                            : status == ListenerStatus.listening
-                                ? 'Elapsed: $hh:$mm:$ss  •  ${c.liveSegments.length} utterances'
-                                : 'Captures meeting audio in background and writes 3 Markdown files',
+                        status == ListenerStatus.processingNotes
+                            ? (c.statusBanner.isNotEmpty
+                                ? c.statusBanner
+                                : 'Analyzing concepts, building diagrams, and writing explaination.docx...')
+                            : status == ListenerStatus.paused
+                                ? 'Paused at $hh:$mm:$ss  •  Tap Resume to continue this meeting'
+                                : status == ListenerStatus.listening
+                                    ? 'Elapsed: $hh:$mm:$ss  •  ${c.liveSegments.length} utterances'
+                                    : 'Captures meeting audio in background and writes notes + explaination.docx',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -557,9 +562,17 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               : () async {
                   final picked = await FilePicker.pickFile(type: FileType.any);
                   final path = picked?.path;
-                  if (path == null) return;
+                  if (path == null || !context.mounted) return;
+                  final chosen = await showDocGenOptionsDialog(
+                    context,
+                    c.settings.buildDocOptions(),
+                  );
+                  if (chosen == null || !context.mounted) return;
                   try {
-                    final rec = await c.createFromNotesMarkdown(path);
+                    final rec = await c.createFromNotesMarkdown(
+                      path,
+                      docOptions: chosen,
+                    );
                     if (context.mounted) {
                       Navigator.of(context).push(
                         MaterialPageRoute(

@@ -20,8 +20,9 @@ from qfluentwidgets import (
 )
 
 from ..controller import EchoNoteController
-from ..models import UNCERTAIN_SPEAKER_ID, MeetingRecord
+from ..models import UNCERTAIN_SPEAKER_ID, ListenerStatus, MeetingRecord
 from ..storage import FILE_EXPLANATION, FILE_EXPLANATION_MD, MeetingStorage
+from .doc_options_dialog import prompt_doc_options
 from .speaker_widgets import ManageSpeakersPanel, TranscriptFeedWidget
 
 
@@ -73,6 +74,9 @@ class LibraryPage(QWidget):
             "Full transcript, summary, highlights/todos, explaination.docx visual topic guide, and Manage Speakers.",
             right_card,
         )
+        self.stage_status_lbl = CaptionLabel("", right_card)
+        self.stage_status_lbl.setWordWrap(True)
+        self.stage_status_lbl.hide()
 
         self.doc_tabs = SegmentedWidget(right_card)
         self.doc_tabs.addItem("transcript", "01 Full Notes", lambda: self._switch_tab("transcript"))
@@ -114,6 +118,7 @@ class LibraryPage(QWidget):
 
         right_lay.addWidget(self.detail_title)
         right_lay.addWidget(self.detail_meta)
+        right_lay.addWidget(self.stage_status_lbl)
         right_lay.addWidget(self.doc_tabs)
         right_lay.addWidget(self.stack, 1)
         right_lay.addLayout(actions)
@@ -130,6 +135,8 @@ class LibraryPage(QWidget):
 
         ctrl.library_updated.connect(self._on_library_updated)
         ctrl.meeting_updated.connect(self._on_meeting_updated)
+        ctrl.status_banner_changed.connect(self._on_stage_banner)
+        ctrl.state_changed.connect(self._on_ctrl_state)
         self._on_library_updated(ctrl.meetings)
 
     def select_meeting_by_id(self, meeting_id: str, tab: str | None = None) -> None:
@@ -143,6 +150,19 @@ class LibraryPage(QWidget):
                 self._selected = rec
                 self._render_detail()
                 break
+
+    def _on_stage_banner(self, msg: str) -> None:
+        if self.ctrl.status == ListenerStatus.PROCESSING and msg.strip():
+            self.stage_status_lbl.setText(f"Processing: {msg}")
+            self.stage_status_lbl.show()
+        else:
+            self.stage_status_lbl.hide()
+
+    def _on_ctrl_state(self) -> None:
+        busy = self.ctrl.status == ListenerStatus.PROCESSING
+        self.btn_upload_notes.setEnabled(not busy)
+        if not busy:
+            self.stage_status_lbl.hide()
 
     def _on_library_updated(self, records: list[MeetingRecord]) -> None:
         prev_id = self._selected.id if self._selected else None
@@ -310,12 +330,14 @@ class LibraryPage(QWidget):
     def _upload_notes_md(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Upload Full Notes (.md) to Create explaination.md",
+            "Upload Full Notes (.md) to Create explaination.docx",
             "",
             "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
         )
         if path:
-            self.ctrl.create_from_notes_markdown_async(path)
+            chosen = prompt_doc_options(self, self.ctrl.settings.build_doc_options())
+            if chosen is not None:
+                self.ctrl.create_from_notes_markdown_async(path, doc_options=chosen)
 
     def _flush_ui(self) -> None:
         cleared = self.ctrl.flush_ui_library()

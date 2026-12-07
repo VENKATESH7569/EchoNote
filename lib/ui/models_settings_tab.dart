@@ -427,7 +427,123 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          '4. Background & Folder Storage',
+          '4. Document Generation Settings (DOCX)',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Configure how explaination.docx explains topics, depth of explanations, visual diagrams, and optional study appendices.',
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<DocxStylePreset>(
+                  isExpanded: true,
+                  initialValue: s.docStyle,
+                  decoration: const InputDecoration(
+                    labelText: 'Document Style Preset',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: DocxStylePreset.values
+                      .map(
+                        (p) => DropdownMenuItem(
+                          value: p,
+                          child: Text(
+                            p.label,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      c.updateSettings(s.copyWith(docStyle: v));
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<ExplanationDepth>(
+                  isExpanded: true,
+                  initialValue: s.explanationDepth,
+                  decoration: const InputDecoration(
+                    labelText: 'Explanation Depth',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: ExplanationDepth.values
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d,
+                          child: Text(
+                            d.label,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      c.updateSettings(s.copyWith(explanationDepth: v));
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Visual Diagrams'),
+                  value: s.docIncludeDiagrams,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeDiagrams: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Worked Examples'),
+                  value: s.docIncludeExamples,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeExamples: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Code Examples (when relevant)'),
+                  value: s.docIncludeCode,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeCode: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Practice Exercises'),
+                  value: s.docIncludeExercises,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeExercises: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Glossary'),
+                  value: s.docIncludeGlossary,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeGlossary: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Source References'),
+                  value: s.docIncludeSourceRefs,
+                  onChanged: (v) =>
+                      c.updateSettings(s.copyWith(docIncludeSourceRefs: v)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          '5. Background & Folder Storage',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -558,7 +674,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          '5. Security, Privacy & Encrypted Vault',
+          '6. Security, Privacy & Encrypted Vault',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
