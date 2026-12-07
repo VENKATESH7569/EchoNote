@@ -55,6 +55,8 @@ class LocalLlamaServer:
                 "-ngl",
                 "99",
             ]
+            if "nemotron-3.5-bolt" in Path(model_path).name.lower():
+                cmd.extend(["--reasoning-budget", "0"])
             self._proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,
