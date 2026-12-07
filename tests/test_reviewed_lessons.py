@@ -10,6 +10,21 @@ from echonote.diagram_generator import generate_topic_visuals
 from echonote.docx_exporter import write_explanation_docx
 
 
+def test_demonstration_is_not_a_follow_up():
+    from echonote.learning_guide import Commitment, Decision, Notes, check_evidence
+
+    demonstration = "Let me open the source file."
+    agreement = "We agreed that Ana will right-click the item during tomorrow's demo."
+    notes = Notes(
+        concepts=[], uncertainties=[],
+        actions=[Commitment(task=text, evidence=text) for text in (demonstration, agreement)],
+        decisions=[Decision(decision=text, evidence=text) for text in (demonstration, agreement)],
+    )
+    check_evidence(notes, demonstration + " " + agreement)
+    assert [item.task for item in notes.actions] == [agreement]
+    assert [item.decision for item in notes.decisions] == [agreement]
+
+
 def test_reviewed_lessons_repair_and_export(tmp_path):
     from PySide6.QtWidgets import QApplication
 

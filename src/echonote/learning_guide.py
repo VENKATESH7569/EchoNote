@@ -247,14 +247,25 @@ def check_evidence(notes, source):
     def present(evidence):
         return " ".join(evidence.split()).casefold() in normalized
 
+    def demonstration(evidence):
+        narration = re.search(
+            r"\b(?:let me (?:show|open|click)|here is the (?:file|source)|"
+            r"right[ -]click|as you can see)\b", evidence, re.I
+        )
+        commitment = re.search(
+            r"\b(?:will|shall|agreed|decided|assigned|by tomorrow|follow[ -]up)\b"
+            r"|['’]ll\b", evidence, re.I
+        )
+        return narration and not commitment
+
     # Unsupported commitments must never reach the exporter. A bad quotation
     # does not invalidate the independently extracted concepts in the section.
     if any(
         concept.source_line > len(source.splitlines()) for concept in notes.concepts
     ):
         raise ValueError("Use a line number from the current section.")
-    notes.decisions = [item for item in notes.decisions if present(item.evidence)]
-    notes.actions = [item for item in notes.actions if present(item.evidence)]
+    notes.decisions = [item for item in notes.decisions if present(item.evidence) and not demonstration(item.evidence)]
+    notes.actions = [item for item in notes.actions if present(item.evidence) and not demonstration(item.evidence)]
     for item in notes.actions:
         for field in ("owner", "deadline", "status"):
             value = getattr(item, field)
