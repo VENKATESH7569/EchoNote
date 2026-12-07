@@ -36,8 +36,16 @@ def reviewed_analysis(source, options, engine, complete, progress):
         visual = DiagramSpec(diagram_type="none")
         if prefs.diagrams and lesson.diagram:
             spec = lesson.diagram
+            edges = [
+                (left, verb, right)
+                for left, verb, right in spec.edges
+                if not (
+                    left == right
+                    and verb.casefold() in {"unchanged", "remains unchanged"}
+                )
+            ] or spec.edges
             names = dict.fromkeys(
-                label for left, _, right in spec.edges for label in (left, right)
+                label for left, _, right in edges for label in (left, right)
             )
             ids = {label: str(i) for i, label in enumerate(names)}
             visual = DiagramSpec(
@@ -45,7 +53,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
                 spec.title,
                 spec.caption,
                 [DiagramNode(i, name) for name, i in ids.items()],
-                [DiagramEdge(ids[a], ids[b], verb) for a, verb, b in spec.edges],
+                [DiagramEdge(ids[a], ids[b], verb) for a, verb, b in edges],
             )
         example = lesson.example if prefs.examples else None
         comparison = None
@@ -62,7 +70,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
                 last.columns if last else [],
                 last.rows if last else [],
             )
-            if last and prefs.diagrams:
+            if last and prefs.diagrams and not lesson.diagram:
                 visual = DiagramSpec(
                     "before_after",
                     subject.title,
