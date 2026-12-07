@@ -21,6 +21,7 @@ from echonote.asr_engine import AsrEngine
 from echonote.audio_capture import AudioChunk, read_wav_16k_mono
 from echonote.controller import EchoNoteController
 from echonote.diarizer import SAMPLE_RATE, SpeakerDiarizer
+from echonote.local_llm import LocalLlamaServer
 from echonote.model_manager import AsrFamily, ModelManager, ResolvedAsrPaths
 from echonote.models import (
     UNCERTAIN_SPEAKER_ID,
@@ -38,6 +39,25 @@ from echonote.summarizer import SummarizerService
 def isolated_settings(tmp_path, monkeypatch):
     """UI interactions must never write into the developer's installed application."""
     monkeypatch.setattr(EchoNoteSettings, "config_path", staticmethod(lambda: tmp_path / "settings.json"))
+
+
+@pytest.mark.parametrize("finish,expected", [("stop", '{"lesson":1}'), ("length", None)])
+def test_local_model_stream_requires_complete_answer(monkeypatch, finish, expected):
+    from unittest.mock import MagicMock
+
+    server = LocalLlamaServer()
+    monkeypatch.setattr(server, "_ensure_started", lambda *args: 8080)
+    request = MagicMock()
+    response = request.return_value.__enter__.return_value
+    response.iter_lines.return_value = [
+        b'data: {"choices":[{"delta":{"content":"{\\"lesson\\":"}}]}',
+        b'data: {"choices":[{"delta":{"content":"1}"}}]}',
+        ('data: {"choices":[{"delta":{},"finish_reason":"' + finish + '"}]}').encode(),
+        b'data: [DONE]',
+    ]
+    monkeypatch.setattr("echonote.local_llm.requests.post", request)
+    assert server.complete("server", "model", "explain", "source") == expected
+    assert request.call_args.kwargs["stream"]
 
 
 def _find_local_models() -> tuple[str, str, str]:

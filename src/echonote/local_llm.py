@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import socket
 import subprocess
 import sys
@@ -49,6 +50,8 @@ class LocalLlamaServer:
                 str(port),
                 "-c",
                 "8192",
+                "--parallel",
+                "1",
                 "-ngl",
                 "99",
             ]
@@ -85,12 +88,13 @@ class LocalLlamaServer:
     ) -> str | None:
         try:
             port = self._ensure_started(server_exe, model_path)
-            resp = requests.post(
+            with requests.post(
                 f"http://127.0.0.1:{port}/v1/chat/completions",
                 json={
                     "model": Path(model_path).stem,
                     "temperature": 0.25,
                     "max_tokens": 1600,
+                    "stream": True,
                     "chat_template_kwargs": {"enable_thinking": False},
                     "response_format": {"type": "json_object", "schema": sys_prompt.schema}
                     if hasattr(sys_prompt, "schema") else {"type": "json_object"},
@@ -99,12 +103,22 @@ class LocalLlamaServer:
                         {"role": "user", "content": user_prompt},
                     ],
                 },
-                timeout=360,
-            )
-            if not resp.ok:
+                stream=True,
+                timeout=(10, 360),
+            ) as resp:
+                resp.raise_for_status()
+                parts = []
+                for line in resp.iter_lines(chunk_size=1):
+                    if not line.startswith(b"data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == b"[DONE]":
+                        break
+                    for choice in json.loads(payload).get("choices", []):
+                        parts.append(choice.get("delta", {}).get("content") or "")
+                        if choice.get("finish_reason") == "stop":
+                            return "".join(parts) or None
                 return None
-            choices = resp.json().get("choices") or []
-            return choices[0]["message"]["content"] if choices else None
         except Exception:
             return None
 
