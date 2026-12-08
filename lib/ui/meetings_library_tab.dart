@@ -101,9 +101,9 @@ class _MeetingsLibraryTabState extends State<MeetingsLibraryTab> {
                             try {
                               final rec = await c.createFromNotesMarkdown(
                                 path,
-                                docOptions: chosen,
+                                docOptions: chosen, guideRequested: true,
                               );
-                              if (context.mounted) {
+                              if (context.mounted && c.status == ListenerStatus.idle) {
                                 Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) => MeetingDetailScreen(

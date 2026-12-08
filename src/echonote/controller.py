@@ -645,13 +645,13 @@ class EchoNoteController(QObject):
         self,
         md_path: str | Path,
         doc_options: DocGenOptions | None = None,
-        *, settings=None, progress=None,
+        *, settings=None, progress=None, source_text: str | None = None,
     ) -> MeetingRecord:
         """Converts an uploaded Full Notes / Markdown file into a full folder with explaination.docx & diagrams."""
         settings = settings or deepcopy(self.settings)
         progress = progress or self._set_banner
         p = Path(md_path)
-        raw_md = p.read_text(encoding="utf-8")
+        raw_md = source_text if source_text is not None else p.read_text(encoding="utf-8")
         now = datetime.now()
         title_hint, segs, speakers, detected_mode = MeetingStorage.parse_notes_markdown_segments(
             raw_md, started_at=now
@@ -694,16 +694,19 @@ class EchoNoteController(QObject):
         self,
         md_path: str | Path,
         doc_options: DocGenOptions | None = None,
+        *, guide_requested: bool = False, source_text: str | None = None,
     ) -> None:
         if self.status != ListenerStatus.IDLE:
             return
         settings = deepcopy(self.settings)
+        if guide_requested and "explanation" not in settings.outputs:
+            settings.outputs.append("explanation")
         self._enqueue_documents(
             f"Generating notes for {Path(md_path).name}",
             lambda progress: self.create_from_notes_markdown(
-                md_path, doc_options=doc_options, settings=settings, progress=progress
+                md_path, doc_options=doc_options, settings=settings, progress=progress, source_text=source_text
             ),
-            open_document=True,
+            open_document="explanation" in settings.outputs,
         )
 
     def apply_speaker_updates_async(

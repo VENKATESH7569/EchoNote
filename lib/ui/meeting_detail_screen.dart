@@ -74,6 +74,7 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
 
   Future<String> _readSafe(String path) async {
     try {
+      if (path.isEmpty) return '_This output was not selected._';
       final f = File(path);
       if (await f.exists()) return await f.readAsString();
       return '_File not found: $path _';
@@ -91,7 +92,9 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     setState(() => _resummarizing = true);
     try {
       final result = await coordinator.createFromNotesMarkdown(
-        _record.fullNotesPath, docOptions: options,
+        _record.fullNotesPath, docOptions: options, guideRequested: true,
+        rawOverride: _record.fullNotesPath.isEmpty ? _record.segments
+            .map((s) => '- **[${s.clockLabel}] ${s.speakerLabel}:** ${s.text}').join('\n') : null,
       );
       if (!mounted) return;
       _record = result;

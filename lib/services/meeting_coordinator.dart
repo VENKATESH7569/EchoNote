@@ -1013,9 +1013,12 @@ class MeetingCoordinator extends ChangeNotifier {
   Future<MeetingRecord> createFromNotesMarkdown(
     String filePath, {
     String? rawOverride,
+    bool guideRequested = false,
     DocGenOptions? docOptions,
   }) async {
-    final settings = _settings;
+    final settings = guideRequested && !_settings.outputs.contains('explanation')
+        ? _settings.copyWith(outputs: [..._settings.outputs, 'explanation'])
+        : _settings;
     return _generateDocuments(() async {
       final now = DateTime.now();
       final raw = rawOverride ?? await File(filePath).readAsString();

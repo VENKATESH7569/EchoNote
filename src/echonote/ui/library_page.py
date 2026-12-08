@@ -337,7 +337,12 @@ class LibraryPage(QWidget):
         if self._selected:
             chosen = prompt_doc_options(self, self.ctrl.settings.build_doc_options())
             if chosen:
-                self.ctrl.create_from_notes_markdown_async(self._selected.full_notes_path, doc_options=chosen)
+                record = self._selected
+                source = None if record.full_notes_path else "\n".join(
+                    f"- **[{seg.clock_str}] {seg.speaker_label}:** {seg.text}" for seg in record.segments
+                )
+                self.ctrl.create_from_notes_markdown_async(record.full_notes_path or record.title,
+                    doc_options=chosen, guide_requested=True, source_text=source)
 
     def _upload_notes_md(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -349,7 +354,7 @@ class LibraryPage(QWidget):
         if path:
             chosen = prompt_doc_options(self, self.ctrl.settings.build_doc_options())
             if chosen is not None:
-                self.ctrl.create_from_notes_markdown_async(path, doc_options=chosen)
+                self.ctrl.create_from_notes_markdown_async(path, doc_options=chosen, guide_requested=True)
 
     def _flush_ui(self) -> None:
         cleared = self.ctrl.flush_ui_library()
