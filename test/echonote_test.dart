@@ -366,7 +366,7 @@ void main() {
 
       expect(coordinator.status, ListenerStatus.listening);
       expect(find.text('Pause Listening'), findsOneWidget);
-      expect(find.text('Stop & Save 4 Files'), findsOneWidget);
+      expect(find.text('Stop & Save'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Pause Listening'));
       await tester.pumpAndSettle();

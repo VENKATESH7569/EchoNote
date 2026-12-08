@@ -51,11 +51,14 @@ def reviewed_analysis(source, options, engine, complete, progress):
         options.include_glossary,
         options.include_source_refs,
     )
+    bolt = "bolt" in engine.casefold()
+    # Use more of Bolt's 8192-token context for long, mostly Latin-script classes.
+    section_size = 8000 if bolt and len(source) >= 48000 and len(source.encode()) <= len(source) * 1.2 else 6000
     guide = build_guide(
-        source, prefs, complete, progress, batch_long_class="bolt" in engine.casefold(),
+        source, prefs, complete, progress, batch_long_class=bolt, section_size=section_size,
         parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")),
     )
-    sections = list(chunks(source))
+    sections = list(chunks(source, section_size))
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):
         visual = DiagramSpec(diagram_type="none")

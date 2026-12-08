@@ -92,6 +92,31 @@ jobs:
           $ver = $env:RELEASE_VERSION
           powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1 -VersionTag $ver
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test installed Windows app and icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $target = Join-Path $env:RUNNER_TEMP "EchoNote-Smoke"
+          $installer = (Get-ChildItem dist/*-Windows-x64.exe).FullName
+          $setup = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$target`"" -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          $exe = Join-Path $target "EchoNote.exe"
+          python -c "import pefile,sys; pe=pefile.PE(sys.argv[1]); assert any(e.id==14 for e in pe.DIRECTORY_ENTRY_RESOURCE.entries)" $exe
+          if ($LASTEXITCODE) { throw "Missing Windows icon resource" }
+          $env:PYTEST_CURRENT_TEST = "packaged-startup"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $appProcess = Start-Process -FilePath $exe -PassThru
+          try {
+            do {
+              Start-Sleep -Milliseconds 100
+              $appProcess.Refresh()
+              if ($appProcess.HasExited) { throw "Installed EchoNote exited before showing its window" }
+            } until ($appProcess.MainWindowHandle -ne 0 -or $watch.Elapsed.TotalSeconds -gt 60)
+            if ($appProcess.MainWindowHandle -eq 0) { throw "Installed window did not appear within 60 seconds" }
+            Write-Host ("Installed EchoNote window opened in {0:N2} seconds" -f $watch.Elapsed.TotalSeconds)
+          } finally {
+            if (!$appProcess.HasExited) { $appProcess.Kill(); $appProcess.WaitForExit() }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-Windows

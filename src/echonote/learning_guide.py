@@ -523,13 +523,14 @@ def build_guide(
     *,
     batch_long_class: bool = False,
     parallel_sections: bool = False,
+    section_size: int = 6000,
 ):
     if not source.strip():
         raise GuideError("Meeting notes are empty.")
     notes = []
     words = re.findall(r"\w+", source.casefold())
     source_phrases = {tuple(words[i : i + 12]) for i in range(len(words) - 11)}
-    parts = list(chunks(source))
+    parts = list(chunks(source, section_size))
     def extract(index):
         part = parts[index]
         previous = parts[index - 1][-350:] if index else ""
@@ -569,7 +570,7 @@ def build_guide(
     ]
     if (
         batch_long_class
-        and len(parts) >= 8
+        and (len(parts) >= 8 or len(source) >= 48000)
         and options.format in (FORMATS[2], FORMATS[3])
     ):
         return teach_long_class(notes, grounded, options, complete, progress)
