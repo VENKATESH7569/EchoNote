@@ -473,13 +473,7 @@ def review_class_followups(notes, complete):
         if kind == "assignment" and not (entry.owner or entry.deadline):
             # An unattributed classroom instruction needs evidence of future work.
             evidence = entry.evidence
-            classroom_direction = re.search(
-                r"\b(?:you (?:can|must)|if you want|my question is|as early as possible|"
-                r"go to the|use the .{0,35} option)\b",
-                evidence,
-                re.I,
-            )
-            if classroom_direction and not re.search(
+            if not re.search(
                 r"\b(?:will|shall|please|homework|assignment|assigned|volunteer|promised|agreed|"
                 r"due|deadline|follow[ -]up|tomorrow|next (?:class|session|week)|after (?:class|the meeting)|"
                 r"send me|submit|turn in|practice at home)\b|['’]ll\b",

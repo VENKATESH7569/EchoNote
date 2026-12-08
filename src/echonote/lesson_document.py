@@ -60,14 +60,15 @@ def write_lessons(path, analysis, images, options):
 
     doc.add_heading(analysis.meeting_title, 0)
     doc.add_paragraph(analysis.class_overview)
-    section("Executive summary", [analysis.executive_summary])
+    if analysis.executive_summary != analysis.class_overview:
+        section("Executive summary", [analysis.executive_summary])
     section("Contents", analysis.topics_discussed)
     for i, topic in enumerate(analysis.topic_explanations):
         h = doc.add_heading(topic.topic, 1)
         h.paragraph_format.page_break_before = i == 0
         doc.add_paragraph(topic.simple_meaning)
         section(
-            "Why it matters", [topic.why_it_matters] if topic.why_it_matters else []
+            "Why it matters", [topic.why_it_matters] if topic.why_it_matters and topic.why_it_matters != topic.expected_result else []
         )
         section("How it works", [topic.how_speaker_explained])
         for number, step in enumerate(topic.workflow_steps, 1):
@@ -81,7 +82,8 @@ def write_lessons(path, analysis, images, options):
                 width = min(6.65, 3.25 * info.px_width / info.px_height)
                 frame.alignment = 1
                 frame.add_run().add_picture(str(image), width=Inches(width))
-                doc.add_paragraph(caption, style="Caption")
+                if caption != topic.how_speaker_explained:
+                    doc.add_paragraph(caption, style="Caption")
         if options.include_examples and topic.real_example:
             section("Illustrative worked example", [topic.real_example])
             comparison = topic.before_after_table
@@ -121,7 +123,8 @@ def write_lessons(path, analysis, images, options):
         section("Where to use it", topic.real_world_use_cases)
         section("Common mistakes", topic.common_mistakes)
         section("Best practices", topic.best_practices)
-        section("Key takeaway", [topic.key_takeaway])
+        if topic.key_takeaway != topic.how_speaker_explained:
+            section("Key takeaway", [topic.key_takeaway])
         if options.include_source_refs and topic.timestamp_range:
             doc.add_paragraph(
                 "Class notes  ·  " + topic.timestamp_range, style="Caption"
