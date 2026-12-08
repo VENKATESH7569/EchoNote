@@ -257,7 +257,27 @@ def review_class_followups(notes, complete):
             check,
         )
         keep.update(result.confirmed_ids)
-    confirmed = {id(candidates[i][1]) for i in keep}
+    confirmed = set()
+    for i in keep:
+        kind, entry = candidates[i]
+        if kind == "assignment" and not (entry.owner or entry.deadline):
+            # An unattributed classroom instruction needs evidence of future work.
+            evidence = entry.evidence
+            classroom_direction = re.search(
+                r"\b(?:you (?:can|must)|if you want|my question is|as early as possible|"
+                r"go to the|use the .{0,35} option)\b",
+                evidence,
+                re.I,
+            )
+            if classroom_direction and not re.search(
+                r"\b(?:will|shall|please|homework|assignment|assigned|volunteer|promised|agreed|"
+                r"due|deadline|follow[ -]up|tomorrow|next (?:class|session|week)|after (?:class|the meeting)|"
+                r"send me|submit|turn in|practice at home)\b|['’]ll\b",
+                evidence,
+                re.I,
+            ):
+                continue
+        confirmed.add(id(entry))
     for note in notes:
         note.actions = [item for item in note.actions if id(item) in confirmed]
         note.decisions = [item for item in note.decisions if id(item) in confirmed]
@@ -324,6 +344,19 @@ def teach_long_class(notes, grounded, options, complete, progress):
                     topic.example = illustration.example
                 if missing_diagram:
                     topic.diagram = illustration.diagram
+            if topic.example and re.search(
+                r"(?:time|speed|runtime|latency)[^.!?]{0,80}\d+\s*%|\d+\s*%[^.!?]{0,45}(?:faster|speedup)",
+                topic.example.result,
+                re.I,
+            ):
+                topic.example = ask(
+                    complete,
+                    Example,
+                    "Verify the numerical result. A change in number of records does not establish "
+                    "a change in elapsed time. Give an example whose outcome can be calculated directly "
+                    "from its inputs. Report the measured quantity with units and avoid predicted timing.",
+                    {"topic": topic.title, "example": topic.example.model_dump()},
+                )
             subjects.append(Subject(title=topic.title, sections=[topic.section]))
             lessons.append(
                 Lesson(
@@ -426,12 +459,12 @@ def check_evidence(notes, source):
     def demonstration(evidence):
         narration = re.search(
             r"\b(?:let me (?:show|open|click)|here is the (?:file|source)|"
-            r"right[ -]click|as you can see)\b",
+            r"right[ -]click|as you can see|(?:go to|click|select|choose)\b[^.!?\n]{0,60}\bhere)\b",
             evidence,
             re.I,
         )
         commitment = re.search(
-            r"\b(?:will|shall|agreed|decided|assigned|by tomorrow|follow[ -]up)\b"
+            r"\b(?:will|shall|agreed|decided|assigned|homework|assignment|after class|by tomorrow|follow[ -]up)\b"
             r"|['’]ll\b",
             evidence,
             re.I,

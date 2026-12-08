@@ -62,32 +62,9 @@ def write_lessons(path, analysis, images, options):
     doc.add_paragraph(analysis.class_overview)
     section("Executive summary", [analysis.executive_summary])
     section("Contents", analysis.topics_discussed)
-    previous_short = False
     for i, topic in enumerate(analysis.topic_explanations):
         h = doc.add_heading(topic.topic, 1)
-        has_image = (
-            options.include_diagrams and i < len(images) and images[i][0].is_file()
-        )
-        words = sum(
-            len(t.split())
-            for t in [
-                topic.simple_meaning,
-                topic.why_it_matters,
-                topic.how_speaker_explained,
-                topic.real_example,
-                topic.expected_result,
-                topic.key_takeaway,
-                *topic.workflow_steps,
-                *topic.common_mistakes,
-                *topic.best_practices,
-                *topic.real_world_use_cases,
-            ]
-        )
-        short = words < 160 and not (
-            has_image or topic.code_examples or topic.before_after_table
-        )
-        h.paragraph_format.page_break_before = not (previous_short and short)
-        previous_short = short and h.paragraph_format.page_break_before
+        h.paragraph_format.page_break_before = i == 0
         doc.add_paragraph(topic.simple_meaning)
         section(
             "Why it matters", [topic.why_it_matters] if topic.why_it_matters else []

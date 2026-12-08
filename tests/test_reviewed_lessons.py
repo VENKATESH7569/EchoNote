@@ -75,10 +75,16 @@ def test_long_bolt_class_keeps_every_section_in_the_word_guide():
     assert guide.lessons[-1].diagram.edges[0][1] == "compare"
 
 
-def test_demonstration_is_not_a_follow_up():
+@pytest.mark.parametrize(
+    "demonstration",
+    [
+        "Let me open the source file.",
+        "Go to add column here, data related transformation, here and extract the year.",
+    ],
+)
+def test_demonstration_is_not_a_follow_up(demonstration):
     from echonote.learning_guide import Commitment, Decision, Notes, check_evidence
 
-    demonstration = "Let me open the source file."
     agreement = "We agreed that Ana will right-click the item during tomorrow's demo."
     notes = Notes(
         concepts=[],
@@ -106,7 +112,7 @@ def test_class_followups_preserve_only_confirmed_assignments():
         actions=[
             Commitment(
                 task="Filter early for performance",
-                evidence="Filter early for performance.",
+                evidence="Filter the data as early as possible.",
             ),
             Commitment(
                 task="Send the workbook", evidence="I will send the workbook tomorrow."
@@ -116,7 +122,7 @@ def test_class_followups_preserve_only_confirmed_assignments():
 
     def complete(prompt, data):
         assert len(json.loads(data)) == 2
-        return '{"confirmed_ids":[1]}'
+        return '{"confirmed_ids":[0,1]}'
 
     review_class_followups([note], complete)
     assert [action.task for action in note.actions] == ["Send the workbook"]
