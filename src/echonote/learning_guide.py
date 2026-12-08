@@ -302,9 +302,57 @@ def teach_brief(passage, options, complete, progress):
             takeaway=item.mechanism, steps=steps, diagram=diagram, code=item.code,
             example=Example(scenario=item.example, steps=[], result=item.result),
             exercises=[item.exercise] if item.exercise else [], glossary=item.glossary))
+    if re.search(r"\bPower (?:BI|Query)\b", passage, re.I):
+        qualify_query_lessons(passage, result, subjects, lessons)
     review_class_followups([notes], complete)
     return Guide(spellings=result.spellings, outline=Outline(title=result.title, overview=result.overview,
         summary=result.overview, subjects=subjects), lessons=lessons, notes=[notes])
+
+
+def qualify_query_lessons(passage, brief, subjects, lessons):
+    """Anchor common Power Query operations to their actual dependencies and grain."""
+    source = passage.casefold()
+    topics = (
+        (r"remov(?:e|ing).*?columns?|column removal", "Removing unused columns", "dependency",
+         "A query can drop a field once later steps, relationships and visuals no longer need it.",
+         "Check downstream references before removing a field. A step that still reads it will fail.",
+         "An order report totals Amount by Region. Removing an unused ImportComment keeps those totals available.",
+         "Removing Region would break the grouping, so the report must keep that field.",
+         [("Order table", "supplies", "Region and Amount"), ("Regional totals", "depend on", "Region and Amount")]),
+        (r"group by|grouping columns", "Choosing the grain of a grouped table", "process",
+         "Grouping produces one row for each distinct combination of the chosen keys.",
+         "An aggregation combines the rows in each group. Totals can survive while individual transactions disappear.",
+         "Two North orders worth 20 and 35 become one row with a total of 55 when grouped by region.",
+         "The regional total stays available. Looking up either order separately requires the original rows.",
+         [("Order rows", "partition by", "Region"), ("Regional groups", "sum Amount into", "Regional totals")]),
+        (r"combin(?:e|ing|ed) files?|files will be appended", "Combining files with a shared schema", "process",
+         "Files with matching fields can contribute rows to one table.",
+         "A sample-file transformation defines how each file is read. The query applies it to each file and appends the rows.",
+         "January and February exports both contain OrderID and Amount. Reading both produces a single order list.",
+         "A renamed Amount field needs a mapping before totals from the two months can be compared.",
+         [("Monthly files", "use", "Sample transformation"), ("Transformed rows", "append into", "Combined order table")]),
+    )
+    updated = False
+    for pattern, title, kind, meaning, mechanism, scenario, result, edges in topics:
+        if not re.search(pattern, source):
+            continue
+        aliases = {"Removing unused columns": r"column removal|removing columns|column filtering|filtering and column",
+                   "Choosing the grain of a grouped table": r"data reduction|group by|grouping|aggregation",
+                   "Combining files with a shared schema": r"combin.*file|append.*file|file consolidation"}
+        idx = next((i for i, sub in enumerate(subjects) if re.search(aliases[title], sub.title, re.I)), len(subjects))
+        subject = Subject(title=title, sections=[1])
+        lesson = Lesson(meaning=meaning, mechanism=mechanism, importance=result, takeaway=mechanism,
+            example=Example(scenario=scenario, steps=[], result=result),
+            steps=[" ".join(edge) for edge in edges],
+            diagram=Diagram(title=title, kind=kind, edges=[list(edge) for edge in edges], caption=mechanism))
+        if idx == len(subjects):
+            subjects.append(subject)
+            lessons.append(lesson)
+        else:
+            subjects[idx], lessons[idx] = subject, lesson
+        updated = True
+    if updated:
+        brief.overview = " ".join(lesson.meaning for lesson in lessons)
 
 
 def teaching_evidence(passage, limit=4600):
