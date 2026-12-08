@@ -121,6 +121,8 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               ),
             ),
           ),
+        if (c.backgroundMessage.isNotEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(c.backgroundMessage)),
         if (c.statusBanner.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -573,7 +575,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       path,
                       docOptions: chosen,
                     );
-                    if (context.mounted) {
+                    if (context.mounted && c.status == ListenerStatus.idle) {
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => MeetingDetailScreen(
@@ -640,7 +642,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     );
     if (submitted == true && controller.text.trim().isNotEmpty) {
       final rec = await c.createFromTranscriptText(controller.text);
-      if (context.mounted) {
+      if (context.mounted && c.status == ListenerStatus.idle) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MeetingDetailScreen(record: rec, coordinator: c),
@@ -656,6 +658,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     MeetingRecord rec, {
     bool openDetail = false,
   }) async {
+    if (c.status != ListenerStatus.idle) return;
     var finalRec = rec;
     final pending = c.consumePendingSpeakerReview();
     if (pending != null &&

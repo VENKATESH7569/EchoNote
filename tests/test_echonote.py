@@ -61,15 +61,36 @@ def test_stop_preserves_final_turn_before_model_failure(tmp_path, qapp, monkeypa
         ctrl._chunk_queue.put(AudioChunk(source="system", pcm16=b"\x00\x00", rms=0.1))
 
     monkeypatch.setattr(ctrl.capture, "stop", stop_capture)
-    analyze = Mock(side_effect=ValueError("model interrupted"))
+    from threading import Event
+    started, release = Event(), Event()
+
+    def slow_analysis(*args, **kwargs):
+        started.set()
+        assert release.wait(10)
+        raise ValueError("model interrupted")
+
+    analyze = Mock(side_effect=slow_analysis)
     monkeypatch.setattr(ctrl.summarizer, "analyze", analyze)
-    monkeypatch.setattr("echonote.controller.threading.Thread", lambda target, daemon: Mock(start=target))
     ctrl.stop_and_save_async()
-    saved = (folder / FILE_FULL).read_text(encoding="utf-8")
-    assert final_turn.text in saved
-    assert analyze.call_args.kwargs["source_markdown"] == saved
-    assert analyze.call_args.kwargs["require_review"]
-    assert ctrl.status == ListenerStatus.IDLE
+    assert started.wait(10)
+    try:
+        saved = (folder / FILE_FULL).read_text(encoding="utf-8")
+        assert final_turn.text in saved
+        assert analyze.call_args.kwargs["source_markdown"] == saved
+        assert analyze.call_args.kwargs["require_review"]
+        assert ctrl.status == ListenerStatus.IDLE
+        monkeypatch.setattr(ctrl.capture, "start", lambda **kwargs: True)
+        ctrl.start_listening()
+        second_folder = ctrl._draft_folder
+        assert second_folder != folder
+        assert ctrl.status == ListenerStatus.LISTENING
+    finally:
+        release.set()
+    ctrl._generation_pool.submit(lambda: None).result(timeout=10)
+    assert ctrl._draft_folder == second_folder
+    assert ctrl.status == ListenerStatus.LISTENING
+    assert "model interrupted" in ctrl.background_message
+    monkeypatch.setattr(ctrl.capture, "stop", lambda: None)
     ctrl.shutdown()
 
 

@@ -58,7 +58,7 @@ jobs:
           VER="${GITHUB_REF_NAME}"
           if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=4
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=5
       - name: Package versioned Android APKs
         run: |
           VER="${GITHUB_REF_NAME}"
@@ -102,7 +102,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build macos --release --build-name=1.0.3 --build-number=4
+      - run: flutter build macos --release --build-name=1.0.3 --build-number=5
       - name: Package EchoNote macOS DMG and ZIP
         run: bash scripts/package_macos.sh dist v1.0.3
       - uses: actions/upload-artifact@v4
@@ -123,7 +123,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --build-name=1.0.3 --build-number=4
+      - run: flutter build ios --release --no-codesign --build-name=1.0.3 --build-number=5
       - name: Package EchoNote iOS Unsigned IPA
         run: |
           mkdir -p dist /tmp/ipa/Payload

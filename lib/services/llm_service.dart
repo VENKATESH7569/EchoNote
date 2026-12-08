@@ -121,6 +121,22 @@ Return ONLY valid JSON matching:
     }
   }
 
+  // Both desktop and mobile exports can append a verbatim joined transcript.
+  // Discard it only when every timestamped turn matches the appended text.
+  static String lessonSource(String source) {
+    final headers = RegExp(r'^## (?:Full Unbroken Notes|Continuous (?:Video )?Notes)[ \t]*\r?$', multiLine: true).allMatches(source);
+    if (headers.isEmpty) return source;
+    final tail = headers.last;
+    final before = source.substring(0, tail.start);
+    final start = RegExp(r'^## (?:Continuous Video Notes|Timestamped Video Notes|Complete Transcript)[ \t]*\r?$', multiLine: true).firstMatch(before);
+    if (start == null) return source;
+    final turns = before.substring(start.end).trim().replaceFirst(RegExp(r'\s*---$'), '').trim();
+    final texts = RegExp(r'^- \*\*\[[\d:]+\].*?\*\* (.+)$', multiLine: true)
+        .allMatches(turns).map((m) => m[1]!);
+    String normalize(String value) => value.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return texts.isNotEmpty && normalize(texts.join(' ')) == normalize(source.substring(tail.end)) ? turns : source;
+  }
+
   Future<MeetingAnalysisResult> analyzeMeeting(
     List<TranscriptSegment> segments,
     EchoNoteSettings settings, {
@@ -150,10 +166,10 @@ Return ONLY valid JSON matching:
               : '[${s.clockLabel}] ${s.speakerLabel}: ${s.text.trim()}',
         )
         .toList();
-    final transcript = sourceMarkdown ?? lines.join('\n');
+    final transcript = sourceMarkdown == null ? lines.join('\n') : lessonSource(sourceMarkdown);
     if (sourceMarkdown != null) {
       lines.clear();
-      lines.addAll(sourceMarkdown.split('\n'));
+      lines.addAll(transcript.split('\n'));
     }
 
     if (transcript.trim().isEmpty) {
@@ -633,7 +649,7 @@ Return ONLY valid JSON matching:
     final chunks = chunkTranscriptLines(lines, maxChars: chunkChars, overlapLines: 4);
     var workingTranscript = transcript;
 
-    if (chunks.length > 1) {
+    if (transcript.length > maxSinglePassChars && chunks.length > 1) {
       final digests = <String>[];
       final maxChunks = chunks.length;
       for (var i = 0; i < maxChunks; i++) {

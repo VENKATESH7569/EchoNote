@@ -93,18 +93,20 @@ $ZipPath = Join-Path $DistDir $ZipName
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path (Join-Path $PortableDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
 
-Write-Host "==> [2/2] Building Standalone single-file EXE (onefile)..."
-$ExeName = if ($VersionTag) { "EchoNote-$VersionTag-Windows-x64" } else { "EchoNote-Windows-x64" }
-& $PythonCmd -m PyInstaller @CommonArgs --onefile --name $ExeName --distpath $DistDir $EntryScript
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller onefile build failed with exit code $LASTEXITCODE" }
+Write-Host "==> [2/2] Packaging per-user Windows installer..."
+$ExeName = "EchoNote-$VersionTag-Windows-x64"
+$Compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+if (!(Test-Path $Compiler)) { $Compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source }
+& $Compiler "/DAppVersion=$CleanVer" "/DSourceDir=$PortableDir" "/DAppIcon=$IconPath" "/O$DistDir" "/F$ExeName" (Join-Path $PSScriptRoot "echonote.iss")
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
 $ExePath = Join-Path $DistDir "$ExeName.exe"
-if (-not (Test-Path $ExePath)) { throw "Missing standalone EXE: $ExePath" }
+if (-not (Test-Path $ExePath)) { throw "Missing installer: $ExePath" }
 if (-not (Test-Path $ZipPath)) { throw "Missing portable ZIP: $ZipPath" }
 
 $ExeMb = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
 $ZipMb = [math]::Round((Get-Item $ZipPath).Length / 1MB, 1)
 $ExeSha = (Get-FileHash -Algorithm SHA256 $ExePath).Hash.ToLowerInvariant()
 $ZipSha = (Get-FileHash -Algorithm SHA256 $ZipPath).Hash.ToLowerInvariant()
-Write-Host "Built standalone EXE : $ExePath ($ExeMb MB) SHA256=$ExeSha"
+Write-Host "Built installer EXE : $ExePath ($ExeMb MB) SHA256=$ExeSha"
 Write-Host "Built portable ZIP   : $ZipPath ($ZipMb MB) SHA256=$ZipSha"

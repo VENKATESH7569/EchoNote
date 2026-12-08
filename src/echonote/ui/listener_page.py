@@ -101,6 +101,8 @@ class ListenerPage(QWidget):
         self.status_sub = CaptionLabel("Select your audio source and start listening.", self.hero_card)
         status_col.addWidget(self.status_title)
         status_col.addWidget(self.status_sub)
+        self.background_status = CaptionLabel("", self.hero_card)
+        status_col.addWidget(self.background_status)
         top_row.addLayout(status_col)
         top_row.addStretch(1)
         self.timer_label = TitleLabel("00:00:00", self.hero_card)
@@ -298,6 +300,8 @@ class ListenerPage(QWidget):
         self.setup_desc.setText(msg)
 
     def refresh(self) -> None:
+        self.background_status.setText(self.ctrl.background_message)
+        self.background_status.setVisible(bool(self.ctrl.background_message))
         s = self.ctrl.settings
         st = self.ctrl.status
         is_video = s.note_mode == AppMode.VIDEO

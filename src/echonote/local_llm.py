@@ -110,7 +110,7 @@ class LocalLlamaServer:
             ) as resp:
                 resp.raise_for_status()
                 parts = []
-                for line in resp.iter_lines(chunk_size=1):
+                for line in resp.iter_lines(chunk_size=512):
                     if not line.startswith(b"data:"):
                         continue
                     payload = line[5:].strip()

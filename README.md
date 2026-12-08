@@ -9,6 +9,8 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 ---
 
+After Stop & Save writes the full transcript, you can start another meeting while EchoNote generates the previous guide. Keep EchoNote running until the guide appears in Meetings.
+
 ## Key Features (Windows + Android + macOS + iOS — v1.0.3)
 
 - **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android + macOS + iOS)**:
@@ -31,8 +33,8 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 
 Download pre-built binaries directly from [GitHub Releases](https://github.com/VENKATESH7569/EchoNote/releases):
 
-- **Windows (Standalone Single-File `.exe`)**: Download `EchoNote-v1.0.3-Windows-x64.exe` and double-click — no Python, no Visual Studio, and no manual setup required.
-- **Windows (Portable `.zip`)**: Download `EchoNote-v1.0.3-Windows-x64-Portable.zip`, unzip, and run `EchoNote.exe` for instant startup.
+- **Windows installer** — Run `EchoNote-v1.0.3-Windows-x64.exe` once, then open EchoNote from Start. The installer adds the app and its dependencies to your user profile.
+- **Windows (Portable `.zip`)**: Download `EchoNote-v1.0.3-Windows-x64-Portable.zip`, unzip, and run `EchoNote.exe` to launch the portable app.
 - **Android (`.apk`)**: Download `EchoNote-v1.0.3-Android-arm64.apk` (recommended) or `EchoNote-v1.0.3-Android-universal.apk`.
 - **macOS (`.dmg` / `.zip`, macOS 13.0+)**:
   - **Recommended Zero-Quarantine Terminal Install** *(bypasses Safari/Chrome browser Gatekeeper quarantine on unsigned open-source builds)*:

@@ -47,7 +47,7 @@ class MeetingStorageService {
   Future<Directory> createDraftFolder(DateTime startedAt,
       {String customRoot = ''}) async {
     final root = await resolveMeetingsRoot(customRoot: customRoot);
-    final stamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(startedAt);
+    final stamp = startedAt.microsecondsSinceEpoch.toString();
     final draft = Directory(
       '${root.path}${Platform.pathSeparator}${stamp}_Active_Meeting',
     );

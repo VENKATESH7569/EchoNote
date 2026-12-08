@@ -56,15 +56,19 @@ class EchoNoteMainWindow(FluentWindow):
         ctrl.state_changed.connect(self._update_tray_menu)
         ctrl.meeting_saved.connect(self._on_meeting_saved)
         ctrl.speakers_review_requested.connect(self._open_manage_speakers_modal)
-        ctrl.initialize()
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, ctrl.initialize)
 
     def _on_meeting_saved(self, record: MeetingRecord) -> None:
-        tab = "explanation" if getattr(self.ctrl, "_open_explanation_next", False) else None
-        self.ctrl._open_explanation_next = False
+        if self.ctrl.status != ListenerStatus.IDLE:
+            return
+        tab = "explanation" if self.ctrl._open_explanation_id == record.id else None
         self.switchTo(self.library_page)
         self.library_page.select_meeting_by_id(record.id, tab=tab)
 
     def _open_manage_speakers_modal(self, record: MeetingRecord) -> None:
+        if self.ctrl.status != ListenerStatus.IDLE:
+            return
         dlg = ManageSpeakersDialog(
             record=record,
             on_apply_cb=lambda m: self.ctrl.apply_speaker_updates_async(record, m),

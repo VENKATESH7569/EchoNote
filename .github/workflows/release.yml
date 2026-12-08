@@ -45,7 +45,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=4
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=5
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -53,7 +53,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --build-name="$CLEAN_VER" --build-number=4
+          flutter build apk --release --build-name="$CLEAN_VER" --build-number=5
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -86,7 +86,7 @@ jobs:
         run: |
           $env:QT_QPA_PLATFORM = "offscreen"
           pytest -v
-      - name: Build Windows portable ZIP and single-file standalone EXE
+      - name: Build Windows portable ZIP and per-user installer
         shell: pwsh
         run: |
           $ver = $env:RELEASE_VERSION
@@ -112,7 +112,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build macos --release --build-name="$CLEAN_VER" --build-number=4
+          flutter build macos --release --build-name="$CLEAN_VER" --build-number=5
       - name: Sign & Package versioned macOS DMG and ZIP
         env:
           APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
@@ -142,7 +142,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=4
+          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=5
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="$RELEASE_VERSION"
@@ -192,7 +192,7 @@ jobs:
             - **Or via `.dmg`**: Drag **EchoNote.app** into **Applications**, then open **System Settings -> Privacy & Security -> Open Anyway** (or run `xattr -cr /Applications/EchoNote.app`).
 
           ### Cross-Platform Downloads
-          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + auto-downloaded Parakeet v2 + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + visual `explaination.docx` + DPAPI vault).
+          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` installer & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + auto-downloaded Parakeet v2 + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + visual `explaination.docx` + DPAPI vault).
           - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + auto-downloaded top ASR + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.docx` + R8 + AndroidKeyStore).
           - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain + `explaination.docx`).
           - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.docx`).

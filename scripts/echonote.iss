@@ -1,0 +1,18 @@
+[Setup]
+AppId=EchoNote.Desktop
+AppName=EchoNote
+AppVersion={#AppVersion}
+DefaultDirName={localappdata}\Programs\EchoNote
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+SetupIconFile={#AppIcon}
+UninstallDisplayIcon={app}\EchoNote.exe
+Compression=lzma2/fast
+SolidCompression=yes
+DisableProgramGroupPage=yes
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+[Icons]
+Name: "{userprograms}\EchoNote"; Filename: "{app}\EchoNote.exe"; AppUserModelID: "EchoNote.Desktop"
+[Run]
+Filename: "{app}\EchoNote.exe"; Description: "Open EchoNote"; Flags: postinstall nowait skipifsilent

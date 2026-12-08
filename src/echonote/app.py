@@ -7,9 +7,6 @@ from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .controller import EchoNoteController
-from .ui.main_window import EchoNoteMainWindow
-
 _IPC_KEY = "echonote_python_single_instance_v1"
 
 
@@ -25,6 +22,9 @@ def _find_app_icon() -> QIcon | None:
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("EchoNote.Desktop")
     app = QApplication(sys.argv)
     app.setApplicationName("EchoNote")
     app.setQuitOnLastWindowClosed(False)
@@ -42,8 +42,14 @@ def main() -> int:
     server = QLocalServer()
     server.listen(_IPC_KEY)
 
+    from .controller import EchoNoteController
+    from .ui.main_window import EchoNoteMainWindow
+
+    icon = _find_app_icon()
+    if icon is not None:
+        app.setWindowIcon(icon)
     ctrl = EchoNoteController()
-    win = EchoNoteMainWindow(ctrl, icon=_find_app_icon())
+    win = EchoNoteMainWindow(ctrl, icon=icon)
 
     def _on_new_instance() -> None:
         sock = server.nextPendingConnection()

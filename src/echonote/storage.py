@@ -67,7 +67,7 @@ class MeetingStorage:
 
     def create_draft_folder(self, started_at: datetime, custom_root: str = "") -> Path:
         root = self.resolve_root(custom_root)
-        draft = root / f"{started_at.strftime('%Y-%m-%d_%H-%M-%S')}_Active_Meeting"
+        draft = root / f"{started_at.strftime('%Y-%m-%d_%H-%M-%S-%f')}_Active_Meeting"
         draft.mkdir(parents=True, exist_ok=True)
         return draft
 

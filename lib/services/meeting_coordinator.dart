@@ -79,6 +79,7 @@ class MeetingCoordinator extends ChangeNotifier {
   StreamSubscription<NativeAudioChunk>? _audioSub;
   StreamSubscription<String>? _eventSub;
   Timer? _durationTimer;
+  bool _drainingCapture = false;
   Future<void> _chunkQueue = Future.value();
 
   // Auto-detect state
@@ -509,9 +510,7 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> startListening({bool standbyAutoDetect = false}) async {
-    if (_status == ListenerStatus.listening ||
-        _status == ListenerStatus.paused ||
-        _status == ListenerStatus.standbyAutoDetect) {
+    if (_status != ListenerStatus.idle) {
       return;
     }
 
@@ -628,7 +627,7 @@ class MeetingCoordinator extends ChangeNotifier {
         }
       }
 
-      if (_status != ListenerStatus.listening) return;
+      if (_status != ListenerStatus.listening && !_drainingCapture) return;
 
       if (_wavSink != null && chunk.pcm16.isNotEmpty) {
         _wavSink!.add(chunk.pcm16);
@@ -678,11 +677,11 @@ class MeetingCoordinator extends ChangeNotifier {
       }
 
       // Auto-finalize if running in auto-detect mode and meeting has gone silent for 90s
-      if (_settings.autoDetectMeetings &&
+      if (_status == ListenerStatus.listening && _settings.autoDetectMeetings &&
           _lastSpeechTime != null &&
           DateTime.now().difference(_lastSpeechTime!).inSeconds >= 90 &&
           _liveSegments.isNotEmpty) {
-        await stopAndGenerateNotes(restartStandbyAfter: true);
+        unawaited(stopAndGenerateNotes(restartStandbyAfter: true));
       }
     });
   }
@@ -711,6 +710,30 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _documentQueue = Future.value();
+  String backgroundMessage = '';
+
+  void _documentProgress(String message) {
+    backgroundMessage = SecurityService.redactSensitiveText(message);
+    notifyListeners();
+  }
+
+  Future<MeetingRecord> _generateDocuments(Future<MeetingRecord> Function() work) {
+    final result = _documentQueue.then((_) async {
+      _documentProgress('Generating meeting documents…');
+      try {
+        final record = await work();
+        _documentProgress('Saved "${record.title}" in Meetings.');
+        return record;
+      } catch (error) {
+        _documentProgress('Document generation interrupted. $error');
+        rethrow;
+      }
+    });
+    _documentQueue = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
   Future<MeetingRecord?> stopAndGenerateNotes({
     bool restartStandbyAfter = false,
   }) async {
@@ -719,6 +742,7 @@ class MeetingCoordinator extends ChangeNotifier {
       return null;
     }
 
+    _drainingCapture = _status == ListenerStatus.listening;
     final wasStandbyOnly = _status == ListenerStatus.standbyAutoDetect;
     _status = ListenerStatus.processingNotes;
     _durationTimer?.cancel();
@@ -729,6 +753,7 @@ class MeetingCoordinator extends ChangeNotifier {
     await _audioSub?.cancel();
     _audioSub = null;
     await _chunkQueue;
+    _drainingCapture = false;
 
     if (wasStandbyOnly || _sessionStart == null) {
       _status = ListenerStatus.idle;
@@ -792,70 +817,56 @@ class MeetingCoordinator extends ChangeNotifier {
         ..addAll(segmentsCopy);
     }
 
-    final opts = _settings.buildDocOptions();
-    void setStageBanner(String msg) {
-      _statusBanner = SecurityService.redactSensitiveText(msg);
-      notifyListeners();
-    }
-
+    final settings = _settings;
+    final opts = settings.buildDocOptions();
     final draft = _draftFolder ??= await _storage.createDraftFolder(
-      startedAt, customRoot: _settings.customMeetingsRoot,
+      startedAt, customRoot: settings.customMeetingsRoot,
     );
-    late final MeetingAnalysisResult analysis;
+    late final String markdown;
     try {
       await _storage.writeIncrementalNotes(
         draft, startedAt: startedAt, segments: segmentsCopy,
-        noteMode: _settings.noteMode.name,
+        noteMode: settings.noteMode.name,
       );
-      final savedNotes = File(
+      markdown = await File(
         '${draft.path}${Platform.pathSeparator}${MeetingStorageService.fileFullNotes}',
-      );
-      analysis = await _llm.analyzeMeeting(
-        segmentsCopy, _settings, videoMode: isVideo,
-        sourceMarkdown: await savedNotes.readAsString(),
-        requireReview: segmentsCopy.isNotEmpty &&
-            _settings.llmBackend == LlmBackendMode.onDeviceLlm,
-        docOptions: opts, onStageProgress: setStageBanner,
-      );
+      ).readAsString();
     } catch (error) {
       _status = ListenerStatus.idle;
-      setStageBanner('Generation interrupted. Check the recording folder at ${draft.path}. $error');
+      _statusBanner = 'Could not save the transcript in ${draft.path}. $error';
+      notifyListeners();
       rethrow;
     }
-    final record = await _storage.saveFinalMeeting(
-      draftFolder: _draftFolder,
-      startedAt: startedAt,
-      endedAt: endedAt,
-      segments: segmentsCopy,
-      analysis: analysis,
-      speakers: speakers,
-      audioWavPath: wavPath,
-      customRoot: _settings.customMeetingsRoot,
-      noteMode: _settings.noteMode.name,
-      docOptions: opts,
-      onStageProgress: setStageBanner,
-    );
-
     _draftFolder = null;
     _sessionStart = null;
     _activeSegmentStart = null;
     _accumulatedElapsed = Duration.zero;
-    _currentRms = 0.0;
+    _currentRms = 0;
     _status = ListenerStatus.idle;
-    _statusBanner = isVideo
-        ? 'Saved Video Notes "${record.title}" (3 Markdown files)'
-        : 'Saved "${record.title}" (${record.speakers.length} speakers)';
-    if (!isVideo && record.speakers.isNotEmpty && record.segments.isNotEmpty) {
-      _pendingSpeakerReview = record;
-    }
-
-    await refreshMeetings();
+    _statusBanner = 'Transcript saved. Ready for another meeting.';
     notifyListeners();
-
-    if (restartStandbyAfter && _settings.autoDetectMeetings) {
-      await startListening(standbyAutoDetect: true);
+    final documents = _generateDocuments(() async {
+      final analysis = await _llm.analyzeMeeting(
+        segmentsCopy, settings, videoMode: isVideo, sourceMarkdown: markdown,
+        requireReview: segmentsCopy.isNotEmpty && settings.llmBackend == LlmBackendMode.onDeviceLlm,
+        docOptions: opts, onStageProgress: _documentProgress,
+      );
+      final record = await _storage.saveFinalMeeting(
+        draftFolder: draft, startedAt: startedAt, endedAt: endedAt,
+        segments: segmentsCopy, analysis: analysis, speakers: speakers,
+        audioWavPath: wavPath, customRoot: settings.customMeetingsRoot,
+        noteMode: settings.noteMode.name, docOptions: opts, onStageProgress: _documentProgress,
+      );
+      if (_status == ListenerStatus.idle && !isVideo && record.speakers.isNotEmpty) {
+        _pendingSpeakerReview = record;
+      }
+      await refreshMeetings();
+      return record;
+    });
+    if (restartStandbyAfter && settings.autoDetectMeetings) {
+      unawaited(startListening(standbyAutoDetect: true));
     }
-    return record;
+    return documents;
   }
 
   /// Imports an existing .wav recording (with voice speaker ID or speaker-free Video Mode).
@@ -913,45 +924,40 @@ class MeetingCoordinator extends ChangeNotifier {
               .reduce((a, b) => a > b ? a : b)
               .clamp(1, 86400);
 
-      _statusBanner = 'Summarizing & extracting important points...';
-      notifyListeners();
-
-      final opts = docOptions ?? _settings.buildDocOptions();
-      void setStageBanner(String msg) {
-        _statusBanner = SecurityService.redactSensitiveText(msg);
-        notifyListeners();
-      }
-
-      final analysis = await _llm.analyzeMeeting(
-        segments,
-        _settings,
-        videoMode: isVideo,
-        docOptions: opts,
-        onStageProgress: setStageBanner,
-      );
       final speakers = isVideo
           ? <String, SpeakerProfile>{}
           : _asr.diarizer.reclusterSegments(segments);
-      final record = await _storage.saveFinalMeeting(
-        draftFolder: null,
-        startedAt: now,
-        endedAt: now.add(Duration(seconds: maxOffsetSec)),
-        segments: segments,
-        analysis: analysis,
-        speakers: speakers,
-        customRoot: _settings.customMeetingsRoot,
-        noteMode: _settings.noteMode.name,
-        docOptions: opts,
-        onStageProgress: setStageBanner,
-      );
-      _statusBanner = 'Saved 4 files in "${record.folderName}"';
-      if (!isVideo && record.speakers.isNotEmpty && record.segments.isNotEmpty) {
-        _pendingSpeakerReview = record;
-      }
-      await refreshMeetings();
-      return record;
+      final settings = _settings;
+      final opts = docOptions ?? settings.buildDocOptions();
+      return _generateDocuments(() async {
+        final analysis = await _llm.analyzeMeeting(
+          segments,
+          settings,
+          videoMode: isVideo,
+          docOptions: opts,
+          onStageProgress: _documentProgress,
+        );
+        final record = await _storage.saveFinalMeeting(
+          draftFolder: null,
+          startedAt: now,
+          endedAt: now.add(Duration(seconds: maxOffsetSec)),
+          segments: segments,
+          analysis: analysis,
+          speakers: speakers,
+          customRoot: settings.customMeetingsRoot,
+          noteMode: settings.noteMode.name,
+          docOptions: opts,
+          onStageProgress: _documentProgress,
+        );
+        if (_status == ListenerStatus.idle && !isVideo && record.speakers.isNotEmpty) {
+          _pendingSpeakerReview = record;
+        }
+        await refreshMeetings();
+        return record;
+      });
     } finally {
       _status = ListenerStatus.idle;
+      _statusBanner = 'Ready for another meeting.';
       notifyListeners();
     }
   }
@@ -961,11 +967,8 @@ class MeetingCoordinator extends ChangeNotifier {
     String rawText, {
     DocGenOptions? docOptions,
   }) async {
-    _status = ListenerStatus.processingNotes;
-    _statusBanner = 'Analyzing transcript & generating 4 meeting files...';
-    notifyListeners();
-
-    try {
+    final settings = _settings;
+    return _generateDocuments(() async {
       final now = DateTime.now();
       final lines = rawText
           .split('\n')
@@ -976,17 +979,14 @@ class MeetingCoordinator extends ChangeNotifier {
           .map((l) => TranscriptSegment(timestamp: now, source: 'file', text: l))
           .toList();
 
-      final opts = docOptions ?? _settings.buildDocOptions();
-      void setStageBanner(String msg) {
-        _statusBanner = SecurityService.redactSensitiveText(msg);
-        notifyListeners();
-      }
+      final opts = docOptions ?? settings.buildDocOptions();
+
 
       final analysis = await _llm.analyzeMeeting(
         segments,
-        _settings,
+        settings,
         docOptions: opts,
-        onStageProgress: setStageBanner,
+        onStageProgress: _documentProgress,
       );
       final record = await _storage.saveFinalMeeting(
         draftFolder: null,
@@ -994,17 +994,13 @@ class MeetingCoordinator extends ChangeNotifier {
         endedAt: DateTime.now(),
         segments: segments,
         analysis: analysis,
-        customRoot: _settings.customMeetingsRoot,
+        customRoot: settings.customMeetingsRoot,
         docOptions: opts,
-        onStageProgress: setStageBanner,
+        onStageProgress: _documentProgress,
       );
-      _statusBanner = 'Saved 4 files in "${record.folderName}"';
       await refreshMeetings();
       return record;
-    } finally {
-      _status = ListenerStatus.idle;
-      notifyListeners();
-    }
+    });
   }
 
   /// Converts an uploaded Full Notes / Markdown file into a full folder with
@@ -1014,11 +1010,8 @@ class MeetingCoordinator extends ChangeNotifier {
     String? rawOverride,
     DocGenOptions? docOptions,
   }) async {
-    _status = ListenerStatus.processingNotes;
-    _statusBanner = 'Analyzing meeting notes...';
-    notifyListeners();
-
-    try {
+    final settings = _settings;
+    return _generateDocuments(() async {
       final now = DateTime.now();
       final raw = rawOverride ?? await File(filePath).readAsString();
       final parsed = MeetingStorageService.parseNotesMarkdownSegments(
@@ -1030,21 +1023,18 @@ class MeetingCoordinator extends ChangeNotifier {
       }
 
       final isVideo = parsed.noteMode == 'video';
-      final opts = docOptions ?? _settings.buildDocOptions();
-      void setStageBanner(String msg) {
-        _statusBanner = SecurityService.redactSensitiveText(msg);
-        notifyListeners();
-      }
+      final opts = docOptions ?? settings.buildDocOptions();
+
 
       final finalAnalysis = await _llm.analyzeMeeting(
         parsed.segments,
-        _settings,
+        settings,
         videoMode: isVideo,
         titleHint: parsed.titleHint,
         sourceMarkdown: raw,
         requireReview: docOptions != null,
         docOptions: opts,
-        onStageProgress: setStageBanner,
+        onStageProgress: _documentProgress,
       );
       final maxOffsetSec = parsed.segments.fold<int>(
         60,
@@ -1060,18 +1050,14 @@ class MeetingCoordinator extends ChangeNotifier {
         segments: parsed.segments,
         analysis: finalAnalysis,
         speakers: isVideo ? const {} : parsed.speakers,
-        customRoot: _settings.customMeetingsRoot,
+        customRoot: settings.customMeetingsRoot,
         noteMode: parsed.noteMode,
         docOptions: opts,
-        onStageProgress: setStageBanner,
+        onStageProgress: _documentProgress,
       );
-      _statusBanner = 'Created explaination.docx & visuals in "${record.folderName}"';
       await refreshMeetings();
       return record;
-    } finally {
-      _status = ListenerStatus.idle;
-      notifyListeners();
-    }
+    });
   }
 
   Future<MeetingRecord> applySpeakerUpdates(
