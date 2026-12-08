@@ -115,8 +115,9 @@ Future<MeetingAnalysisResult> enrichCombinationClass(
         !RegExp(
           r'distance|displacement|velocity field',
           caseSensitive: false,
-        ).hasMatch(passage))
+        ).hasMatch(passage)) {
       continue;
+    }
     topics.add(t);
   }
   return MeetingAnalysisResult.fromJson({
