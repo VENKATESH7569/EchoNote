@@ -237,11 +237,13 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
     _modelManager.customModelsRoot = _settings.customModelsRoot;
 
-    if (keysChanged) await _security.saveSecrets({
-      'nvidiaApiKey': _settings.nvidiaApiKey,
-      'geminiApiKey': _settings.geminiApiKey,
-      'groqApiKey': _settings.groqApiKey,
-    });
+    if (keysChanged) {
+      await _security.saveSecrets({
+        'nvidiaApiKey': updated.nvidiaApiKey,
+        'geminiApiKey': updated.geminiApiKey,
+        'groqApiKey': updated.groqApiKey,
+      });
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
