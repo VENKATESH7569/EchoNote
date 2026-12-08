@@ -647,10 +647,8 @@ class EchoNoteController(QObject):
                         )
                         for r in res
                     ]
-                    if diarize and segs:
-                        segs, speakers = asr.diarizer.recluster_session(segs)
-                    else:
-                        speakers = {} if is_video else asr.get_detected_speakers()
+                    # transcribe_samples already assigns and reclusters every recognized turn.
+                    speakers = asr.get_detected_speakers() if diarize else {}
                 del asr
                 progress("Generating selected notes and explanations...")
                 opts = settings.build_doc_options()
