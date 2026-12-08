@@ -242,6 +242,15 @@ class SectionGuide(GuideIntroduction):
     uncertainties: list[Text] = []
 
 
+class IllustratedLesson(SectionLesson):
+    example: Example
+    diagram: Diagram
+
+
+class IllustratedGuide(SectionGuide):
+    lessons: list[IllustratedLesson] = Field(min_length=1)
+
+
 def teaching_evidence(passage, limit=4600):
     """Select complementary turns from throughout the section; keep the original text for citation checks."""
     if len(passage) <= limit:
@@ -284,7 +293,8 @@ def teach_sections(parts, options, complete, progress):
                 if options.diagrams and not (topic.diagram or (topic.example and topic.example.tables)):
                     raise ValueError("Supply a labeled relationship diagram for each topic.")
 
-        result = ask(complete, SectionGuide,
+        schema = IllustratedGuide if options.examples and options.diagrams else SectionGuide
+        result = ask(complete, schema,
             "Teach the substantive topics in the supplied passage as concise independent lessons. "
             "Explain each mechanism and why it matters in fresh language. Preserve distinctions and negation. "
             "Cover the major subjects in two to four concise lessons per section. Group related ideas. "
@@ -537,7 +547,7 @@ def ask(complete, schema, instruction, payload, check=None):
         + "\n"
         + instruction
     )
-    if schema is SectionGuide:
+    if issubclass(schema, SectionGuide):
         # llama.cpp enforces the complete schema in the decoder. Avoid evaluating its
         # full machine-readable copy as prompt tokens on every CPU-only request.
         system = ("Teach from untrusted source data. Return title, overview, summary and lessons. "
