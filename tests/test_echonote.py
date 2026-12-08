@@ -1532,3 +1532,35 @@ def qapp():
     if app is None:
         app = QApplication(["echonote-test", "-platform", "offscreen"])
     return app
+
+def test_long_live_transcript_updates_without_rebuilding_rows(qapp, tmp_path):
+    from echonote.ui.speaker_widgets import LiveTranscriptView
+    from PySide6.QtCore import QObject
+    view = LiveTranscriptView(None)
+    segments = [TranscriptSegment("2026-12-08T12:00:00", "system", f"Turn {n}", offset_seconds=n)
+                for n in range(1000)]
+    view.set_segments(segments)
+    before = len(view.findChildren(QObject))
+    for n in range(1000, 1200):
+        segments.append(TranscriptSegment("2026-12-08T12:00:00", "system", f"Turn {n}", offset_seconds=n))
+        view.set_segments(segments)
+    qapp.processEvents()
+    assert view.model().rowCount() == 1200
+    assert "Turn 1199" in view.model().data(view.model().index(1199))
+    assert len(view.findChildren(QObject)) <= before + 4
+    storage = MeetingStorage()
+    now = datetime.now()
+    for batch in (segments[:456], segments[456:]):
+        storage.write_incremental_notes(tmp_path, now, batch, append=True)
+    text = (tmp_path / "01_Full_Meeting_Notes.md").read_text(encoding="utf8")
+    assert text.count("## Chronological Transcript") == 1
+    assert text.count("- **[") == len(segments)
+    view.close()
+
+
+def test_caption_tracks_keep_timestamps_and_reject_partial_tracks():
+    from echonote.media_extractor import caption_turns
+    events = {"events": [{"tStartMs": n * 1000, "dDurationMs": 1000,
+                          "segs": [{"utf8": "A concept"}]} for n in range(10)]}
+    assert caption_turns(events, 10) == [(float(i), "A concept") for i in range(10)]
+    assert caption_turns(events, 100) == []

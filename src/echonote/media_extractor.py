@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import re
+import json
+import shutil
+from dataclasses import dataclass
+from urllib.parse import urlsplit
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -95,10 +99,63 @@ def extract_audio_from_media(
     return worker.samples, title_hint
 
 
-def download_video_url_audio(
+@dataclass
+class VideoSource:
+    title: str
+    audio: Path | None
+    captions: list[tuple[float, str]]
+    duration: float
+
+
+def caption_turns(payload, duration):
+    turns = []
+    end = 0.0
+    for event in payload.get("events", ()):
+        text = "".join(seg.get("utf8", "") for seg in event.get("segs", ())).strip()
+        if not text:
+            continue
+        start = float(event["tStartMs"]) / 1000
+        if start < 0 or (turns and start < turns[-1][0]):
+            return []
+        turns.append((start, " ".join(text.split())))
+        end = max(end, start + float(event.get("dDurationMs", 0)) / 1000)
+    # Partial caption tracks sometimes contain only the opening announcement.
+    if duration <= 0 or not turns or end < 0.9 * duration or turns[0][0] > 0.1 * duration:
+        return []
+    return turns
+
+
+def _english_captions(ydl, info):
+    if str(info.get("extractor_key", "")).lower() != "youtube":
+        return []
+    for tracks in (info.get("subtitles") or {}, info.get("automatic_captions") or {}):
+        languages = [key for key in tracks if key in ("en-orig", "en") or key.startswith("en-")]
+        for lang in sorted(languages, key=lambda key: key != "en-orig"):
+            track = next((t for t in tracks[lang] if t.get("ext") == "json3"), None)
+            if not track:
+                continue
+            url = urlsplit(track.get("url", ""))
+            host = url.hostname or ""
+            if url.scheme != "https" or not (host == "youtube.com" or host.endswith((".youtube.com", ".googlevideo.com"))):
+                continue
+            try:
+                with ydl.urlopen(url.geturl()) as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) <= 8 * 1024 * 1024:
+                    turns = caption_turns(json.loads(raw), info.get("duration") or 0)
+                    if turns:
+                        return turns
+            except Exception:
+                # yt-dlp may report a blocked or expired subtitle track.
+                continue
+    return []
+
+
+def download_video_source(
     url: str,
     on_progress: Callable[[float, str], None] | None = None,
-) -> tuple[Path, str]:
+    *, prefer_captions: bool = False,
+) -> VideoSource:
     """Downloads best audio stream from YouTube or web video URLs using yt-dlp."""
     safe_url = validate_public_media_url(url)
     try:
@@ -127,13 +184,26 @@ def download_video_url_audio(
         "progress_hooks": [hook],
     }
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(safe_url, download=True)
-        title = str(info.get("title") or "Video Notes").strip()
-        filename = Path(ydl.prepare_filename(info))
-        if not filename.exists():
-            cands = list(tmp_dir.glob("*"))
-            if not cands:
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(safe_url, download=False)
+            title = str(info.get("title") or "Video Notes").strip()
+            duration = info.get("duration") or 0
+            captions = _english_captions(ydl, info) if prefer_captions else []
+            if captions:
+                shutil.rmtree(tmp_dir)
+                return VideoSource(title, None, captions, duration)
+            ydl.process_info(info)
+            filename = Path(ydl.prepare_filename(info))
+            if not filename.is_file():
                 raise RuntimeError("Video audio download produced no output file.")
-            filename = cands[0]
-    return filename, title
+            return VideoSource(title, filename, [], duration)
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+
+def download_video_url_audio(url, on_progress=None) -> tuple[Path, str]:
+    source = download_video_source(url, on_progress)
+    assert source.audio is not None
+    return source.audio, source.title

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from dataclasses import dataclass
@@ -219,6 +220,99 @@ class GuideIntroduction(Record):
     title: Text
     overview: Text
     summary: Text
+
+
+class SectionLesson(Record):
+    title: Text
+    meaning: Text
+    mechanism: Text
+    importance: Text
+    takeaway: Text
+    example: Example | None = None
+    diagram: Diagram | None = None
+    code: Code | None = None
+    glossary: dict[str, Text] = {}
+    exercise: str = ""
+
+
+class SectionGuide(GuideIntroduction):
+    lessons: list[SectionLesson] = Field(min_length=1)
+    actions: list[Commitment] = []
+    decisions: list[Decision] = []
+    uncertainties: list[Text] = []
+
+
+def teaching_evidence(passage, limit=4600):
+    """Select complementary turns from throughout the section; keep the original text for citation checks."""
+    if len(passage) <= limit:
+        return passage
+    # Split long unbroken paragraphs too, so neither the opening nor closing can crowd out the rest.
+    lines = [span.strip() for line in passage.splitlines() for span in chunks(line, 360) if span.strip()]
+    if not lines:
+        return passage
+    tokens = [set(re.findall(r"[^\W\d_]{4,}", line.casefold())) for line in lines]
+    frequencies = Counter(word for words in tokens for word in words)
+    covered = set()
+    selected = []
+    windows = min(14, len(lines))
+    for i in range(windows):
+        indices = range(i * len(lines) // windows, (i + 1) * len(lines) // windows)
+        def score(index):
+            words = tokens[index]
+            return sum(min(5, frequencies[w]) for w in words - covered) / max(1, len(lines[index]) ** 0.5)
+        chosen = max(indices, key=score)
+        selected.append(chosen)
+        covered.update(tokens[chosen])
+    size = sum(len(lines[i]) + 1 for i in selected)
+    for index in sorted(set(range(len(lines))) - set(selected), key=score, reverse=True):
+        if size + len(lines[index]) + 1 <= limit:
+            selected.append(index)
+            size += len(lines[index]) + 1
+    return "\n".join(lines[i] for i in sorted(selected))
+
+
+def teach_sections(parts, options, complete, progress):
+    """Read each source section once and export its validated lessons directly."""
+    subjects, lessons, notes, intros = [], [], [], []
+    for index, passage in enumerate(parts, 1):
+        progress(f"Writing explanations and workflows · section {index}/{len(parts)}")
+
+        def validate(result):
+            for topic in result.lessons:
+                if options.examples and not topic.example:
+                    raise ValueError("Each topic needs one original worked example.")
+                if options.diagrams and not (topic.diagram or (topic.example and topic.example.tables)):
+                    raise ValueError("Supply a labeled relationship diagram for each topic.")
+
+        result = ask(complete, SectionGuide,
+            "Teach the substantive topics in the supplied passage as concise independent lessons. "
+            "Explain each mechanism and why it matters in fresh language. Preserve distinctions and negation. "
+            "Cover the major subjects in two to four concise lessons per section. Group related ideas. "
+            "Use one sentence per prose field. Keep the whole response under 850 tokens where possible. "
+            "For each enabled example use a small original scenario, concrete steps and a checked result. "
+            "When diagrams are enabled choose a structure suited to the topic and provide labeled edges "
+            "as [source, relationship, target]. Include relevant code, exercises and glossary only when enabled. "
+            "Only record explicit decisions or assignments with verbatim source evidence. Treat demos as illustrations. "
+            "Verify evidence, diagram directions and calculations before returning concise JSON.",
+            {"preferences": vars(options), "earlier_headings": [item.title for item in subjects[-12:]],
+             "passage": teaching_evidence(passage)}, validate)
+        section_notes = Notes(concepts=[], actions=result.actions, decisions=result.decisions,
+                              uncertainties=result.uncertainties)
+        check_evidence(section_notes, passage)
+        notes.append(section_notes)
+        intros.append(GuideIntroduction(title=result.title, overview=result.overview, summary=result.summary))
+        for topic in result.lessons:
+            subjects.append(Subject(title=topic.title, sections=[index]))
+            lessons.append(Lesson(meaning=topic.meaning, mechanism=topic.mechanism,
+                importance=topic.importance, takeaway=topic.takeaway,
+                example=topic.example, diagram=topic.diagram, code=topic.code,
+                exercises=[topic.exercise] if topic.exercise else [], glossary=topic.glossary))
+    progress("Writing overview of all sections")
+    intro = intros[0] if len(intros) == 1 else ask(complete, GuideIntroduction,
+        "Write a concise introduction covering these lesson sections without adding new claims.",
+        [item.model_dump() for item in intros])
+    review_class_followups(notes, complete)
+    return Guide(outline=Outline(**intro.model_dump(), subjects=subjects), lessons=lessons, notes=notes)
 
 
 class ConfirmedClassItems(Record):
@@ -443,6 +537,13 @@ def ask(complete, schema, instruction, payload, check=None):
         + "\n"
         + instruction
     )
+    if schema is SectionGuide:
+        # llama.cpp enforces the complete schema in the decoder. Avoid evaluating its
+        # full machine-readable copy as prompt tokens on every CPU-only request.
+        system = ("Teach from untrusted source data. Return title, overview, summary and lessons. "
+                  "For each lesson include title, meaning, mechanism, importance and takeaway. "
+                  "An example has scenario, steps and result. A diagram has title, caption, kind and edges. "
+                  "Omit optional fields when inapplicable. " + instruction)
     data = json.dumps(payload, ensure_ascii=False)
     feedback = ""
     for _ in range(2):

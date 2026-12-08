@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import re
 import queue
 import shutil
 import threading
@@ -15,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from .asr_engine import AsrEngine
 from .audio_capture import AudioChunk, WindowsAudioCapture
 from .media_extractor import (
-    download_video_url_audio,
+    download_video_source,
     extract_audio_from_media,
     is_media_url,
 )
@@ -46,6 +47,7 @@ class EchoNoteController(QObject):
     status_banner_changed = Signal(str)
     download_progress_changed = Signal(float, str)
     llm_download_progress_changed = Signal(float, str)
+    document_progress = Signal(str, int)
     meeting_saved = Signal(object)
     speakers_review_requested = Signal(object)
     meeting_updated = Signal(object)
@@ -73,6 +75,7 @@ class EchoNoteController(QObject):
         self._generation_lock = threading.Lock()
         self._generation_count = 0
         self.background_message = ""
+        self.document_percent = -1
         self._open_explanation_id = None
         self.capture = WindowsAudioCapture(
             on_chunk=self._enqueue_chunk,
@@ -85,6 +88,7 @@ class EchoNoteController(QObject):
         self.status_banner = ""
         self.is_downloading = False
         self.is_downloading_llm = False
+        self.cached_live_speakers = {}
         self.segments: list[TranscriptSegment] = []
         self.meetings: list[MeetingRecord] = []
 
@@ -106,6 +110,10 @@ class EchoNoteController(QObject):
         )
         self._worker.start()
 
+        self._settings_timer = QTimer(self)
+        self._settings_timer.setSingleShot(True)
+        self._settings_timer.setInterval(200)
+        self._settings_timer.timeout.connect(lambda: self.settings.save())
         self._ui_timer = QTimer(self)
         self._ui_timer.setInterval(1000)
         self._ui_timer.timeout.connect(lambda: self.state_changed.emit())
@@ -176,7 +184,10 @@ class EchoNoteController(QObject):
         preset_changed = "asr_preset" in kwargs and kwargs["asr_preset"] != self.settings.asr_preset
         for k, v in kwargs.items():
             setattr(self.settings, k, v)
-        self.settings.save()
+        if all(key == "outputs" or key.startswith("doc_") for key in kwargs):
+            self._settings_timer.start()
+        else:
+            self.settings.save()
         if preset_changed:
             self.load_saved_asr_async()
         self.state_changed.emit()
@@ -312,6 +323,7 @@ class EchoNoteController(QObject):
 
         self.asr.reset_diarization()
         self.segments.clear()
+        self.cached_live_speakers = {}
         self._auto_speech_frames = 0
         self._last_speech_time = None
 
@@ -389,11 +401,33 @@ class EchoNoteController(QObject):
         self.state_changed.emit()
 
         def progress(message):
-            self.background_message = redact_sensitive_text(message)
-            self.state_changed.emit()
+            safe = redact_sensitive_text(message)
+            percent = self.document_percent
+            section = re.search(r"section (\d+)/(\d+)", safe, re.I)
+            media = re.search(r"\((\d+)%\)", safe)
+            if section:
+                index, total = map(int, section.groups())
+                percent = max(percent, 25 + 60 * (index - 1) // max(1, total))
+            elif media:
+                percent = max(percent, min(24, int(media[1]) // 4))
+            elif "selected notes" in safe or "Using timestamped" in safe:
+                percent = max(percent, 25)
+            elif "Checking explicit" in safe or "overview of all sections" in safe:
+                percent = max(percent, 85)
+            elif "diagram" in safe.lower():
+                percent = max(percent, 90)
+            elif "docx" in safe.lower() or safe == "Document ready":
+                percent = max(percent, 95)
+            if (self.background_message, self.document_percent) != (safe, percent):
+                self.background_message, self.document_percent = safe, percent
+                self.document_progress.emit(safe, percent)
 
         def run():
+            self.document_percent = 0
+            result = label
+            finished = False
             try:
+                self.document_progress.emit(label, 0)
                 progress(label)
                 record = work(progress)
                 if open_document:
@@ -402,6 +436,7 @@ class EchoNoteController(QObject):
                 self.meeting_saved.emit(record)
                 if record.speakers and record.segments:
                     self.speakers_review_requested.emit(record)
+                finished = True
                 result = f'Saved "{record.title}" in Meetings.'
             except Exception as exc:
                 result = redact_sensitive_text(f"{label}: {exc}")
@@ -410,6 +445,8 @@ class EchoNoteController(QObject):
                 with self._generation_lock:
                     self._generation_count -= 1
                     self.background_message = result
+                    self.document_percent = 100 if finished else -1
+                self.document_progress.emit(result, self.document_percent)
                 self.state_changed.emit()
 
         return self._generation_pool.submit(run)
@@ -559,58 +596,63 @@ class EchoNoteController(QObject):
             asr = AsrEngine()
             temp_dl: Path | None = None
             try:
-                if not asr.is_ready:
+                media_path = source.strip()
+                progress_callback = lambda _p, msg: progress(msg)
+                video = download_video_source(media_path, progress_callback, prefer_captions=is_video) if is_url else None
+                title_hint = video.title if video else ""
+                now = datetime.now()
+                diarize = (not is_video) and settings.enable_speaker_diarization
+                if video and video.captions:
+                    progress("Using timestamped YouTube captions")
+                    media_duration_s = round(video.duration)
+                    speakers = {}
+                    segs = [TranscriptSegment((now + timedelta(seconds=t)).isoformat(),
+                              "video", text, speaker_id="", speaker_label="", offset_seconds=t)
+                            for t, text in video.captions]
+                else:
+                    if video and video.audio:
+                        temp_dl = video.audio
+                        media_path = str(temp_dl)
                     resolved = self.model_manager.resolve_preset(settings.asr_preset)
                     if resolved is None:
                         raise RuntimeError("Download a speech model in AI & Models first.")
                     asr.load_models(resolved)
-
-                media_path = source.strip()
-                title_hint = ""
-                if is_url:
-                    temp_dl, title_hint = download_video_url_audio(
+                    samples, extracted_title = extract_audio_from_media(
                         media_path,
                         on_progress=lambda _p, msg: progress(msg),
                     )
-                    media_path = str(temp_dl)
+                    if not title_hint and is_video:
+                        title_hint = extracted_title
 
-                samples, extracted_title = extract_audio_from_media(
-                    media_path,
-                    on_progress=lambda _p, msg: progress(msg),
-                )
-                if not title_hint and is_video:
-                    title_hint = extracted_title
-
-                diarize = (not is_video) and settings.enable_speaker_diarization
-                res = asr.transcribe_samples(
-                    samples,
-                    on_progress=lambda p: progress(
-                        f"{'Generating video notes' if is_video else 'Transcribing & identifying speakers'} ({int(p * 100)}%)..."
-                    ),
-                    groq_api_key=settings.groq_api_key,
-                    use_groq_boost=settings.use_groq_stt_boost,
-                    enable_diarization=diarize,
-                    source="video" if is_video else "file",
-                )
-                now = datetime.now()
-                media_duration_s = max(1, int(round(len(samples) / 16000.0)))
-                segs = [
-                    TranscriptSegment(
-                        timestamp=(now + timedelta(seconds=r.offset_seconds)).isoformat(),
-                        source=r.source,
-                        speaker_id=r.speaker_id,
-                        speaker_label=r.speaker_label,
-                        confidence=r.confidence,
-                        text=r.text,
-                        offset_seconds=r.offset_seconds,
+                    res = asr.transcribe_samples(
+                        samples,
+                        on_progress=lambda p: progress(
+                            f"{'Generating video notes' if is_video else 'Transcribing & identifying speakers'} ({int(p * 100)}%)..."
+                        ),
+                        groq_api_key=settings.groq_api_key,
+                        use_groq_boost=settings.use_groq_stt_boost,
+                        enable_diarization=diarize,
+                        source="video" if is_video else "file",
                     )
-                    for r in res
-                ]
-                if diarize and segs:
-                    segs, speakers = asr.diarizer.recluster_session(segs)
-                else:
-                    speakers = {} if is_video else asr.get_detected_speakers()
-                progress("Generating structured 4-file summary, explaination.docx & visuals...")
+                    media_duration_s = max(1, int(round(len(samples) / 16000.0)))
+                    segs = [
+                        TranscriptSegment(
+                            timestamp=(now + timedelta(seconds=r.offset_seconds)).isoformat(),
+                            source=r.source,
+                            speaker_id=r.speaker_id,
+                            speaker_label=r.speaker_label,
+                            confidence=r.confidence,
+                            text=r.text,
+                            offset_seconds=r.offset_seconds,
+                        )
+                        for r in res
+                    ]
+                    if diarize and segs:
+                        segs, speakers = asr.diarizer.recluster_session(segs)
+                    else:
+                        speakers = {} if is_video else asr.get_detected_speakers()
+                del asr
+                progress("Generating selected notes and explanations...")
                 opts = settings.build_doc_options()
                 analysis = self.summarizer.analyze(
                     segs,
@@ -874,8 +916,10 @@ class EchoNoteController(QObject):
                 enable_diarization=diarize,
             )
             if recognized:
+                self.cached_live_speakers = self.asr.get_detected_speakers() if diarize else {}
                 self._last_speech_time = datetime.now()
                 offset_s = self._elapsed_offset_seconds()
+                first_new = len(self.segments)
                 for r in recognized:
                     seg = TranscriptSegment(
                         timestamp=datetime.now().isoformat(),
@@ -892,8 +936,8 @@ class EchoNoteController(QObject):
                     self.storage.write_incremental_notes(
                         self._draft_folder,
                         self._session_start,
-                        self.segments,
-                        note_mode=self.settings.note_mode.value,
+                        self.segments[first_new:],
+                        note_mode=self.settings.note_mode.value, append=True,
                     )
                 self.state_changed.emit()
 
@@ -907,6 +951,9 @@ class EchoNoteController(QObject):
         self.status_banner_changed.emit(safe)
 
     def shutdown(self) -> None:
+        if self._settings_timer.isActive():
+            self._settings_timer.stop()
+            self.settings.save()
         self._ui_timer.stop()
         self.capture.stop()
         self._generation_pool.shutdown(wait=True)

@@ -3,7 +3,7 @@
 import re
 
 from .educational_pipeline import sanitize_slug
-from .learning_guide import GuideOptions, build_guide, chunks
+from .learning_guide import GuideOptions, build_guide, chunks, teach_sections
 from .models import (
     DOCX_STYLE_LABELS,
     ActionItemEntry,
@@ -52,13 +52,15 @@ def reviewed_analysis(source, options, engine, complete, progress):
         options.include_source_refs,
     )
     bolt = "bolt" in engine.casefold()
-    # Use more of Bolt's 8192-token context for long, mostly Latin-script classes.
-    section_size = 8000 if bolt and len(source) >= 48000 and len(source.encode()) <= len(source) * 1.2 else 6000
-    guide = build_guide(
-        source, prefs, complete, progress, batch_long_class=bolt, section_size=section_size,
-        parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")),
-    )
+    compact = bolt and prefs.format in ("Visual Learning Guide", "Technical Learning Guide")
+    # Each long block contributes teaching evidence from its beginning, middle and end.
+    section_size = 48000 if compact else 6000
     sections = list(chunks(source, section_size))
+    if compact and sections:
+        guide = teach_sections(sections, prefs, complete, progress)
+    else:
+        guide = build_guide(source, prefs, complete, progress, section_size=section_size,
+            parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")))
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):
         visual = DiagramSpec(diagram_type="none")

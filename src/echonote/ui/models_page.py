@@ -340,7 +340,7 @@ class ModelsPage(QWidget):
 
         ctrl.download_progress_changed.connect(self._on_dl)
         ctrl.llm_download_progress_changed.connect(self._on_llm_dl)
-        ctrl.state_changed.connect(self._refresh)
+        ctrl.state_changed.connect(self._refresh_if_visible)
         self._refresh()
 
     def _on_dl(self, p: float, msg: str) -> None:
@@ -352,6 +352,14 @@ class ModelsPage(QWidget):
         self.llm_dl_bar.show()
         self.llm_dl_bar.setValue(int(p * 100))
         self.llm_desc.setText(msg)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh()
+
+    def _refresh_if_visible(self):
+        if self.isVisible():
+            self._refresh()
 
     def _refresh(self) -> None:
         preset = self.ctrl.settings.local_llm_preset

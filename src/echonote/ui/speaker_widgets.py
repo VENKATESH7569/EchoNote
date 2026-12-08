@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QDialog,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QListView,
     QVBoxLayout,
     QWidget,
 )
@@ -130,6 +131,57 @@ class TranscriptSegmentRow(QFrame):
             lambda: self.reassign_requested.emit(self.segment.segment_id, "__new__")
         )
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+
+class LiveTranscriptModel(QAbstractListModel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.rows = []
+        self.show_speakers = True
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return None
+        seg = self.rows[index.row()]
+        speaker = f"   {seg.speaker_label}" if self.show_speakers and seg.speaker_label else ""
+        return f"{seg.clock_str}{speaker}    {seg.text}"
+
+    def update_rows(self, segments, show_speakers):
+        count = len(self.rows)
+        if (count and count <= len(segments) and self.rows[-1] is segments[count - 1]
+                and show_speakers == self.show_speakers):
+            tail = segments[count:]
+            if tail:
+                self.beginInsertRows(QModelIndex(), count, count + len(tail) - 1)
+                self.rows.extend(tail)
+                self.endInsertRows()
+        else:
+            self.beginResetModel()
+            self.rows = list(segments)
+            self.show_speakers = show_speakers
+            self.endResetModel()
+
+
+class LiveTranscriptView(QListView):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.feed_model = LiveTranscriptModel(self)
+        self.setModel(self.feed_model)
+        self.setWordWrap(True)
+        self.setLayoutMode(QListView.LayoutMode.Batched)
+        self.setBatchSize(32)
+        self.setSpacing(4)
+        self.setAlternatingRowColors(True)
+
+    def set_segments(self, segments, *, show_speakers=True, **_):
+        bar = self.verticalScrollBar()
+        follow = bar.value() >= bar.maximum() - 1
+        self.feed_model.update_rows(segments, show_speakers)
+        if follow:
+            self.scrollToBottom()
 
 
 class TranscriptFeedWidget(QScrollArea):

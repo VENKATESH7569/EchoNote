@@ -77,13 +77,15 @@ class MeetingStorage:
         started_at: datetime,
         segments: list[TranscriptSegment],
         note_mode: str = "meeting",
+        *, append: bool = False,
     ) -> None:
         is_video = note_mode == "video"
-        lines = [
+        dest = folder / FILE_FULL
+        lines = [] if append and dest.exists() else [
             f"# {'Complete Video Notes (Live)' if is_video else 'Full Meeting Notes (Live Recording)'}",
             "",
             f"- **Date:** {started_at.strftime('%Y-%m-%d %H:%M')}",
-            f"- **Segments Captured:** {len(segments)}",
+            *([] if append else [f"- **Segments Captured:** {len(segments)}"]),
             "",
             "---",
             "",
@@ -95,7 +97,8 @@ class MeetingStorage:
                 lines.append(f"- **[{seg.clock_str}]** {seg.text}")
             else:
                 lines.append(f"- **[{seg.clock_str}] {seg.speaker_label}:** {seg.text}")
-        (folder / FILE_FULL).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with dest.open("a" if append else "w", encoding="utf-8") as output:
+            output.write("\n".join(lines) + "\n")
 
     @staticmethod
     def ensure_speaker_profiles(

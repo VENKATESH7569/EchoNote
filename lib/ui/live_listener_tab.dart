@@ -132,7 +132,13 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               }),
         ]),
         if (c.backgroundMessage.isNotEmpty)
-          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(c.backgroundMessage)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c.backgroundMessage),
+            if (c.documentPercent >= 0 && c.documentPercent < 100) ...[
+              Text('About ${100 - c.documentPercent}% remaining'),
+              LinearProgressIndicator(value: c.documentPercent / 100),
+            ],
+          ])),
         if (c.statusBanner.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

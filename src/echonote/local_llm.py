@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -39,7 +40,7 @@ class LocalLlamaServer:
 
             self._stop_locked()
             port = _free_port()
-            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform == "win32" else 0
             cmd = [
                 server_exe,
                 "-m",
@@ -50,6 +51,8 @@ class LocalLlamaServer:
                 str(port),
                 "-c",
                 "8192",
+                "--threads", str(min(4, max(1, (os.cpu_count() or 4) // 2))),
+                "--batch-size", "256",
                 "--parallel",
                 "1",
                 "-ngl",
@@ -95,7 +98,7 @@ class LocalLlamaServer:
                 json={
                     "model": Path(model_path).stem,
                     "temperature": 0.25,
-                    "max_tokens": 3000 if getattr(sys_prompt, "schema", {}).get("title") == "ClassroomBatch" else 1600,
+                    "max_tokens": 3000 if getattr(sys_prompt, "schema", {}).get("title") in ("ClassroomBatch", "SectionGuide") else 1600,
                     "stream": True,
                     "chat_template_kwargs": {"enable_thinking": False},
                     "response_format": {"type": "json_object", "schema": sys_prompt.schema}

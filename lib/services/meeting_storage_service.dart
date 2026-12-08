@@ -123,21 +123,24 @@ class MeetingStorageService {
     required DateTime startedAt,
     required List<TranscriptSegment> segments,
     String noteMode = 'meeting',
+    bool append = false,
   }) async {
     final isVideo = noteMode == 'video';
     final file = File('${folder.path}${Platform.pathSeparator}$fileFullNotes');
-    final buf = StringBuffer()
+    final buf = StringBuffer();
+    if (!append || !await file.exists()) {
+      buf
       ..writeln(isVideo
           ? '# Complete Video Notes (Live)'
           : '# Full Meeting Notes (Live Recording)')
       ..writeln()
       ..writeln('- **Date:** ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt)}')
-      ..writeln('- **Segments Captured:** ${segments.length}')
       ..writeln()
       ..writeln('---')
       ..writeln()
       ..writeln(isVideo ? '## Continuous Video Notes' : '## Chronological Transcript')
       ..writeln();
+    }
 
     for (final seg in segments) {
       final t = seg.clockLabel;
@@ -147,7 +150,7 @@ class MeetingStorageService {
         buf.writeln('- **[$t] ${seg.speakerLabel}:** ${seg.text}');
       }
     }
-    await file.writeAsString(buf.toString());
+    await file.writeAsString(buf.toString(), mode: append ? FileMode.append : FileMode.write);
   }
 
   /// Finalizes the meeting folder with a descriptive folder name derived from

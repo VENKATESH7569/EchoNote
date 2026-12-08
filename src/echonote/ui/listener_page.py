@@ -26,7 +26,7 @@ from ..media_extractor import MEDIA_FILE_FILTER
 from ..model_manager import ASR_PRESETS
 from ..models import AppMode, AudioCaptureMode, ListenerStatus
 from .doc_options_dialog import prompt_doc_options
-from .speaker_widgets import TranscriptFeedWidget
+from .speaker_widgets import LiveTranscriptView
 
 
 class ListenerPage(QWidget):
@@ -104,6 +104,9 @@ class ListenerPage(QWidget):
         status_col.addWidget(self.status_sub)
         self.background_status = CaptionLabel("", self.hero_card)
         status_col.addWidget(self.background_status)
+        self.job_bar = ProgressBar(self.hero_card)
+        self.job_bar.setRange(0, 100)
+        status_col.addWidget(self.job_bar)
         top_row.addLayout(status_col)
         top_row.addStretch(1)
         self.timer_label = TitleLabel("00:00:00", self.hero_card)
@@ -233,7 +236,7 @@ class ListenerPage(QWidget):
         tx_head.addWidget(self.spk_count_lbl)
         tx_lay.addLayout(tx_head)
 
-        self.transcript_feed = TranscriptFeedWidget(editable_speakers=False, parent=tx_card)
+        self.transcript_feed = LiveTranscriptView(tx_card)
         tx_lay.addWidget(self.transcript_feed, 1)
         root.addWidget(tx_card, 1)
 
@@ -253,6 +256,7 @@ class ListenerPage(QWidget):
         self.url_input.returnPressed.connect(self._import_video_url)
 
         ctrl.state_changed.connect(self.refresh)
+        ctrl.document_progress.connect(self._show_job)
         ctrl.rms_changed.connect(self._on_rms)
         ctrl.download_progress_changed.connect(self._on_dl_progress)
         ctrl.status_banner_changed.connect(lambda _: self.refresh())
@@ -320,9 +324,16 @@ class ListenerPage(QWidget):
         else:
             self.sender().setChecked(True)
 
+    def _show_job(self, message, percent):
+        active = 0 <= percent < 100
+        self.background_status.setText(f"{message}  ·  About {100-percent}% remaining" if active else message)
+        self.background_status.setVisible(bool(message))
+        self.job_bar.setVisible(active)
+        if active:
+            self.job_bar.setValue(percent)
+
     def refresh(self) -> None:
-        self.background_status.setText(self.ctrl.background_message)
-        self.background_status.setVisible(bool(self.ctrl.background_message))
+        self._show_job(self.ctrl.background_message, self.ctrl.document_percent)
         s = self.ctrl.settings
         st = self.ctrl.status
         is_video = s.note_mode == AppMode.VIDEO
@@ -433,7 +444,7 @@ class ListenerPage(QWidget):
             self.btn_pause.setIcon(FIF.PAUSE)
             self.btn_pause.setText("Pause Listening")
 
-        profiles = self.ctrl.live_speaker_profiles()
+        profiles = self.ctrl.cached_live_speakers
         if is_video:
             self.tx_title.setText("Live Video Notes (No Speaker Labels)")
             self.spk_count_lbl.setText("Video Note Mode")
@@ -444,7 +455,9 @@ class ListenerPage(QWidget):
                 f"{len(real_speakers)} speaker{'s' if len(real_speakers) != 1 else ''} detected"
             )
 
-        if len(self.ctrl.segments) != self._last_seg_count:
+        if (len(self.ctrl.segments) != self._last_seg_count or
+                (self.ctrl.segments and self.transcript_feed.feed_model.rows and
+                 self.ctrl.segments[0] is not self.transcript_feed.feed_model.rows[0])):
             self._last_seg_count = len(self.ctrl.segments)
             self.transcript_feed.set_segments(
                 self.ctrl.segments,

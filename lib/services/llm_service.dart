@@ -702,31 +702,46 @@ Return ONLY valid JSON matching:
     if (topicsSeed.isEmpty) return null;
     final lessons = <dynamic>[];
     final eData = <String,dynamic>{};
-    for (final topic in topicsSeed.toSet()) {
-      emitStage('Generating explanation · $topic');
-      final prompt = 'Teach only this topic in your own words: ${jsonEncode(topic)}. '
-          'Use the notes as evidence. Include an original illustrative example and select a '
-          'visual that explains this mechanism. Exclude classroom narration.\n<transcript>\n$windowed\n</transcript>';
+    final topics = topicsSeed.toSet().toList();
+    Future<bool> writeGroup(List<String> group) async {
+      final prompt = 'Teach each of these topics exactly once and use the supplied headings: ${jsonEncode(group)}. '
+          'Explain each mechanism in fresh words, give a concise worked example and a fitting visual. '
+          'Check diagram direction, example results and source support. Exclude classroom narration.\n'
+          '<transcript>\n$windowed\n</transcript>';
       final instructions = _buildStage3GuidePrompt(docOptions);
       var draft = _extractJsonMap(await completeFn(instructions, prompt));
-      if (draft == null) return null;
-      emitStage('Validating content · $topic');
+      bool coversTopics(dynamic items) {
+        if (items is! List || items.length != group.length) return false;
+        final names = items.whereType<Map>().map((t) => t['topic'].toString().trim().toLowerCase()).toSet();
+        return group.every((name) => names.contains(name.toLowerCase()));
+      }
+      if (!coversTopics(draft?['topicExplanations'])) return false;
       final review = _extractJsonMap(await completeFn(
-          'Audit this lesson against the evidence for accuracy, relevance, copied narration, diagram logic '
-          'and example calculations. Return JSON {"issues":[]} or specific corrections in issues.',
-          jsonEncode({'evidence': windowed, 'lesson': draft})));
-      if (review?['issues'] is! List) return null;
+          'Audit these lessons for factual errors, copied narration, diagram logic and example calculations. '
+          'Return JSON {"issues":[]} or specific corrections in issues.',
+          jsonEncode({'evidence': windowed, 'lessons': draft})));
+      if (review?['issues'] is! List) return false;
       if ((review!['issues'] as List).isNotEmpty) {
         draft = _extractJsonMap(await completeFn(instructions, jsonEncode({
           'task': prompt, 'draft': draft, 'corrections': review['issues']
         })));
+        if (!coversTopics(draft?['topicExplanations'])) return false;
       }
-      final generated = draft?['topicExplanations'];
-      if (generated is! List || generated.length != 1 || generated.single is! Map) return null;
-      lessons.add(generated.single);
+      lessons.addAll(draft!['topicExplanations'] as List);
       for (final key in ['glossary','practiceExercises','learningOutcomes']) {
-        final values = draft?[key];
+        final values = draft[key];
         if (values is List) (eData[key] ??= <dynamic>[]).addAll(values);
+      }
+      return true;
+    }
+    for (var index = 0; index < topics.length; index += 2) {
+      final group = topics.skip(index).take(2).toList();
+      emitStage('Generating topics ${index + 1}/${topics.length}');
+      if (!await writeGroup(group)) {
+        if (group.length == 1) return null;
+        for (final topic in group) {
+          if (!await writeGroup([topic])) return null;
+        }
       }
     }
     eData['topicExplanations'] = lessons;

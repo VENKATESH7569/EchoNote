@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+import 'dart:collection';
 import 'dart:async';
 import 'dart:io';
 
@@ -99,7 +101,7 @@ class MeetingCoordinator extends ChangeNotifier {
   ListenerStatus get status => _status;
   double get currentRms => _currentRms;
   DateTime? get sessionStart => _sessionStart;
-  List<TranscriptSegment> get liveSegments => List.unmodifiable(_liveSegments);
+  late final List<TranscriptSegment> liveSegments = UnmodifiableListView(_liveSegments);
   List<MeetingRecord> get meetings => List.unmodifiable(_meetings);
   List<String> get ollamaModels => List.unmodifiable(_ollamaModels);
   Map<AsrModelPreset, bool> get presetReadyMap => Map.unmodifiable(_presetReadyMap);
@@ -228,10 +230,14 @@ class MeetingCoordinator extends ChangeNotifier {
     final rootChanged = updated.customMeetingsRoot != _settings.customMeetingsRoot;
     final modelsRootChanged = updated.customModelsRoot != _settings.customModelsRoot;
     final presetChanged = updated.asrPreset != _settings.asrPreset;
+    final keysChanged = updated.nvidiaApiKey != _settings.nvidiaApiKey ||
+        updated.geminiApiKey != _settings.geminiApiKey || updated.groqApiKey != _settings.groqApiKey;
+    final trayChanged = updated.hideToTrayOnClose != _settings.hideToTrayOnClose;
     _settings = updated;
+    notifyListeners();
     _modelManager.customModelsRoot = _settings.customModelsRoot;
 
-    await _security.saveSecrets({
+    if (keysChanged) await _security.saveSecrets({
       'nvidiaApiKey': _settings.nvidiaApiKey,
       'geminiApiKey': _settings.geminiApiKey,
       'groqApiKey': _settings.groqApiKey,
@@ -244,7 +250,7 @@ class MeetingCoordinator extends ChangeNotifier {
           .copyWith(nvidiaApiKey: '', geminiApiKey: '', groqApiKey: '')
           .toJsonString(),
     );
-    await _platform.setHideOnClose(_settings.hideToTrayOnClose);
+    if (trayChanged) await _platform.setHideOnClose(_settings.hideToTrayOnClose);
 
     if (rootChanged) {
       final rootDir = await _storage.resolveMeetingsRoot(
@@ -651,6 +657,7 @@ class MeetingCoordinator extends ChangeNotifier {
         if (recognized.isNotEmpty) {
           _lastSpeechTime = DateTime.now();
           final elapsedSec = elapsedDuration.inMilliseconds / 1000.0;
+          final firstNew = _liveSegments.length;
           for (final seg in recognized) {
             _liveSegments.add(
               TranscriptSegment(
@@ -668,7 +675,7 @@ class MeetingCoordinator extends ChangeNotifier {
             await _storage.writeIncrementalNotes(
               _draftFolder!,
               startedAt: _sessionStart ?? DateTime.now(),
-              segments: _liveSegments,
+              segments: _liveSegments.sublist(firstNew), append: true,
               noteMode: _settings.noteMode.name,
             );
           }
@@ -712,20 +719,36 @@ class MeetingCoordinator extends ChangeNotifier {
 
   Future<void> _documentQueue = Future.value();
   String backgroundMessage = '';
+  int documentPercent = -1;
 
   void _documentProgress(String message) {
+    final match = RegExp(r'(?:section|topics?) (\d+)/(\d+)', caseSensitive: false).firstMatch(message);
+    if (match != null) {
+      final done = int.parse(match[1]!) - 1, total = int.parse(match[2]!);
+      final teaching = message.startsWith('Generating');
+      if (total > 0) documentPercent = max(documentPercent, (teaching ? 35 : 5) + (teaching ? 52 : 25) * done ~/ total);
+    } else if (message.contains('Identifying topics')) {
+      documentPercent = max(documentPercent, 30);
+    } else if (message.toLowerCase().contains('diagram')) {
+      documentPercent = max(documentPercent, 90);
+    } else if (message.contains('DOCX')) {
+      documentPercent = max(documentPercent, 95);
+    }
     backgroundMessage = SecurityService.redactSensitiveText(message);
     notifyListeners();
   }
 
   Future<MeetingRecord> _generateDocuments(Future<MeetingRecord> Function() work) {
     final result = _documentQueue.then((_) async {
+      documentPercent = 0;
       _documentProgress('Generating meeting documents…');
       try {
         final record = await work();
+        documentPercent = 100;
         _documentProgress('Saved "${record.title}" in Meetings.');
         return record;
       } catch (error) {
+        documentPercent = -1;
         _documentProgress('Document generation interrupted. $error');
         rethrow;
       }
