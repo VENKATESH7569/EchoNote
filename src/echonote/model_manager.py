@@ -71,6 +71,15 @@ LLM_PRESETS: dict[LocalLlmPreset, LocalLlmSpec] = {
         download_url="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF/resolve/main/NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf",
         file_name="NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf",
     ),
+    LocalLlmPreset.QWEN3_4B: LocalLlmSpec(
+        preset=LocalLlmPreset.QWEN3_4B,
+        display_name="Qwen3 4B Instruct 2507 (Q4_K_M)",
+        subtitle="Local 4B educator with a 1.5B topic planner (3.61 GB total).",
+        size_label="2.50 GB",
+        download_url="https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        file_name="Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        sha256="3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    ),
     LocalLlmPreset.QWEN25_15B: LocalLlmSpec(
         preset=LocalLlmPreset.QWEN25_15B,
         display_name="Qwen 2.5 1.5B Instruct (Q4_K_M)",
@@ -443,6 +452,8 @@ class ModelManager:
         preset: LocalLlmPreset,
         on_progress: Callable[[float, str], None] | None = None,
     ) -> str:
+        if preset == LocalLlmPreset.QWEN3_4B and not self.is_llm_ready(LocalLlmPreset.QWEN25_15B):
+            self.download_llm_preset(LocalLlmPreset.QWEN25_15B, on_progress)
         spec = LLM_PRESETS[preset]
         if sys.platform == "win32":
             self.ensure_llama_server(on_progress)

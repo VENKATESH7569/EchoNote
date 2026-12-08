@@ -55,8 +55,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Identify the step supplying the input table.",
+        "Preview the output of the transformation.",
+        "Verify downstream steps can still find the columns they reference."
+      ]
+    },
+    "coverage_cue": "applied steps?"
   },
   {
     "cue": "pivot tables?|excel v\\s*loo|vlookup",
@@ -97,7 +103,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "Identify the question and the grain of one record.",
+        "Choose a lookup, a grouped summary or a duplicate check.",
+        "Compare the result with the expected row count."
+      ]
     }
   },
   {
@@ -135,7 +146,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "Select the range that contains the condition.",
+        "Select the numeric measure with matching row positions.",
+        "Calculate the conditional total and check it against the qualifying rows."
+      ]
     }
   },
   {
@@ -169,8 +185,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Decide what one record represents.",
+        "Check whether the new data supplies additional records or new attributes.",
+        "Choose append for like records or merge for keyed attributes."
+      ]
+    },
+    "coverage_cue": "horizontal growth|vertical growth"
   },
   {
     "cue": "redundancy|store.*multiple tables|single table.*multiple tables",
@@ -228,7 +250,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "List the fields repeated with each order.",
+        "Move facts about a location into a keyed location table.",
+        "Retain the location key on each order and verify the relationship."
+      ]
     }
   },
   {
@@ -270,7 +297,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "Define which fields identify one business event.",
+        "Group or count records using that identity.",
+        "Inspect repeated records before removing any rows."
+      ]
     }
   },
   {
@@ -312,7 +344,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "Choose the attributes shared by the reports.",
+        "Create a single lookup with one row per key.",
+        "Connect each report to that lookup and verify the matches."
+      ]
     }
   },
   {
@@ -371,8 +408,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Identify attributes repeated across transaction rows.",
+        "Separate shared attributes into a keyed lookup.",
+        "Decide whether a reporting table should bring them back together for reading."
+      ]
+    },
+    "coverage_cue": "\\b(?:de)?normalization\\b"
   },
   {
     "cue": "metadata",
@@ -411,7 +454,12 @@
             ]
           }
         ]
-      }
+      },
+      "steps": [
+        "Inspect column names and types in each input.",
+        "Align corresponding fields and normalize key types.",
+        "Preview the result and investigate missing or mismatched values."
+      ]
     }
   },
   {
@@ -470,8 +518,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Check what one row represents in each source.",
+        "Align the columns by name, then append the input tables.",
+        "Reconcile the result with the sum of the input row counts."
+      ]
+    },
+    "coverage_cue": "\\bappend(?:ing|ed)?\\b"
   },
   {
     "cue": "disable the load|disable.*loading|hiding.*table|hide.*table",
@@ -512,8 +566,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Identify which queries serve only as intermediate inputs.",
+        "Disable load for staging queries that should stay out of the model.",
+        "Refresh dependent queries and confirm the required output remains available."
+      ]
+    },
+    "coverage_cue": "disable the load|hide.{0,12}table"
   },
   {
     "cue": "dependen[ct]|dependent on",
@@ -563,8 +623,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Open the query dependency view.",
+        "Trace downstream queries that consume the proposed source.",
+        "Redirect or remove dependencies before deleting the source."
+      ]
+    },
+    "coverage_cue": "query dependenc|dependent quer"
   },
   {
     "cue": "folder connection|files in a folder",
@@ -622,8 +688,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Filter the folder listing to the intended files.",
+        "Apply the same transformation to each file.",
+        "Combine the records and reconcile row counts by source file."
+      ]
+    },
+    "coverage_cue": "folder connection|files in a folder"
   },
   {
     "cue": "sample (?:file|data)|transform sample",
@@ -664,8 +736,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Select a representative sample file.",
+        "Configure the shared transformations against its structure.",
+        "Test the generated transformation on a file with a different or missing field."
+      ]
+    },
+    "coverage_cue": "transform sample|sample file|(?:combin|append).{0,120}sample data"
   },
   {
     "cue": "vlookup|v\\s*loo|exact match.{0,20}excel",
@@ -702,8 +780,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Choose a lookup key and the field to return.",
+        "Search for an exact match.",
+        "Inspect unmatched keys and check for multiple possible matches."
+      ]
+    },
+    "coverage_cue": "\\bv\\s*lookup\\b|exact match.{0,20}excel"
   },
   {
     "cue": "\\bmerg(?:e|ing|ed)\\b",
@@ -756,8 +840,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Select the matching columns with compatible types.",
+        "Merge with the join kind that preserves the required orders.",
+        "Expand the lookup fields and check whether duplicate matches multiplied records."
+      ]
+    },
+    "coverage_cue": "\\bmerg(?:e|ing|ed)\\b"
   },
   {
     "cue": "common column|index column",
@@ -793,8 +883,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "Define the business identity of a record.",
+        "Test whether a single column uniquely identifies it.",
+        "If needed, select multiple key columns in matching order on both inputs."
+      ]
+    },
+    "coverage_cue": "composite key|common column"
   },
   {
     "cue": "anti.?left|left anti|anti.?right|right anti|inner join",
@@ -927,8 +1023,14 @@
             ]
           }
         ]
-      }
-    }
+      },
+      "steps": [
+        "List the keys present in each input.",
+        "Choose the join kind based on which unmatched rows should survive.",
+        "Check matched pairs, unmatched rows and multiplicity."
+      ]
+    },
+    "coverage_cue": "left anti|right anti|inner join|anti.left"
   },
   {
     "cue": "similar to sql|sql joint|sql join",
@@ -968,6 +1070,487 @@
               ]
             ]
           }
+        ]
+      },
+      "steps": [
+        "Identify the two source relations and their keys.",
+        "Translate the merge into a JOIN with an explicit ON condition.",
+        "Compare the returned records and treatment of unmatched keys."
+      ]
+    },
+    "coverage_cue": "\\bsql joint?s?\\b"
+  },
+  {
+    "title": "Why refresh leaves the source intact",
+    "cue": "\\bwrite[ -]?back\\b",
+    "coverage_cue": "\\bwrite[ -]?back\\b",
+    "lesson": {
+      "meaning": "A read-only import builds a result from the source. Editing query steps changes that result.",
+      "mechanism": "On refresh, the connector reads the current source and evaluates the stored transformations. Removing a column from the query excludes it from the result without issuing a delete against the workbook.",
+      "importance": "Refreshing will pick up subsequent source edits. A query result is not an archival copy.",
+      "takeaway": "Cost remains available in the source for other reports.",
+      "steps": [
+        "Read the order sheet.",
+        "Keep only the Order ID field.",
+        "Refresh and compare the query result with the sheet."
+      ],
+      "mistakes": [
+        "Refreshing will pick up subsequent source edits. A query result is not an archival copy."
+      ],
+      "exercises": [
+        "Predict what changes when a new order is added to the source."
+      ],
+      "example": {
+        "scenario": "An order sheet has Order ID and Cost. The report should show only the identifier.",
+        "steps": [
+          "Read the order sheet.",
+          "Keep only the Order ID field.",
+          "Refresh and compare the query result with the sheet."
+        ],
+        "result": "Cost remains available in the source for other reports.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Location",
+              "Fields after refresh"
+            ],
+            "rows": [
+              [
+                "Source sheet",
+                "Order ID, Cost"
+              ],
+              [
+                "Query output",
+                "Order ID"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Why refresh leaves the source intact",
+        "caption": "On refresh, the connector reads the current source and evaluates the stored transformations. Removing a column from the query excludes it from the result without issuing a delete against the workbook.",
+        "edges": [
+          [
+            "Read workbook",
+            "then",
+            "Select fields"
+          ],
+          [
+            "Select fields",
+            "then",
+            "Load result"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Edit a query in the Advanced Editor",
+    "cue": "\\badvanced editor\\b",
+    "coverage_cue": "\\badvanced editor\\b",
+    "lesson": {
+      "meaning": "The Advanced Editor shows the M expression defining the complete query.",
+      "mechanism": "A let expression names intermediate values. The expression following in chooses the value returned. A later step that refers to a removed name cannot evaluate.",
+      "importance": "Changing a step name alone can break later references.",
+      "takeaway": "The downstream result now contains both fields.",
+      "steps": [
+        "Identify the step that selects the desired columns.",
+        "Edit its column list while preserving the step name.",
+        "Verify the final step still refers to a defined value."
+      ],
+      "mistakes": [
+        "Changing a step name alone can break later references."
+      ],
+      "exercises": [
+        "Trace which step supplies the final value for a query."
+      ],
+      "example": {
+        "scenario": "A query originally retains only ID. The report also needs Date, already present upstream.",
+        "steps": [
+          "Identify the step that selects the desired columns.",
+          "Edit its column list while preserving the step name.",
+          "Verify the final step still refers to a defined value."
+        ],
+        "result": "The downstream result now contains both fields.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Selected columns",
+              "Visible result"
+            ],
+            "rows": [
+              [
+                "ID",
+                "A7"
+              ],
+              [
+                "ID, Date",
+                "A7, 3 May"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Edit a query in the Advanced Editor",
+        "caption": "A let expression names intermediate values. The expression following in chooses the value returned. A later step that refers to a removed name cannot evaluate.",
+        "edges": [
+          [
+            "Inspect dependency",
+            "then",
+            "Edit selection"
+          ],
+          [
+            "Edit selection",
+            "then",
+            "Evaluate result"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Profile a column before cleaning it",
+    "cue": "column profil|data quality|column quality",
+    "coverage_cue": "column profil|data quality|column quality",
+    "lesson": {
+      "meaning": "Column profiling counts valid, empty and erroneous values within the rows examined.",
+      "mechanism": "The preview can profile only an initial sample. A type error beyond that sample can appear when the entire dataset is evaluated.",
+      "importance": "An empty field and a failed conversion have different meanings.",
+      "takeaway": "The sample appears clean while the full scan finds the invalid date.",
+      "steps": [
+        "Set the expected column type.",
+        "Compare the preview scope with the entire dataset.",
+        "Inspect the flagged records before deciding how to handle them."
+      ],
+      "mistakes": [
+        "An empty field and a failed conversion have different meanings."
+      ],
+      "exercises": [
+        "Explain how a clean preview can coexist with a failed refresh."
+      ],
+      "example": {
+        "scenario": "A 1,200-row file contains one invalid date in row 1,150.",
+        "steps": [
+          "Set the expected column type.",
+          "Compare the preview scope with the entire dataset.",
+          "Inspect the flagged records before deciding how to handle them."
+        ],
+        "result": "The sample appears clean while the full scan finds the invalid date.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Rows profiled",
+              "Errors found"
+            ],
+            "rows": [
+              [
+                "First 1,000",
+                "0"
+              ],
+              [
+                "Entire 1,200",
+                "1"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Profile a column before cleaning it",
+        "caption": "The preview can profile only an initial sample. A type error beyond that sample can appear when the entire dataset is evaluated.",
+        "edges": [
+          [
+            "Set type",
+            "then",
+            "Choose scope"
+          ],
+          [
+            "Choose scope",
+            "then",
+            "Inspect counts"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Isolate conversion errors for investigation",
+    "cue": "\\bkeep errors\\b|\\btype mismatch\\b",
+    "coverage_cue": "\\bkeep errors\\b|\\btype mismatch\\b",
+    "lesson": {
+      "meaning": "A conversion error records a failed attempt to interpret a value as the requested type.",
+      "mechanism": "Changing text to a number evaluates each cell. A diagnostic branch can retain rows with errors, while the reporting branch applies a separately chosen correction.",
+      "importance": "Replacing every error with zero changes totals and conceals missing information.",
+      "takeaway": "One row remains for investigation. The valid amount is 24.",
+      "steps": [
+        "Duplicate or branch from the step before error removal.",
+        "Convert the field and keep rows with errors in the diagnostic query.",
+        "Inspect the original value and document the correction."
+      ],
+      "mistakes": [
+        "Replacing every error with zero changes totals and conceals missing information."
+      ],
+      "exercises": [
+        "Choose a handling rule for a blank amount and an invalid date."
+      ],
+      "example": {
+        "scenario": "Two amount strings are 24 and TBD. Convert them to whole numbers.",
+        "steps": [
+          "Duplicate or branch from the step before error removal.",
+          "Convert the field and keep rows with errors in the diagnostic query.",
+          "Inspect the original value and document the correction."
+        ],
+        "result": "One row remains for investigation. The valid amount is 24.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Input",
+              "Conversion",
+              "Diagnostic output"
+            ],
+            "rows": [
+              [
+                "24",
+                "24",
+                "Excluded"
+              ],
+              [
+                "TBD",
+                "Error",
+                "Retained"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Isolate conversion errors for investigation",
+        "caption": "Changing text to a number evaluates each cell. A diagnostic branch can retain rows with errors, while the reporting branch applies a separately chosen correction.",
+        "edges": [
+          [
+            "Read values",
+            "then",
+            "Attempt conversion"
+          ],
+          [
+            "Attempt conversion",
+            "then",
+            "Retain failed rows"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Sort rows with a tie-breaker",
+    "cue": "\\bsorting\\b|\\bsort the rows\\b",
+    "coverage_cue": "\\bsorting\\b|\\bsort the rows\\b",
+    "lesson": {
+      "meaning": "Sorting orders records by one or more chosen values.",
+      "mechanism": "The first key determines the main order. A second key resolves equal first-key values. Sorting a large dataset can require substantial work if the source cannot perform the sort.",
+      "importance": "A later operation may change row order. Apply ordering where the consumer requires it.",
+      "takeaway": "A precedes B because the amounts tie and A sorts first.",
+      "steps": [
+        "Choose the field that defines priority.",
+        "Add a stable second key for ties.",
+        "Verify the first records after applying the sort."
+      ],
+      "mistakes": [
+        "A later operation may change row order. Apply ordering where the consumer requires it."
+      ],
+      "exercises": [
+        "Predict the order if C changes to amount 35."
+      ],
+      "example": {
+        "scenario": "Orders B and A both have amount 30. C has amount 12.",
+        "steps": [
+          "Choose the field that defines priority.",
+          "Add a stable second key for ties.",
+          "Verify the first records after applying the sort."
+        ],
+        "result": "A precedes B because the amounts tie and A sorts first.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Sort keys",
+              "Order returned"
+            ],
+            "rows": [
+              [
+                "Amount descending, ID ascending",
+                "A, B, C"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Sort rows with a tie-breaker",
+        "caption": "The first key determines the main order. A second key resolves equal first-key values. Sorting a large dataset can require substantial work if the source cannot perform the sort.",
+        "edges": [
+          [
+            "Choose priority",
+            "then",
+            "Resolve ties"
+          ],
+          [
+            "Resolve ties",
+            "then",
+            "Read ordered rows"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Split a delimited field into rows",
+    "cue": "split.{0,35}(?:delimiter|into rows)|by delimiter",
+    "coverage_cue": "split.{0,35}(?:delimiter|into rows)|by delimiter",
+    "lesson": {
+      "meaning": "Splitting into rows turns each member of a delimited field into its own record.",
+      "mechanism": "The delimiter identifies boundaries in one value. In row mode the other columns repeat for each member, preserving the relationship to the parent record.",
+      "importance": "An order-level amount repeats on each child row. Summing it directly can double-count sales.",
+      "takeaway": "Two input orders produce three order-product rows.",
+      "steps": [
+        "Choose the list field and its delimiter.",
+        "Select split into rows and trim whitespace.",
+        "Count the resulting records per parent."
+      ],
+      "mistakes": [
+        "An order-level amount repeats on each child row. Summing it directly can double-count sales."
+      ],
+      "exercises": [
+        "Predict the row count if order B lists bag, pad."
+      ],
+      "example": {
+        "scenario": "Order A lists pen, book. Order B lists bag.",
+        "steps": [
+          "Choose the list field and its delimiter.",
+          "Select split into rows and trim whitespace.",
+          "Count the resulting records per parent."
+        ],
+        "result": "Two input orders produce three order-product rows.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Order",
+              "Product after split"
+            ],
+            "rows": [
+              [
+                "A",
+                "pen"
+              ],
+              [
+                "A",
+                "book"
+              ],
+              [
+                "B",
+                "bag"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Split a delimited field into rows",
+        "caption": "The delimiter identifies boundaries in one value. In row mode the other columns repeat for each member, preserving the relationship to the parent record.",
+        "edges": [
+          [
+            "Read order list",
+            "then",
+            "Split members"
+          ],
+          [
+            "Split members",
+            "then",
+            "Repeat parent ID"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Group rows and compute an aggregate",
+    "cue": "\\bgroup by\\b|\\bgrouping column",
+    "coverage_cue": "\\bgroup by\\b|\\bgrouping column",
+    "lesson": {
+      "meaning": "Grouping combines rows that have the same key values and calculates a result for each group.",
+      "mechanism": "An aggregate consumes the member rows in each group. Adding another grouping column changes which rows count as members and can change the number of output rows.",
+      "importance": "Grouping by order ID as well as region would produce a finer-grained result.",
+      "takeaway": "Three sales produce two region rows, and the totals reconcile to 25.",
+      "steps": [
+        "Select the fields defining one output row.",
+        "Choose the numeric measure and its aggregate.",
+        "Reconcile grouped totals to the original total."
+      ],
+      "mistakes": [
+        "Grouping by order ID as well as region would produce a finer-grained result."
+      ],
+      "exercises": [
+        "Calculate the mean for each region and explain why the two means cannot simply be added."
+      ],
+      "example": {
+        "scenario": "East has sales of 8 and 12. West has a sale of 5.",
+        "steps": [
+          "Select the fields defining one output row.",
+          "Choose the numeric measure and its aggregate.",
+          "Reconcile grouped totals to the original total."
+        ],
+        "result": "Three sales produce two region rows, and the totals reconcile to 25.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Region",
+              "Members",
+              "Sum"
+            ],
+            "rows": [
+              [
+                "East",
+                "8, 12",
+                "20"
+              ],
+              [
+                "West",
+                "5",
+                "5"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Group rows and compute an aggregate",
+        "caption": "An aggregate consumes the member rows in each group. Adding another grouping column changes which rows count as members and can change the number of output rows.",
+        "edges": [
+          [
+            "Assign group keys",
+            "then",
+            "Collect members"
+          ],
+          [
+            "Collect members",
+            "then",
+            "Calculate total"
+          ]
         ]
       }
     }

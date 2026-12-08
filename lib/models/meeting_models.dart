@@ -47,6 +47,7 @@ enum AsrModelPreset {
 enum LocalLlmPreset {
   nemotronBoltE4B,
   nemotron3Nano4B,
+  qwen3FourB,
   qwen25OneHalfB,
   qwen25HalfB,
 }
@@ -1029,7 +1030,7 @@ class EchoNoteSettings {
     this.asrPreset = AsrModelPreset.parakeetTdtV2,
     this.useGroqSttBoost = false,
     this.enableSpeakerDiarization = true,
-    this.localLlmPreset = LocalLlmPreset.nemotron3Nano4B,
+    this.localLlmPreset = LocalLlmPreset.qwen3FourB,
     this.llmBackend = LlmBackendMode.auto,
     this.ollamaUrl = 'http://localhost:11434',
     this.ollamaModel = 'llama3.2:latest',
@@ -1251,7 +1252,7 @@ class EchoNoteSettings {
           ? LocalLlmPreset.nemotron3Nano4B
           : LocalLlmPreset.values.firstWhere(
               (e) => e.name == rawLlmPreset,
-              orElse: () => LocalLlmPreset.nemotron3Nano4B,
+              orElse: () => LocalLlmPreset.qwen3FourB,
             ),
       llmBackend: LlmBackendMode.values.firstWhere(
         (e) => e.name == json['llmBackend'],

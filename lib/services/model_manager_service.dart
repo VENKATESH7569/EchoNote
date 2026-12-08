@@ -194,6 +194,14 @@ class ModelManagerService {
           'https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF/resolve/main/NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf',
       fileName: 'NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf',
     ),
+    LocalLlmPreset.qwen3FourB: LocalLlmSpec(
+      preset: LocalLlmPreset.qwen3FourB,
+      displayName: 'Qwen3 4B Instruct 2507 (Q4_K_M)',
+      subtitle: 'Local 4B educator with a 1.5B topic planner (3.61 GB total).',
+      approxSizeLabel: '2.50 GB',
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+      fileName: 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+    ),
     LocalLlmPreset.qwen25OneHalfB: LocalLlmSpec(
       preset: LocalLlmPreset.qwen25OneHalfB,
       displayName: 'Qwen 2.5 1.5B Instruct (Q4_K_M)',
@@ -565,6 +573,10 @@ class ModelManagerService {
     LocalLlmPreset preset, {
     required void Function(double progress, String status) onProgress,
   }) async {
+    if (preset == LocalLlmPreset.qwen3FourB &&
+        await resolveLlmModelPath(LocalLlmPreset.qwen25OneHalfB) == null) {
+      await downloadLlmPreset(LocalLlmPreset.qwen25OneHalfB, onProgress: onProgress);
+    }
     final root = await getModelsRoot();
     final llmDir = Directory('${root.path}${Platform.pathSeparator}llm');
     if (!await llmDir.exists()) {

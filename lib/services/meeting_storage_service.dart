@@ -8,7 +8,6 @@ import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
 import 'educational_pipeline.dart' show correctTranscriptTurns;
 import 'docx_exporter.dart';
-import 'query_study.dart';
 
 class MeetingStorageService {
   static const String fileFullNotes = '01_Full_Meeting_Notes.md';
@@ -179,10 +178,6 @@ class MeetingStorageService {
             ))
         .withPresetDefaults();
 
-    if (outputs.contains('explanation') && opts.includeExamples && opts.includeDiagrams &&
-        (opts.style == DocxStylePreset.visualGuide || opts.style == DocxStylePreset.technicalGuide)) {
-      analysis = await enrichCombinationClass(segments, analysis);
-    }
     final root = await resolveMeetingsRoot(customRoot: customRoot);
     final isVideo = noteMode == 'video';
     final resolvedSpeakers = isVideo

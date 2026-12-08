@@ -71,6 +71,7 @@ class LocalLlmPreset(str, Enum):
     NEMOTRON_BOLT_E4B = "nemotronBoltE4B"
     NEMOTRON_3_NANO_4B = "nemotron3Nano4B"
     NEMOTRON_4_MINI_4B = "nemotron3Nano4B"  # backward-compatible alias
+    QWEN3_4B = "qwen3FourB"
     QWEN25_15B = "qwen25OneHalfB"
     QWEN25_05B = "qwen25HalfB"
 
@@ -296,6 +297,8 @@ class TopicExplanation:
     educational_notes: list[str] = field(default_factory=list)
     related_topics: list[str] = field(default_factory=list)
     diagram_spec: DiagramSpec | None = None
+    technical_corrections: list[str] = field(default_factory=list)
+    source_lines: dict[str, str] = field(default_factory=dict)
 
 
     @classmethod
@@ -348,6 +351,8 @@ class TopicExplanation:
             best_practices=[str(b) for b in (data.get("best_practices") or [])],
             key_takeaway=str(data.get("key_takeaway", "")),
             code_examples=codes,
+            source_lines=dict(data.get("source_lines") or {}),
+            technical_corrections=[str(c) for c in data.get("technical_corrections") or []],
             meeting_facts=[str(f) for f in (data.get("meeting_facts") or [])],
             educational_notes=[str(n) for n in (data.get("educational_notes") or [])],
             related_topics=[str(r) for r in (data.get("related_topics") or [])],
@@ -484,7 +489,7 @@ class EchoNoteSettings:
     use_groq_stt_boost: bool = False
     enable_speaker_diarization: bool = True
     hidden_meeting_folders: list[str] = field(default_factory=list)
-    local_llm_preset: LocalLlmPreset = LocalLlmPreset.NEMOTRON_BOLT_E4B
+    local_llm_preset: LocalLlmPreset = LocalLlmPreset.QWEN3_4B
     llm_backend: LlmBackendMode = LlmBackendMode.AUTO
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
@@ -557,7 +562,7 @@ class EchoNoteSettings:
             return cls()
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            raw_local_llm = str(data.get("local_llm_preset", LocalLlmPreset.NEMOTRON_BOLT_E4B.value))
+            raw_local_llm = str(data.get("local_llm_preset", LocalLlmPreset.QWEN3_4B.value))
             if raw_local_llm in ("nemotron4Mini4B", ""):
                 raw_local_llm = LocalLlmPreset.NEMOTRON_3_NANO_4B.value
             raw_nvidia_model = str(data.get("nvidia_model", "nvidia/nemotron-3-ultra-550b-a55b")).strip()

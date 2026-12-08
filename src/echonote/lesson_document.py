@@ -42,6 +42,7 @@ def write_lessons(path, analysis, images, options):
     doc.core_properties.title = analysis.meeting_title
 
     def section(title, paragraphs):
+        paragraphs = [p for p in paragraphs if p and p.strip()]
         if paragraphs:
             doc.add_heading(title, 2)
             for paragraph in paragraphs:
@@ -85,14 +86,19 @@ def write_lessons(path, analysis, images, options):
         table(["Section", "Topic"], index_rows, widths=[0.8, 5.9])
     for i, topic in enumerate(analysis.topic_explanations):
         h = doc.add_heading(f"{i + 1}. {topic.topic}", 1)
-        h.paragraph_format.page_break_before = i == 0
+        h.paragraph_format.page_break_before = i == 0 and len(index_rows) > 1
         doc.add_paragraph(topic.simple_meaning)
+        section("Subtopics", topic.subtopics)
         section(
             "Why it matters", [topic.why_it_matters] if topic.why_it_matters and topic.why_it_matters != topic.expected_result else []
         )
+        section("Technical clarification", topic.technical_corrections)
         section("How it works", [topic.how_speaker_explained])
         for number, step in enumerate(topic.workflow_steps, 1):
             doc.add_paragraph(f"{number}.  {step}")
+        if options.include_diagrams and topic.diagram_spec and topic.diagram_spec.diagram_type in {"process", "dependency", "decision", "hierarchy"}:
+            if i >= len(images) or not images[i][0].is_file() or images[i][0].suffix.lower() != ".png":
+                raise ValueError(f"The diagram for {topic.topic} could not be included in Word.")
         if options.include_diagrams and i < len(images):
             image, caption = images[i]
             if image.is_file() and image.suffix.lower() == ".png":
@@ -146,6 +152,10 @@ def write_lessons(path, analysis, images, options):
         section("Best practices", topic.best_practices)
         if topic.key_takeaway not in (topic.how_speaker_explained, topic.expected_result):
             section("Key takeaway", [topic.key_takeaway])
+        if options.include_exercises:
+            section("Interview questions and answers", topic.educational_notes)
+        if options.include_source_refs:
+            section("Evidence from the meeting", topic.meeting_facts)
         if options.include_source_refs and topic.timestamp_range:
             doc.add_paragraph(
                 "Class notes  ·  " + topic.timestamp_range, style="Caption"
@@ -173,6 +183,15 @@ def write_lessons(path, analysis, images, options):
         tmp = Path(f.name)
     try:
         doc.save(tmp)
+        exported = Document(tmp)
+        expected = [f"{i}. {t.topic}" for i, t in enumerate(analysis.topic_explanations, 1)]
+        actual = [p.text for p in exported.paragraphs if p.style.name == "Heading 1"]
+        if actual != expected:
+            raise ValueError("Word guide failed the topic completeness check.")
+        for picture in exported.inline_shapes:
+            rel = picture._inline.graphic.graphicData.pic.blipFill.blip.embed
+            if not exported.part.related_parts[rel].blob:
+                raise ValueError("Word guide contains an empty illustration.")
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)

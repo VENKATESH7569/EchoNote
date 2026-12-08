@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import lru_cache
+from hashlib import sha256
 from typing import Callable
 
 import requests
@@ -43,8 +45,12 @@ class SummarizerService:
         self._nlp = NlpSummarizer()
         self._model_manager = model_manager or ModelManager()
         self._local_llm = LocalLlamaServer()
+        # Retain successful local passes for retries during this application session.
+        self._local_checkpoints = lru_cache(maxsize=2)(lambda source_hash, engine: {})
+
 
     def shutdown(self) -> None:
+        self._local_checkpoints.cache_clear()
         self._local_llm.stop()
 
     @staticmethod
@@ -123,10 +129,14 @@ class SummarizerService:
                         break
             if gguf:
                 spec_name = LLM_PRESETS[chosen_preset].display_name
-                backends.append((
-                    f"On-Device {spec_name}",
-                    lambda sys, usr, s=srv, g=gguf: self._local_llm.complete(s, g, sys, usr),
-                ))
+                def local_completion(system, user):
+                    return self._local_llm.complete(srv, gguf, system, user)
+                if chosen_preset == LocalLlmPreset.QWEN3_4B:
+                    planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
+                    if planner:
+                        local_completion.plan_topics = lambda system, user: self._local_llm.complete(
+                            srv, planner, system, user)
+                backends.append((f"On-Device {spec_name}", local_completion))
 
         def add_nvidia_nim() -> None:
             key = settings.nvidia_api_key.strip()
@@ -170,10 +180,13 @@ class SummarizerService:
         failures = []
         for label, fn in backends:
             try:
-                return reviewed_analysis(source_markdown or transcript, opts, label, fn, emit_stage)
+                source = source_markdown or transcript
+                if label.startswith("On-Device "):
+                    fn.checked_responses = self._local_checkpoints(sha256(source.encode()).digest(), label)
+                return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))
-        if require_review:
+        if failures or require_review or settings.llm_backend == LlmBackendMode.ON_DEVICE_LLM:
             raise GuideError(failures[-1] if failures else
                              "Install an on-device language model or select a configured AI provider to generate lessons.")
         return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint,

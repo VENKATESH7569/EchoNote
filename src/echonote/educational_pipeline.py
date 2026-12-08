@@ -228,6 +228,12 @@ _CONTEXT_STT_REPAIRS: list[tuple[re.Pattern[str], str, re.Pattern[str], str]] = 
         re.compile(r"\b(?:power\s+query|advanced\s+editor|let|in|table\.|script)\b", re.IGNORECASE),
         "M language context",
     ),
+    (
+        re.compile(r"\b(?:an? |the )encode(?= (?:will|in the background))", re.I),
+        "the M code",
+        re.compile(r"\b(?:power query function|applied steps?)\b", re.I),
+        "Power Query M expression context",
+    ),
     # Software / Cloud / Database context
     (
         re.compile(r"\b(?:kube\s+control|cube\s+control)\b", re.IGNORECASE),

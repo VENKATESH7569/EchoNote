@@ -189,14 +189,12 @@ def validate_png_file(path: Path) -> bool:
         img = QImage(str(path))
         if img.isNull() or img.width() < 400 or img.height() < 200:
             return False
-        # Sample grid of pixels across canvas to reject blank images
-        colors: set[int] = set()
-        for sy in range(16, img.height() - 16, max(24, img.height() // 12)):
-            for sx in range(16, img.width() - 16, max(24, img.width() // 16)):
-                colors.add(img.pixel(sx, sy))
-                if len(colors) >= 6:
-                    return True
-        return len(colors) >= 4
+        # Downsampling integrates thin strokes and glyphs that a sparse point
+        # grid can miss, especially in lightly colored decision trees.
+        from PySide6.QtCore import Qt
+        preview = img.scaled(64, 48, Qt.AspectRatioMode.IgnoreAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+        return len({preview.pixel(x, y) for y in range(48) for x in range(64)}) >= 4
     except Exception:
         return False
 

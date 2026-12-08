@@ -455,8 +455,8 @@ class DocxExporter {
                 '${i + 1}',
                 topics[i].topic,
                 topics[i].subtopics.isNotEmpty
-                    ? topics[i].subtopics.take(3).join(', ')
-                    : 'Core workflow',
+                    ? topics[i].subtopics.join(', ')
+                    : '',
                 topics[i].keyTakeaway.isNotEmpty
                     ? topics[i].keyTakeaway
                     : (topics[i].simpleMeaning.length > 95
@@ -478,6 +478,9 @@ class DocxExporter {
       for (var i = 0; i < topics.length; i++) {
         final te = topics[i];
         bodyParts.write(_pText('${i + 1}. ${te.topic}', style: 'Heading2'));
+        if (opts.includeSourceRefs && te.timestampRange.isNotEmpty) {
+          bodyParts.write(_pText(te.timestampRange, boldPrefix: 'Class notes: '));
+        }
         if (te.relatedTopics.isNotEmpty) {
           bodyParts.write(
             _pText(
@@ -798,7 +801,30 @@ class DocxExporter {
       await outFile.parent.create(recursive: true);
     }
     final encoded = ZipEncoder().encode(archive);
-    await outFile.writeAsBytes(encoded);
+    final decoded = ZipDecoder().decodeBytes(encoded, verify: true);
+    final documentPart = decoded.findFile('word/document.xml');
+    if (documentPart == null) throw StateError('Missing Word document body.');
+    final body = utf8.decode(documentPart.content as List<int>);
+    if (showDeepTopics) {
+      for (var i = 0; i < topics.length; i++) {
+        if (!body.contains(_pText('${i + 1}. ${topics[i].topic}', style: 'Heading2'))) {
+          throw StateError('Missing topic in Word export: ${topics[i].topic}');
+        }
+      }
+    }
+    for (final entry in mediaEntries) {
+      if (decoded.findFile('word/${entry.target}') == null) {
+        throw StateError('Missing illustration in Word export.');
+      }
+    }
+    final temporary = await outFile.parent.createTemp('echonote-docx-');
+    try {
+      final staged = File('${temporary.path}${Platform.pathSeparator}guide.docx');
+      await staged.writeAsBytes(encoded, flush: true);
+      await staged.rename(outFile.path);
+    } finally {
+      await temporary.delete(recursive: true);
+    }
     return outFile;
   }
 }

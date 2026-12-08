@@ -3,29 +3,38 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../models/meeting_models.dart';
+import 'educational_pipeline.dart' show tokenize;
 
-/// Add worked lessons only when the recording provides evidence for that topic.
-Future<MeetingAnalysisResult> enrichCombinationClass(
-  List<TranscriptSegment> turns,
-  MeetingAnalysisResult analysis,
-) async {
-  final passage = turns.map((s) => s.text).join('\n');
-  if (![
+bool isCombinationClass(String passage) => [
     r'\bpower\s*(?:bi|query)\b',
     r'\bappend\w*',
     r'\bmerg(?:e|ing)',
-  ].every((cue) => RegExp(cue, caseSensitive: false).hasMatch(passage))) {
-    return analysis;
-  }
-  final catalog = jsonDecode(
-    await rootBundle.loadString('src/echonote/query_lessons.json'),
-  ) as List;
-  final topics = <TopicExplanation>[];
-  final exercises = <String>{};
-  for (final entry in catalog.cast<Map<String, dynamic>>()) {
+  ].every((cue) => RegExp(cue, caseSensitive: false).hasMatch(passage));
+
+/// Rank worked examples against the source lines of this chapter only.
+Future<List<Map<String, dynamic>>> loadStudyReferences() async {
+  final raw = await rootBundle.loadString('src/echonote/query_lessons.json');
+  return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+}
+
+List<Map<String,dynamic>> chapterReferences(List<Map<String,dynamic>> library, List<String> lines) {
+  final vocabulary = tokenize(lines.join(' ')).toSet();
+  final matches = <({double score, Map<String,dynamic> entry})>[];
+  for (final entry in library) {
+    final title = entry['title'] as String;
     final cue = RegExp(entry['cue'] as String, caseSensitive: false);
-    final matches = turns.where((s) => cue.hasMatch(s.text));
-    if (matches.isEmpty) continue;
+    final hits = lines.where(cue.hasMatch).length;
+    final material = entry['lesson'] as Map;
+    final shared = tokenize('$title ${material["meaning"]}').toSet().intersection(vocabulary);
+    if (hits > 0 && shared.length >= 4) {
+      matches.add((score: hits.clamp(0,4) + .35 * shared.length, entry:entry));
+    }
+  }
+  matches.sort((a,b) => b.score.compareTo(a.score));
+  return matches.take(4).map((m) => m.entry).toList();
+}
+
+TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestamp) {
     final lesson = entry['lesson'] as Map<String, dynamic>;
     final example = lesson['example'] as Map<String, dynamic>;
     final tables = example['tables'] as List;
@@ -37,10 +46,10 @@ Future<MeetingAnalysisResult> enrichCombinationClass(
     final labels = {
       for (final link in links) ...[link.first as String, link.last as String],
     };
-    topics.add(
-      TopicExplanation(
+    return TopicExplanation(
         topic: title,
-        timestampRange: matches.first.clockLabel,
+        timestampRange: timestamp,
+        workflowSteps: (lesson['steps'] as List).cast<String>(),
         simpleMeaning: lesson['meaning'] as String,
         howSpeakerExplained: lesson['mechanism'] as String,
         realExample: example['scenario'] as String,
@@ -70,8 +79,29 @@ Future<MeetingAnalysisResult> enrichCombinationClass(
               DiagramEdge(src: link.first, dst: link.last, label: link[1]),
           ],
         ),
-      ),
-    );
+      );
+}
+
+/// Add worked lessons only when the recording provides evidence for that topic.
+Future<MeetingAnalysisResult> enrichCombinationClass(
+  List<TranscriptSegment> turns,
+  MeetingAnalysisResult analysis,
+) async {
+  final passage = turns.map((s) => s.text).join('\n');
+  if (!isCombinationClass(passage)) {
+    return analysis;
+  }
+  final catalog = jsonDecode(
+    await rootBundle.loadString('src/echonote/query_lessons.json'),
+  ) as List;
+  final topics = <TopicExplanation>[];
+  final exercises = <String>{};
+  for (final entry in catalog.cast<Map<String, dynamic>>()) {
+    final cue = RegExp(entry['cue'] as String, caseSensitive: false);
+    final matches = turns.where((s) => cue.hasMatch(s.text));
+    if (matches.isEmpty) continue;
+    topics.add(referenceExplanation(entry, matches.first.clockLabel));
+    final lesson = entry['lesson'] as Map;
     exercises.addAll((lesson['exercises'] as List? ?? []).cast<String>());
   }
   if (topics.length < 4) return analysis;

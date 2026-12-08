@@ -405,9 +405,14 @@ class EchoNoteController(QObject):
             percent = self.document_percent
             section = re.search(r"section (\d+)/(\d+)", safe, re.I)
             media = re.search(r"\((\d+)%\)", safe)
-            if section:
+            topic = re.search(r"topic (\d+)/(\d+)", safe, re.I)
+            if topic:
+                index, total = map(int, topic.groups())
+                percent = max(percent, 58 + 31 * (index - 1) // max(1, total))
+            elif section:
                 index, total = map(int, section.groups())
-                percent = max(percent, 25 + 60 * (index - 1) // max(1, total))
+                start, span = (45, 13) if "Auditing" in safe else (25, 20)
+                percent = max(percent, start + span * (index - 1) // max(1, total))
             elif media:
                 percent = max(percent, min(24, int(media[1]) // 4))
             elif "selected notes" in safe or "Using timestamped" in safe:

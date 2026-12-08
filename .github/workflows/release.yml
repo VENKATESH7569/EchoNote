@@ -45,7 +45,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=7
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=8
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -53,7 +53,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --build-name="$CLEAN_VER" --build-number=7
+          flutter build apk --release --build-name="$CLEAN_VER" --build-number=8
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -137,7 +137,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build macos --release --build-name="$CLEAN_VER" --build-number=7
+          flutter build macos --release --build-name="$CLEAN_VER" --build-number=8
       - name: Sign & Package versioned macOS DMG and ZIP
         env:
           APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
@@ -167,7 +167,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=7
+          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=8
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="$RELEASE_VERSION"
@@ -226,7 +226,7 @@ jobs:
           - **Zero-Friction Auto-Selected & Auto-Downloaded Top Models**: Automatically selects and downloads **NVIDIA Parakeet TDT 0.6B v2** + **Silero VAD** + **NVIDIA NeMo TitaNet-Large (97 MB)** + **NVIDIA Nemotron 3 Nano 4B (GGUF)** on first launch, and connects **NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b`)** via NVIDIA NIM with no model picker clutter.
           - **Class notes and Word guides**: Stop & Save writes the full transcript before generating topic explanations, worked examples and diagrams. Open a saved Markdown transcript to generate another guide. The Windows edition batches long classes with Bolt and separates explicit follow-ups from suggested practice.
           - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment) and speaker-free continuous **4-file Video Notes** with elapsed playback timestamps (`MM:SS` / `HH:MM:SS`).
-          - **On-device explanations**: Select NVIDIA Nemotron 3.5 Bolt E4B for offline lessons on hardware with sufficient memory. Smaller model options and optional cloud providers are available in Settings.
+          - **On-device explanations**: The default local configuration uses Qwen2.5 1.5B for topic planning and Qwen3 4B for additional explanations. The app downloads both models on first setup. Long Power Query guides combine timestamped evidence with worked examples and editable workflows.
           - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
 
           ### Verified SHA-256 Checksums (`EchoNote-__VER__-SHA256SUMS.txt`)

@@ -232,6 +232,12 @@ final List<_SttRepairRule> _contextSttRepairs = [
     contextLabel: 'M language context',
   ),
   _SttRepairRule(
+    pattern: RegExp(r'\b(?:an? |the )encode(?= (?:will|in the background))', caseSensitive: false),
+    replacement: 'the M code',
+    contextCue: RegExp(r'\b(?:power query function|applied steps?)\b', caseSensitive: false),
+    contextLabel: 'Power Query M expression context',
+  ),
+  _SttRepairRule(
     pattern: RegExp(r'\b(?:kube\s+control|cube\s+control)\b', caseSensitive: false),
     replacement: 'kubectl',
     contextCue: RegExp(r'\b(?:kubernetes|cluster|pod|namespace|deploy|container|yaml)\b', caseSensitive: false),
@@ -412,6 +418,44 @@ List<String> dedupeList(List<String> items, {double threshold = 0.68}) {
     }
   }
   return out;
+}
+
+/// Select diverse evidence across chronological windows, preserving original line IDs.
+Map<int, String> indexTeachingTurns(List<String> lines, {int budget = 5300}) {
+  final turns = <({int id, String text, Set<String> terms})>[];
+  final seen = <String>{};
+  final prefix = RegExp(r'^\s*(?:-\s*)?(?:\*\*)?\[[\d:]+\]\s*(?:[^:]{0,40}:\*\*\s*)?');
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i].replaceFirst(prefix, '').trim();
+    if (line.isEmpty || line.startsWith('#') || !seen.add(line.toLowerCase())) continue;
+    for (var start = 0; start < line.length; start += 300) {
+      final text = line.substring(start, min(start + 300, line.length));
+      final terms = tokenize(text).toSet();
+      if (terms.isNotEmpty) turns.add((id: i + 1, text: text, terms: terms));
+    }
+  }
+  final selected = <int, String>{};
+  final covered = <String>{};
+  final windows = min(24, turns.length);
+  for (var pass = 0; pass < 3; pass++) {
+    for (var w = 0; w < windows; w++) {
+      var best = -1;
+      var high = -1.0;
+      for (var j = w * turns.length ~/ windows; j < (w + 1) * turns.length ~/ windows; j++) {
+        final t = turns[j];
+        if (selected.containsKey(t.id) || t.text.length + 8 > budget) continue;
+        final score = t.terms.difference(covered).length / sqrt(t.text.length + 30);
+        if (score > high) { best = j; high = score; }
+      }
+      if (best >= 0) {
+        final t = turns[best];
+        selected[t.id] = t.text;
+        covered.addAll(t.terms);
+        budget -= t.text.length + 8;
+      }
+    }
+  }
+  return Map.fromEntries(selected.entries.toList()..sort((a,b) => a.key.compareTo(b.key)));
 }
 
 List<String> chunkTranscriptLines(

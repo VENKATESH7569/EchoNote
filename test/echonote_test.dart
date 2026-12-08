@@ -98,7 +98,7 @@ class _FakeModelManager extends ModelManagerService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('class export embeds the shared join comparison and its workflow', () async {
+  test('class export preserves the analyzed topics without injecting subject-pack lessons', () async {
     final tmp = await Directory.systemTemp.createTemp('echonote-study');
     addTearDown(() => tmp.delete(recursive: true));
     final start = DateTime(2026, 12, 8);
@@ -113,16 +113,18 @@ void main() {
       source: 'system',
       text: e.value,
     )).toList();
+    final analyzed = NlpSummarizerService().analyze(turns);
     final record = await MeetingStorageService().saveFinalMeeting(
       draftFolder: null, customRoot: tmp.path, startedAt: start,
       endedAt: start.add(const Duration(minutes: 4)), segments: turns,
-      analysis: NlpSummarizerService().analyze(turns),
+      analysis: analyzed,
     );
     final archive = ZipDecoder().decodeBytes(await File(record.explanationPath).readAsBytes());
     final xml = utf8.decode(archive.findFile('word/document.xml')!.content as List<int>);
-    expect(xml, contains('Six join kinds with the same two inputs'));
-    expect(xml, contains('Which input keys survive?'));
-    expect(xml, contains('Right anti'));
+    expect(xml, isNot(contains('Six join kinds with the same two inputs')));
+    for (final lesson in analyzed.topicExplanations) {
+      expect(xml, contains(lesson.topic.replaceAll('&', '&amp;')));
+    }
     expect(archive.files.any((f) => f.name.startsWith('word/media/')), isTrue);
   });
   group('NlpSummarizerService', () {
@@ -1064,7 +1066,7 @@ void main() {
 
       expect(find.byType(RadioGroup<AsrModelPreset>), findsNothing);
       expect(find.byType(RadioGroup<LocalLlmPreset>), findsNothing);
-      expect(find.textContaining('Nemotron 3'), findsWidgets);
+      expect(find.textContaining('Qwen3 4B'), findsWidgets);
       expect(find.textContaining('Parakeet TDT'), findsWidgets);
 
       await tester.runAsync(() async {
@@ -1200,7 +1202,7 @@ void main() {
         await coord.initialize();
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(spyMgr.downloadedAsrPresets, contains(AsrModelPreset.parakeetTdtV2));
-        expect(spyMgr.downloadedLlmPresets, contains(LocalLlmPreset.nemotron3Nano4B));
+        expect(spyMgr.downloadedLlmPresets, contains(LocalLlmPreset.qwen3FourB));
 
         final notesFile = File('${tmp.path}${Platform.pathSeparator}01_Full_Meeting_Notes.md');
         await notesFile.writeAsString('''

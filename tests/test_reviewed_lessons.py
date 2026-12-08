@@ -140,6 +140,8 @@ def test_reviewed_lessons_repair_and_export(tmp_path):
     seen = []
     lesson = dict(
         meaning="A split shipment delivers one order in separate parcels.",
+        exercises=["Assign a tracking number to each of two parcels."],
+        interview_questions=["Can a single order have two tracking numbers? Yes, when two parcels are dispatched."],
         importance="Customers can receive items that are ready first.",
         mechanism="The warehouse assigns each available item to a dispatch.",
         takeaway="One order can have several tracking numbers.",
@@ -198,6 +200,8 @@ def test_reviewed_lessons_repair_and_export(tmp_path):
                     subjects=[dict(title="Tracking split shipments", sections=[1, 2])],
                 )
             )
+        if kind == "CoverageAudit":
+            return json.dumps({"entries": [{"topic": "Tracking split shipments", "source_lines": [1]}]})
         if kind == "Lesson":
             return json.dumps(lesson)
         if kind == "RevisionVerdict":
@@ -373,3 +377,74 @@ def test_combination_class_uses_worked_rows_and_local_topic_evidence():
     assert appendix.example.tables[0].rows[-1][:2] == ["Right anti", "C"]
     assert appendix.diagram and len(appendix.diagram.edges) == 4
     assert all("folder" not in s.title.lower() for s in guide.outline.subjects)
+
+@pytest.mark.parametrize("headings,turns", [
+    (("Dispatch tracking", "Return authorization"), ("A parcel has its own tracking number.", "Each return needs authorization.")),
+    (("Water transport", "Stomatal closure"), ("Water moves through xylem.", "Guard cells can close the pore.")),
+    (("Release tagging", "Rollback criteria"), ("A tag identifies a release commit.", "Roll back when the error rate doubles.")),
+])
+def test_coverage_audit_recovers_an_omitted_discussion(headings, turns):
+    from echonote.learning_guide import Concept, Notes, Outline, Subject, audit_topic_coverage
+
+    first, omitted = headings
+    lines = [f"[00:12] A: {turns[0]}", f"[12:48] B: {turns[1]}"]
+    outline = Outline(title=first, overview=first, summary=first,
+                      subjects=[Subject(title=first, sections=[1])])
+    notes = Notes(concepts=[Concept(fact=turns[0], source_line=1)], actions=[], decisions=[], uncertainties=[])
+    attempts = []
+    def complete(prompt, payload):
+        attempts.append(json.loads(payload))
+        return json.dumps({"entries": [
+            {"topic": first, "source_lines": [1]},
+            {"topic": omitted, "source_lines": [3 if len(attempts) == 1 else 2]},
+        ]})
+    audit_topic_coverage(outline, ["\n".join(lines)], [notes], complete, lambda _: None)
+    assert len(attempts) == 2
+    assert outline.subjects[1].source_lines == {2: lines[1]}
+    assert [(s.title, s.evidence) for s in outline.subjects] == [(first, [lines[0]]), (omitted, [lines[1]])]
+
+def test_exact_worked_arithmetic_rejects_impossible_results():
+    from pydantic import ValidationError
+    from echonote.learning_guide import Calculation
+
+    assert Calculation(left="0.1", operation="+", right="0.2", result="0.3").result == "0.3"
+    for right, result in [("0", "0"), ("4", "4"), ("NaN", "2")]:
+        with pytest.raises(ValidationError):
+            Calculation(left="8", operation="/", right=right, result=result)
+
+def test_retry_reuses_only_validated_passes():
+    from echonote.learning_guide import CoverageAudit, ask
+
+    calls = []
+    def complete(prompt, payload):
+        calls.append(payload)
+        return '{}' if len(calls) == 1 else '{"entries":[]}'
+    complete.checked_responses = {}
+    args = (complete, CoverageAudit, "audit coverage", {"current": "one"})
+    assert ask(*args).entries == []
+    assert ask(*args).entries == []
+    assert len(calls) == 2
+    ask(complete, CoverageAudit, "audit coverage", {"current": "two"})
+    assert len(calls) == 3
+
+def test_indexed_guide_keeps_late_evidence_and_original_line_numbers():
+    from echonote.indexed_guide import index_turns, teach_indexed
+    from echonote.learning_guide import GuideOptions
+
+    text = "# Class\n" + "\n".join(
+        f"- **[01:{i:02}] Speaker:** The parcel has status event {i}." for i in range(45)
+    ) + "\n- **[44:04] Speaker:** Return authorization is required before the refund."
+    evidence = index_turns(text)
+    assert evidence[-1][0] == 47
+    assert "Return authorization" in evidence[-1][1]
+    def complete(prompt, payload):
+        if prompt.schema["title"] == "EvidenceSyllabus":
+            return json.dumps({"title":"Returns","overview":"Authorize returns.","section_1":{"examples":[],"additional_topic":"Return authorization"}})
+        last = json.loads(payload)["lines"][-1][0]
+        return json.dumps({"title":"Return authorization","lines":[last],"definition":"A return needs approval.",
+            "mechanism":"Approval links the item to the correct sale.","steps":["Find the sale.","Check approval."],
+            "example":"A customer returns a lamp.","result":"The approved sale can be credited.",
+            "limitation":"An unknown receipt needs investigation.","states":["Received","Approved","Credited"]})
+    guide = teach_indexed(text, GuideOptions(), complete, lambda _: None)
+    assert set(guide.outline.subjects[0].source_lines) == {47}
+    assert len(guide.lessons[0].diagram.edges) == 2
