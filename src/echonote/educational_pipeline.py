@@ -188,6 +188,9 @@ _QA_RE = re.compile(
 # Domain-agnostic, strictly CONTEXT-GATED Speech-to-Text (STT) repair rules.
 # Format: (pattern_re, replacement, context_cue_re, note_label)
 _CONTEXT_STT_REPAIRS: list[tuple[re.Pattern[str], str, re.Pattern[str], str]] = [
+    (re.compile(r"\bchat\s*boards\b", re.I), "chatbots", re.compile(r"\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b", re.I), "AI systems context"),
+    (re.compile(r"\bchat\s*board\b", re.I), "chatbot", re.compile(r"\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b", re.I), "AI systems context"),
+    (re.compile(r"\brack[ -]based\b", re.I), "RAG-based", re.compile(r"\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b", re.I), "AI systems context"),
     # Data & Querying / BI context
     (
         re.compile(r"\b(?:for\s+query|four\s+query|power\s+curry|par\s+query)\b", re.IGNORECASE),

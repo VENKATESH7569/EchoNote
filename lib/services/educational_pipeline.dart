@@ -189,6 +189,12 @@ class _SttRepairRule {
 }
 
 final List<_SttRepairRule> _contextSttRepairs = [
+  _SttRepairRule(pattern: RegExp(r'\bchat\s*boards\b', caseSensitive: false), replacement: 'chatbots',
+      contextCue: RegExp(r'\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b', caseSensitive: false), contextLabel: 'AI systems context'),
+  _SttRepairRule(pattern: RegExp(r'\bchat\s*board\b', caseSensitive: false), replacement: 'chatbot',
+      contextCue: RegExp(r'\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b', caseSensitive: false), contextLabel: 'AI systems context'),
+  _SttRepairRule(pattern: RegExp(r'\brack[ -]based\b', caseSensitive: false), replacement: 'RAG-based',
+      contextCue: RegExp(r'\b(?:agentic|retrieval|augmented|chatbots?|reasoning|workflows?|Q&A|AI|reactive|routed)\b', caseSensitive: false), contextLabel: 'AI systems context'),
   _SttRepairRule(
     pattern: RegExp(r'\b(?:for\s+query|four\s+query|power\s+curry|par\s+query)\b', caseSensitive: false),
     replacement: 'Power Query',
