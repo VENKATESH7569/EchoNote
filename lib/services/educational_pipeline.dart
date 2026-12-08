@@ -445,7 +445,7 @@ List<String> chunkTranscriptLines(
   final uncertain = <String>[];
 
   for (final rule in _contextSttRepairs) {
-    if (rule.pattern.hasMatch(txt) && rule.contextCue.hasMatch(fullTranscriptLower)) {
+    if (rule.pattern.hasMatch(txt) && rule.contextCue.hasMatch(fullTranscriptLower.replaceAll(rule.pattern, ''))) {
       for (final m in rule.pattern.allMatches(txt)) {
         final orig = m.group(0) ?? '';
         if (orig.isNotEmpty && orig.toLowerCase() != rule.replacement.toLowerCase()) {
@@ -462,6 +462,27 @@ List<String> chunkTranscriptLines(
     );
   }
   return (repaired: txt, repairs: repairs, uncertain: uncertain);
+}
+
+List<TranscriptSegment> correctTranscriptTurns(List<TranscriptSegment> segments) {
+  final protected = RegExp(r'https?://|www\.|[\x60{}=<>]|\w[\\/_]\w');
+  final prose = RegExp(r'^(?:i|we|they|you|he|she|it|this|that|the|what|how|why|when)\b', caseSensitive: false);
+  return List.generate(segments.length, (i) {
+    final seg = segments[i];
+    if (protected.hasMatch(seg.text)) return seg;
+    final context = segments.sublist(max(0, i - 2), min(segments.length, i + 3)).map((s) => s.text).join(' ').toLowerCase();
+    var text = repairSttText(seg.text, context).repaired;
+    if (prose.hasMatch(text)) {
+      text = text.replaceAll(RegExp(r'\bi\b'), 'I')
+          .replaceAllMapped(RegExp(r"\b(\w+)\s+(['’](?:t|s|re|ve|ll|d|m))\b", caseSensitive: false), (m) => '${m[1]}${m[2]}')
+          .replaceAllMapped(RegExp(r' +([,.!?])'), (m) => m[1]!);
+      text = text[0].toUpperCase() + text.substring(1);
+      if (text.split(RegExp(r'\s+')).length >= 4 && RegExp(r'[a-zA-Z]$').hasMatch(text)) {
+        text += RegExp(r'^(what|how|why|when)\b', caseSensitive: false).hasMatch(text) ? '?' : '.';
+      }
+    }
+    return text == seg.text ? seg : TranscriptSegment.fromJson({...seg.toJson(), 'text': text, 'originalText': seg.originalText ?? seg.text});
+  });
 }
 
 String cleanSentenceText(String text) {

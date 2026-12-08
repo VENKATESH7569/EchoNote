@@ -169,6 +169,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
         for d in note.decisions:
             decisions[d.evidence.casefold()] = d.decision
     return MeetingAnalysis(
+        transcript_spellings={s.heard: s.spelling for s in guide.spellings},
         meeting_title=guide.outline.title,
         folder_slug=sanitize_slug(guide.outline.title),
         executive_summary=guide.outline.summary,

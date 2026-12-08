@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
+import 'educational_pipeline.dart' show correctTranscriptTurns;
 import 'docx_exporter.dart';
 
 class MeetingStorageService {
@@ -169,6 +170,7 @@ class MeetingStorageService {
     DocGenOptions? docOptions,
     void Function(String)? onStageProgress,
   }) async {
+    segments = correctTranscriptTurns(segments);
     final root = await resolveMeetingsRoot(customRoot: customRoot);
     final isVideo = noteMode == 'video';
     final resolvedSpeakers = isVideo

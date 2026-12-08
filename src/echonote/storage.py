@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from .diagram_generator import generate_topic_visuals
+from .educational_pipeline import correct_transcript_turns
 from .docx_exporter import write_explanation_docx
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
@@ -155,6 +156,7 @@ class MeetingStorage:
         doc_options: DocGenOptions | None = None,
         on_stage_progress: Callable[[str], None] | None = None,
     ) -> MeetingRecord:
+        segments = correct_transcript_turns(segments, analysis.transcript_spellings)
         root = self.resolve_root(custom_root)
         is_video = note_mode == "video"
         resolved_speakers = (

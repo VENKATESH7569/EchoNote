@@ -4,7 +4,7 @@ from typing import Callable
 
 import requests
 
-from .educational_pipeline import run_offline_5stage_pipeline
+from .educational_pipeline import correct_transcript_turns, run_offline_5stage_pipeline
 from .guide_adapter import reviewed_analysis
 from .learning_guide import GuideError
 from .local_llm import LocalLlamaServer
@@ -86,12 +86,15 @@ class SummarizerService:
             title = title_hint or ("Video Notes" if is_video else "Meeting Notes")
             return MeetingAnalysis(title, "Transcript", "", [], [], [], [], [], "Transcript only")
 
+        corrected = correct_transcript_turns(segments)
+        if any(before is not after for before, after in zip(segments, corrected)):
+            source_markdown = None
         if is_video:
-            lines = [f"[{s.clock_str}] {s.text.strip()}" for s in segments if s.text.strip()]
+            lines = [f"[{s.clock_str}] {s.text.strip()}" for s in corrected if s.text.strip()]
         else:
             lines = [
                 f"[{s.clock_str}] {s.speaker_label}: {s.text.strip()}"
-                for s in segments
+                for s in corrected
                 if s.text.strip()
             ]
         transcript = "\n".join(lines)

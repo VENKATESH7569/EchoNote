@@ -259,6 +259,7 @@ class TranscriptSegment:
     confidence: float = 1.0
     segment_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     offset_seconds: float | None = None
+    original_text: str | None = None
 
     @property
     def clock_str(self) -> str:
@@ -377,6 +378,7 @@ class MeetingAnalysis:
     learning_outcomes: list[str] = field(default_factory=list)
     practice_exercises: list[str] = field(default_factory=list)
     glossary: list[GlossaryEntry] = field(default_factory=list)
+    transcript_spellings: dict[str, str] = field(default_factory=dict)
     stt_repairs: list[str] = field(default_factory=list)
     uncertain_interpretations: list[str] = field(default_factory=list)
     code_relevant: bool = False
@@ -423,6 +425,7 @@ class MeetingAnalysis:
                 for g in (data.get("glossary") or [])
                 if isinstance(g, dict)
             ],
+            transcript_spellings=dict(data.get("transcript_spellings") or {}),
             stt_repairs=[str(x) for x in (data.get("stt_repairs") or [])],
             uncertain_interpretations=[str(x) for x in (data.get("uncertain_interpretations") or [])],
             code_relevant=bool(data.get("code_relevant", False)),

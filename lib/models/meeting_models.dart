@@ -565,6 +565,7 @@ class TranscriptSegment {
     this.confidence = 1.0,
     String? segmentId,
     this.offsetSeconds,
+    this.originalText,
   })  : _explicitSpeakerLabel = speakerLabel,
         segmentId = (segmentId != null && segmentId.isNotEmpty)
             ? segmentId
@@ -578,6 +579,7 @@ class TranscriptSegment {
   double confidence;
   final String segmentId;
   final double? offsetSeconds;
+  final String? originalText;
 
   String get clockLabel {
     if (offsetSeconds != null && offsetSeconds! >= 0) {
@@ -622,6 +624,7 @@ class TranscriptSegment {
         'speakerLabel': speakerLabel,
         'confidence': confidence,
         'segmentId': segmentId,
+        if (originalText != null) 'originalText': originalText,
         if (offsetSeconds != null) 'offsetSeconds': offsetSeconds,
       };
 
@@ -636,6 +639,7 @@ class TranscriptSegment {
       speakerLabel: json['speakerLabel'] as String? ?? '',
       confidence: (json['confidence'] as num?)?.toDouble() ?? 1.0,
       segmentId: json['segmentId'] as String?,
+      originalText: json['originalText'] as String?,
       offsetSeconds: (json['offsetSeconds'] as num?)?.toDouble(),
     );
   }

@@ -1564,3 +1564,29 @@ def test_caption_tracks_keep_timestamps_and_reject_partial_tracks():
                           "segs": [{"utf8": "A concept"}]} for n in range(10)]}
     assert caption_turns(events, 10) == [(float(i), "A concept") for i in range(10)]
     assert caption_turns(events, 100) == []
+
+def test_contextual_full_notes_repair_keeps_originals_and_topic_boundaries():
+    from echonote.educational_pipeline import correct_transcript_turns
+    from echonote.models import TranscriptSegment
+
+    lines = [
+        "The Kubernetes cluster contains three pods.",
+        "we didn 't run kube control on 17 pods",
+        "Use `kube control` verbatim.",
+        "Pause.",
+        "Next subject.",
+        "This is for query purposes only.",
+        "Open the tool named PowerShell.",
+        "we use PowerShel here",
+    ]
+    raw = [TranscriptSegment("2026-12-08", "system", line, offset_seconds=i) for i, line in enumerate(lines)]
+    result = correct_transcript_turns(raw, {"PowerShel": "PowerShell", "17": "70"})
+    assert result[1].text == "We didn't run kubectl on 17 pods."
+    assert result[1].original_text == lines[1]
+    assert result[2].text == lines[2]
+    assert result[5].text == lines[5]
+    assert result[7].text == "We use PowerShell here."
+    assert [s.text for s in raw] == lines
+    assert [s.segment_id for s in result] == [s.segment_id for s in raw]
+    assert [s.offset_seconds for s in result] == list(range(len(lines)))
+    assert correct_transcript_turns(result) == result

@@ -187,7 +187,13 @@ class RevisionVerdict(Record):
     requires_change: bool
 
 
+class Spelling(Record):
+    heard: Label
+    spelling: Label
+
+
 class Guide(Record):
+    spellings: list[Spelling] = []
     outline: Outline
     notes: list[Notes]
     lessons: list[Lesson]
@@ -262,6 +268,7 @@ class BriefLesson(Record):
 
 
 class BriefGuide(Record):
+    spellings: list[Spelling] = []
     title: Text
     overview: Text
     lessons: list[BriefLesson] = Field(min_length=1)
@@ -272,6 +279,8 @@ class BriefGuide(Record):
 def teach_brief(passage, options, complete, progress):
     progress("Writing explanations and workflows · section 1/1")
     result = ask(complete, BriefGuide,
+        "List only clear technical misspellings whose correct spelling also appears in the evidence. "
+        "Exclude names, numbers and guesses. Use an empty spellings list when uncertain. "
         "Explain the main subjects as distinct lessons. Use short original sentences and concrete examples. "
         "Write a complete sentence explaining how or why an input changes into an outcome. "
         "Give a new worked example for each topic, distinct from the recording. "
@@ -294,7 +303,7 @@ def teach_brief(passage, options, complete, progress):
             example=Example(scenario=item.example, steps=[], result=item.result),
             exercises=[item.exercise] if item.exercise else [], glossary=item.glossary))
     review_class_followups([notes], complete)
-    return Guide(outline=Outline(title=result.title, overview=result.overview,
+    return Guide(spellings=result.spellings, outline=Outline(title=result.title, overview=result.overview,
         summary=result.overview, subjects=subjects), lessons=lessons, notes=[notes])
 
 

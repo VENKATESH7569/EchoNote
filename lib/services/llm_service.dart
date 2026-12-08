@@ -166,7 +166,9 @@ Return ONLY valid JSON matching:
       }
     }
 
-    final lines = segments
+    final corrected = correctTranscriptTurns(segments);
+    if (Iterable<int>.generate(segments.length).any((i) => !identical(segments[i], corrected[i]))) sourceMarkdown = null;
+    final lines = corrected
         .where((s) => s.text.trim().isNotEmpty)
         .map(
           (s) => isVideo || s.speakerLabel.isEmpty

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from typing import Callable
 
 from .models import (
@@ -431,7 +432,7 @@ def repair_stt_text(
     uncertain: list[str] = []
 
     for pat, repl, ctx_re, ctx_label in _CONTEXT_STT_REPAIRS:
-        if pat.search(txt) and ctx_re.search(full_transcript_lower):
+        if pat.search(txt) and ctx_re.search(pat.sub("", full_transcript_lower)):
             for m in pat.finditer(txt):
                 orig = m.group(0)
                 if orig.lower() != repl.lower():
@@ -443,6 +444,44 @@ def repair_stt_text(
             f'Ambiguous phrase "{um.group(0)}" kept/flagged without guessing exact internal symbol.'
         )
     return txt, repairs, uncertain
+
+
+_PROTECTED = re.compile(r"https?://|www\.|[`{}=<>]|\w[\\/_]\w")
+_PROSE_START = re.compile(r"^(?:i|we|they|you|he|she|it|this|that|the|what|how|why|when)\b", re.I)
+
+
+def correct_transcript_turns(segments, spellings=None):
+    """Repair each utterance using nearby evidence and retain its unedited capture."""
+    validated = []
+    for heard, spelling in list((spellings or {}).items())[:24]:
+        if not all(re.fullmatch(r"[a-zA-Z -]{4,40}", word) for word in (heard, spelling)):
+            continue
+        # Require a technical spelling (acronym or internal capital) and a close phonetic form.
+        if not any(c.isupper() for c in spelling[1:]) or spelling.istitle():
+            continue
+        if SequenceMatcher(None, heard.lower().replace(" ", ""), spelling.lower().replace(" ", "")).ratio() < .80:
+            continue
+        validated.append((re.compile(r"\b" + re.escape(heard) + r"\b", re.I), spelling,
+                          re.compile(r"\b" + re.escape(spelling) + r"\b")))
+    corrected = []
+    for i, seg in enumerate(segments):
+        if _PROTECTED.search(seg.text):
+            corrected.append(seg)
+            continue
+        context = " ".join(s.text for s in segments[max(0, i-2):i+3])
+        text, _, _ = repair_stt_text(seg.text, context.lower())
+        for pattern, spelling, evidence in validated:
+            if evidence.search(context):
+                text = pattern.sub(spelling, text)
+        if _PROSE_START.match(text):
+            text = re.sub(r"\b(i)\b", "I", text)
+            text = re.sub(r"\b(\w+)\s+(['’](?:t|s|re|ve|ll|d|m))\b", r"\1\2", text, flags=re.I)
+            text = re.sub(r" +([,.!?])", r"\1", text)
+            text = text[0].upper() + text[1:]
+            if len(text.split()) >= 4 and text[-1].isalpha():
+                text += "?" if re.match(r"^(what|how|why|when)\b", text, re.I) else "."
+        corrected.append(seg if text == seg.text else replace(seg, text=text, original_text=seg.original_text or seg.text))
+    return corrected
 
 
 def clean_sentence_text(text: str) -> str:
