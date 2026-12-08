@@ -4,6 +4,7 @@ import re
 
 from .educational_pipeline import sanitize_slug
 from .learning_guide import GuideOptions, build_guide, chunks, teach_sections, teach_brief
+from .query_study import combination_lessons, enrich_combination_class
 from .models import (
     DOCX_STYLE_LABELS,
     ActionItemEntry,
@@ -54,16 +55,21 @@ def reviewed_analysis(source, options, engine, complete, progress):
     bolt = "bolt" in engine.casefold()
     compact = bolt and prefs.format in ("Visual Learning Guide", "Technical Learning Guide")
     # Each long block contributes teaching evidence from its beginning, middle and end.
-    section_size = 48000 if compact else 6000
+    prepared = combination_lessons(source) if compact and prefs.diagrams and prefs.examples else []
+    section_size = 18000 if compact else 6000
     sections = list(chunks(source, section_size))
-    if compact and prefs.diagrams and prefs.examples and source.strip():
+    if compact and prefs.diagrams and prefs.examples and source.strip() and (
+        len(sections) == 1 or prepared
+    ):
         sections = [source]
-        guide = teach_brief(source, prefs, complete, progress)
+        guide = teach_brief(source, prefs, complete, progress, prepared)
     elif compact and sections:
         guide = teach_sections(sections, prefs, complete, progress)
     else:
         guide = build_guide(source, prefs, complete, progress, section_size=section_size,
             parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")))
+    if prepared:
+        enrich_combination_class(source, guide, prepared)
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):
         visual = DiagramSpec(diagram_type="none")

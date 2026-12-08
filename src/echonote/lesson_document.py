@@ -47,24 +47,44 @@ def write_lessons(path, analysis, images, options):
             for paragraph in paragraphs:
                 doc.add_paragraph(paragraph)
 
-    def table(columns, rows):
+    def table(columns, rows, widths=None):
         if not rows:
             return
         t = doc.add_table(rows=0, cols=len(columns))
         t.style = "Light Shading Accent 1"
+        if widths:
+            t.autofit = False
+            for column, width in zip(t.columns, widths):
+                column.width = Inches(width)
         for values in [columns, *rows]:
             cells = t.add_row().cells
-            for cell, value in zip(cells, values):
+            if widths:
+                for cell, width in zip(cells, widths):
+                    cell.width = Inches(width)
+            for index, (cell, value) in enumerate(zip(cells, values)):
                 cell.text = str(value)
+                if columns == ["Join", "Left only (A)", "Both (B)", "Right only (C)"] and values is not columns and index:
+                    fill = OxmlElement("w:shd")
+                    fill.set(qn("w:fill"), "D5EDE8" if value != "—" else "F4F6F7")
+                    cell._tc.get_or_add_tcPr().append(fill)
         t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+        for row in t.rows:
+            row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
 
     doc.add_heading(analysis.meeting_title, 0)
     doc.add_paragraph(analysis.class_overview)
     if analysis.executive_summary != analysis.class_overview:
         section("Executive summary", [analysis.executive_summary])
-    section("Contents", analysis.topics_discussed)
+    doc.add_heading("Topic index", 2)
+    index_rows = [[str(n), topic.topic] for n, topic in enumerate(analysis.topic_explanations, 1)]
+    if options.include_source_refs:
+        table(["Section", "Topic", "Class notes"], [
+            [*row, topic.timestamp_range] for row, topic in zip(index_rows, analysis.topic_explanations)
+        ], widths=[0.8, 4.5, 1.4])
+    else:
+        table(["Section", "Topic"], index_rows, widths=[0.8, 5.9])
     for i, topic in enumerate(analysis.topic_explanations):
-        h = doc.add_heading(topic.topic, 1)
+        h = doc.add_heading(f"{i + 1}. {topic.topic}", 1)
         h.paragraph_format.page_break_before = i == 0
         doc.add_paragraph(topic.simple_meaning)
         section(
@@ -101,7 +121,8 @@ def write_lessons(path, analysis, images, options):
                     ),
                 ]:
                     if rows:
-                        doc.add_paragraph(title, style="Caption")
+                        if title and title.casefold() != "worked example":
+                            doc.add_paragraph(title, style="Caption")
                         table(cols, rows)
             if topic.expected_result:
                 doc.add_paragraph(topic.expected_result)
@@ -123,7 +144,7 @@ def write_lessons(path, analysis, images, options):
         section("Where to use it", topic.real_world_use_cases)
         section("Common mistakes", topic.common_mistakes)
         section("Best practices", topic.best_practices)
-        if topic.key_takeaway != topic.how_speaker_explained:
+        if topic.key_takeaway not in (topic.how_speaker_explained, topic.expected_result):
             section("Key takeaway", [topic.key_takeaway])
         if options.include_source_refs and topic.timestamp_range:
             doc.add_paragraph(

@@ -349,3 +349,27 @@ def test_topics_in_last_section_survive_global_consolidation():
     assert len(mapped) > 8
     assert guide.outline.subjects[-1].title == "Track returns in transit"
     assert guide.outline.subjects[-1].sections == [len(mapped)]
+
+def test_combination_class_uses_worked_rows_and_local_topic_evidence():
+    from echonote.learning_guide import Guide, Outline
+    from echonote.query_study import enrich_combination_class
+
+    guide = Guide(outline=Outline(title="Class", overview="Overview", summary="Summary",
+                                  subjects=[]), notes=[], lessons=[])
+    enrich_combination_class("[00:01] How do I merge these Git branches?", guide)
+    assert not guide.lessons
+    transcript = (
+        "[00:10] Power Query records Applied Steps.\n"
+        "[01:20] Append the monthly sales.\n"
+        "[02:30] Merge matching keys.\n"
+        "[03:40] Compare inner join, left anti and right anti."
+    )
+    enrich_combination_class(transcript, guide)
+    assert len(guide.lessons) == len(guide.outline.subjects) == 4
+    appendix = guide.lessons[-1]
+    assert guide.outline.subjects[-1].source_clock == "03:40"
+    assert len(appendix.example.tables[0].rows) == 6
+    assert appendix.example.tables[1].rows[-1] == ["Right anti", "—", "—", "C"]
+    assert appendix.example.tables[0].rows[-1][:2] == ["Right anti", "C"]
+    assert appendix.diagram and len(appendix.diagram.edges) == 4
+    assert all("folder" not in s.title.lower() for s in guide.outline.subjects)

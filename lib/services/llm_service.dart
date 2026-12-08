@@ -707,7 +707,7 @@ Return ONLY valid JSON matching:
     final topics = topicsSeed.toSet().toList();
     Future<bool> writeGroup(List<String> group) async {
       final prompt = 'Teach each of these topics exactly once and use the supplied headings: ${jsonEncode(group)}. '
-          'Explain each mechanism in fresh words, give a concise worked example and a fitting visual. '
+          'Teach the operation in fresh words. Give a concrete input, the rule, the exact output and a failure case. Use editable before-and-after rows for transformations, comparison tables for alternatives and directed diagrams for dependencies. Distinguish practice suggestions from demonstrated topics. '
           'Check diagram direction, example results and source support. Exclude classroom narration.\n'
           '<transcript>\n$windowed\n</transcript>';
       final instructions = _buildStage3GuidePrompt(docOptions);

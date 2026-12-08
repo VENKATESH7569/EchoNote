@@ -97,6 +97,34 @@ class _FakeModelManager extends ModelManagerService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('class export embeds the shared join comparison and its workflow', () async {
+    final tmp = await Directory.systemTemp.createTemp('echonote-study');
+    addTearDown(() => tmp.delete(recursive: true));
+    final start = DateTime(2026, 12, 8);
+    final turns = [
+      'Power Query records Applied Steps.',
+      'Append the monthly sales.',
+      'Merge matching keys.',
+      'Compare inner join with left anti and right anti.',
+    ].asMap().entries.map((e) => TranscriptSegment(
+      timestamp: start.add(Duration(minutes: e.key)),
+      offsetSeconds: e.key * 60.0,
+      source: 'system',
+      text: e.value,
+    )).toList();
+    final record = await MeetingStorageService().saveFinalMeeting(
+      draftFolder: null, customRoot: tmp.path, startedAt: start,
+      endedAt: start.add(const Duration(minutes: 4)), segments: turns,
+      analysis: NlpSummarizerService().analyze(turns),
+    );
+    final archive = ZipDecoder().decodeBytes(await File(record.explanationPath).readAsBytes());
+    final xml = utf8.decode(archive.findFile('word/document.xml')!.content as List<int>);
+    expect(xml, contains('Six join kinds with the same two inputs'));
+    expect(xml, contains('Which input keys survive?'));
+    expect(xml, contains('Right anti'));
+    expect(archive.files.any((f) => f.name.startsWith('word/media/')), isTrue);
+  });
   group('NlpSummarizerService', () {
     test('extracts topic-based title, summary, decisions, highlights, and todos', () {
       final nlp = NlpSummarizerService();

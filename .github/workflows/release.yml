@@ -45,7 +45,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=6
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=7
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -53,7 +53,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --build-name="$CLEAN_VER" --build-number=6
+          flutter build apk --release --build-name="$CLEAN_VER" --build-number=7
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -137,7 +137,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build macos --release --build-name="$CLEAN_VER" --build-number=6
+          flutter build macos --release --build-name="$CLEAN_VER" --build-number=7
       - name: Sign & Package versioned macOS DMG and ZIP
         env:
           APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
@@ -167,7 +167,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=6
+          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=7
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="$RELEASE_VERSION"
