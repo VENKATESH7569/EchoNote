@@ -852,6 +852,7 @@ class MeetingCoordinator extends ChangeNotifier {
         docOptions: opts, onStageProgress: _documentProgress,
       );
       final record = await _storage.saveFinalMeeting(
+        outputs: settings.outputs,
         draftFolder: draft, startedAt: startedAt, endedAt: endedAt,
         segments: segmentsCopy, analysis: analysis, speakers: speakers,
         audioWavPath: wavPath, customRoot: settings.customMeetingsRoot,
@@ -891,6 +892,7 @@ class MeetingCoordinator extends ChangeNotifier {
         : 'Transcribing & identifying speakers offline...';
     notifyListeners();
 
+    late final Future<MeetingRecord> documents;
     try {
       final recognized = await _asr.transcribeWavFile(
         wavPath,
@@ -929,7 +931,7 @@ class MeetingCoordinator extends ChangeNotifier {
           : _asr.diarizer.reclusterSegments(segments);
       final settings = _settings;
       final opts = docOptions ?? settings.buildDocOptions();
-      return _generateDocuments(() async {
+      documents = _generateDocuments(() async {
         final analysis = await _llm.analyzeMeeting(
           segments,
           settings,
@@ -938,6 +940,7 @@ class MeetingCoordinator extends ChangeNotifier {
           onStageProgress: _documentProgress,
         );
         final record = await _storage.saveFinalMeeting(
+          outputs: settings.outputs,
           draftFolder: null,
           startedAt: now,
           endedAt: now.add(Duration(seconds: maxOffsetSec)),
@@ -960,6 +963,7 @@ class MeetingCoordinator extends ChangeNotifier {
       _statusBanner = 'Ready for another meeting.';
       notifyListeners();
     }
+    return documents;
   }
 
   /// Processes a pasted or manual transcript directly into the 4-file folder.
@@ -989,6 +993,7 @@ class MeetingCoordinator extends ChangeNotifier {
         onStageProgress: _documentProgress,
       );
       final record = await _storage.saveFinalMeeting(
+        outputs: settings.outputs,
         draftFolder: null,
         startedAt: now,
         endedAt: DateTime.now(),
@@ -1044,6 +1049,7 @@ class MeetingCoordinator extends ChangeNotifier {
       );
 
       final record = await _storage.saveFinalMeeting(
+        outputs: settings.outputs,
         draftFolder: null,
         startedAt: now,
         endedAt: now.add(Duration(seconds: maxOffsetSec)),

@@ -1038,6 +1038,7 @@ class EchoNoteSettings {
     this.hiddenMeetingFolders = const [],
     this.docStyle = DocxStylePreset.visualGuide,
     this.explanationDepth = ExplanationDepth.beginner,
+    this.outputs = const ['full', 'explanation'],
     this.docIncludeDiagrams = true,
     this.docIncludeExamples = true,
     this.docIncludeCode = true,
@@ -1070,6 +1071,7 @@ class EchoNoteSettings {
   final List<String> hiddenMeetingFolders;
   final DocxStylePreset docStyle;
   final ExplanationDepth explanationDepth;
+  final List<String> outputs;
   final bool docIncludeDiagrams;
   final bool docIncludeExamples;
   final bool docIncludeCode;
@@ -1137,6 +1139,7 @@ class EchoNoteSettings {
     List<String>? hiddenMeetingFolders,
     DocxStylePreset? docStyle,
     ExplanationDepth? explanationDepth,
+    List<String>? outputs,
     bool? docIncludeDiagrams,
     bool? docIncludeExamples,
     bool? docIncludeCode,
@@ -1170,6 +1173,7 @@ class EchoNoteSettings {
       hiddenMeetingFolders: hiddenMeetingFolders ?? this.hiddenMeetingFolders,
       docStyle: docStyle ?? this.docStyle,
       explanationDepth: explanationDepth ?? this.explanationDepth,
+      outputs: outputs ?? this.outputs,
       docIncludeDiagrams: docIncludeDiagrams ?? this.docIncludeDiagrams,
       docIncludeExamples: docIncludeExamples ?? this.docIncludeExamples,
       docIncludeCode: docIncludeCode ?? this.docIncludeCode,
@@ -1204,6 +1208,7 @@ class EchoNoteSettings {
         'hiddenMeetingFolders': hiddenMeetingFolders,
         'docStyle': docStyle.name,
         'explanationDepth': explanationDepth.name,
+        'outputs': outputs,
         'docIncludeDiagrams': docIncludeDiagrams,
         'docIncludeExamples': docIncludeExamples,
         'docIncludeCode': docIncludeCode,
@@ -1267,6 +1272,7 @@ class EchoNoteSettings {
         (e) => e.name == json['explanationDepth'],
         orElse: () => ExplanationDepth.beginner,
       ),
+      outputs: (json['outputs'] as List?)?.whereType<String>().toList() ?? const ['full', 'explanation'],
       docIncludeDiagrams: json['docIncludeDiagrams'] as bool? ?? true,
       docIncludeExamples: json['docIncludeExamples'] as bool? ?? true,
       docIncludeCode: json['docIncludeCode'] as bool? ?? true,

@@ -493,6 +493,7 @@ class EchoNoteSettings:
     groq_model: str = "llama-3.3-70b-versatile"
     doc_style: DocxStylePreset = DocxStylePreset.VISUAL_GUIDE
     explanation_depth: ExplanationDepth = ExplanationDepth.BEGINNER
+    outputs: list[str] = field(default_factory=lambda: ["full", "explanation"])
     doc_include_diagrams: bool = True
     doc_include_examples: bool = True
     doc_include_code: bool = True
@@ -600,6 +601,7 @@ class EchoNoteSettings:
                 groq_model=str(data.get("groq_model", "llama-3.3-70b-versatile")),
                 doc_style=doc_style,
                 explanation_depth=exp_depth,
+                outputs=list(data.get("outputs", ["full", "explanation"])),
                 doc_include_diagrams=bool(data.get("doc_include_diagrams", True)),
                 doc_include_examples=bool(data.get("doc_include_examples", True)),
                 doc_include_code=bool(data.get("doc_include_code", True)),

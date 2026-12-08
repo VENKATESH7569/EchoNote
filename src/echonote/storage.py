@@ -148,6 +148,7 @@ class MeetingStorage:
         audio_wav_path: str | None = None,
         custom_root: str = "",
         note_mode: str = "meeting",
+        outputs: tuple[str, ...] | list[str] = ("full", "explanation", "summary", "tasks"),
         doc_options: DocGenOptions | None = None,
         on_stage_progress: Callable[[str], None] | None = None,
     ) -> MeetingRecord:
@@ -203,64 +204,68 @@ class MeetingStorage:
             )
         ).with_preset_defaults()
 
-        topic_visuals = generate_topic_visuals(
-            target_dir=target_dir,
-            title=analysis.meeting_title,
-            topics=analysis.topic_explanations,
-            include_diagrams=opts.include_diagrams,
-            on_progress=on_stage_progress,
-        )
-        overview = analysis.class_overview.strip() or analysis.executive_summary
-
-        write_explanation_docx(
-            out_path=explanation_docx_file,
-            title=analysis.meeting_title,
-            overview=overview,
-            analysis=analysis,
-            topic_images=[(p, cap) for p, _rel, cap in topic_visuals],
-            options=opts,
-            on_progress=on_stage_progress,
-        )
-        if on_stage_progress is not None:
-            try:
-                on_stage_progress("Document ready")
-            except Exception:
-                pass
-
-        full_file.write_text(
-            self._build_full_md(
-                analysis.meeting_title,
-                started_at,
-                ended_at,
-                duration_s,
-                analysis.engine_used,
-                segments,
-                resolved_speakers,
-                note_mode=note_mode,
-            ),
-            encoding="utf-8",
-        )
-        summary_file.write_text(
-            self._build_summary_md(
-                analysis.meeting_title, started_at, duration_s, analysis, note_mode=note_mode
-            ),
-            encoding="utf-8",
-        )
-        highlights_file.write_text(
-            self._build_highlights_md(
-                analysis.meeting_title, started_at, analysis, note_mode=note_mode
-            ),
-            encoding="utf-8",
-        )
-        explanation_md_file.write_text(
-            self._build_explanation_md(
+        if "explanation" in outputs:
+            topic_visuals = generate_topic_visuals(
+                target_dir=target_dir,
                 title=analysis.meeting_title,
-                analysis=analysis,
-                topic_visuals=[(rel, cap) for _p, rel, cap in topic_visuals],
-            ),
-            encoding="utf-8",
-        )
+                topics=analysis.topic_explanations,
+                include_diagrams=opts.include_diagrams,
+                on_progress=on_stage_progress,
+            )
+            overview = analysis.class_overview.strip() or analysis.executive_summary
 
+            write_explanation_docx(
+                out_path=explanation_docx_file,
+                title=analysis.meeting_title,
+                overview=overview,
+                analysis=analysis,
+                topic_images=[(p, cap) for p, _rel, cap in topic_visuals],
+                options=opts,
+                on_progress=on_stage_progress,
+            )
+            if on_stage_progress is not None:
+                try:
+                    on_stage_progress("Document ready")
+                except Exception:
+                    pass
+
+            explanation_md_file.write_text(
+                self._build_explanation_md(
+                    title=analysis.meeting_title,
+                    analysis=analysis,
+                    topic_visuals=[(rel, cap) for _p, rel, cap in topic_visuals],
+                ),
+                encoding="utf-8",
+            )
+
+        if "full" in outputs:
+            full_file.write_text(
+                self._build_full_md(
+                    analysis.meeting_title,
+                    started_at,
+                    ended_at,
+                    duration_s,
+                    analysis.engine_used,
+                    segments,
+                    resolved_speakers,
+                    note_mode=note_mode,
+                ),
+                encoding="utf-8",
+            )
+        if "summary" in outputs:
+            summary_file.write_text(
+                self._build_summary_md(
+                    analysis.meeting_title, started_at, duration_s, analysis, note_mode=note_mode
+                ),
+                encoding="utf-8",
+            )
+        if "tasks" in outputs:
+            highlights_file.write_text(
+                self._build_highlights_md(
+                    analysis.meeting_title, started_at, analysis, note_mode=note_mode
+                ),
+                encoding="utf-8",
+            )
         record = MeetingRecord(
             id=target_dir.name,
             title=analysis.meeting_title,
@@ -271,16 +276,18 @@ class MeetingStorage:
             duration_seconds=duration_s,
             engine_used=analysis.engine_used,
             segment_count=len(segments),
-            full_notes_path=str(full_file),
-            summary_path=str(summary_file),
-            highlights_path=str(highlights_file),
-            explanation_path=str(explanation_docx_file),
+            full_notes_path=str(full_file) if "full" in outputs else "",
+            summary_path=str(summary_file) if "summary" in outputs else "",
+            highlights_path=str(highlights_file) if "tasks" in outputs else "",
+            explanation_path=str(explanation_docx_file) if "explanation" in outputs else "",
             note_mode=note_mode,
             audio_wav_path=resolved_wav,
             segments=segments,
             speakers=resolved_speakers,
         )
         self._write_meta_and_analysis(target_dir, record, analysis)
+        if "full" not in outputs and draft_folder is not None:
+            full_file.unlink(missing_ok=True)
         return record
 
     @staticmethod
@@ -387,6 +394,7 @@ class MeetingStorage:
         started = datetime.fromisoformat(record.started_at)
         ended = datetime.fromisoformat(record.ended_at)
         return self.save_final_meeting(
+            outputs=[key for key, path in (("full", record.full_notes_path), ("summary", record.summary_path), ("tasks", record.highlights_path), ("explanation", record.explanation_path)) if path],
             draft_folder=target_dir,
             started_at=started,
             ended_at=ended,

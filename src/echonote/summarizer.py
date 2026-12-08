@@ -80,6 +80,12 @@ class SummarizerService:
                 except Exception:
                     pass
 
+        if "explanation" not in settings.outputs:
+            if {"summary", "tasks"}.intersection(settings.outputs):
+                return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint, doc_options=opts)
+            title = title_hint or ("Video Notes" if is_video else "Meeting Notes")
+            return MeetingAnalysis(title, "Transcript", "", [], [], [], [], [], "Transcript only")
+
         if is_video:
             lines = [f"[{s.clock_str}] {s.text.strip()}" for s in segments if s.text.strip()]
         else:

@@ -1190,6 +1190,8 @@ void main() {
 - **[05:40] Person 1:** Second topic is virtual memory paging where 4 KB pages map virtual addresses through page tables to RAM frames.
 ''');
         final rec = await coord.createFromNotesMarkdown(notesFile.path);
+        expect(rec.summaryPath, isEmpty);
+        expect(rec.highlightsPath, isEmpty);
         expect(rec.explanationPath.endsWith('explaination.docx'), isTrue);
         expect(File(rec.explanationPath).existsSync(), isTrue);
         final arc = ZipDecoder().decodeBytes(await File(rec.explanationPath).readAsBytes());
@@ -1225,6 +1227,7 @@ void main() {
         );
         await coord.updateSettings(
           EchoNoteSettings(
+            outputs: ['full', 'summary', 'tasks', 'explanation'],
             customMeetingsRoot: tmp.path,
             llmBackend: LlmBackendMode.offlineMlOnly,
           ),

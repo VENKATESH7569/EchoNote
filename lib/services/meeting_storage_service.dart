@@ -162,6 +162,7 @@ class MeetingStorageService {
     String? audioWavPath,
     String customRoot = '',
     String noteMode = 'meeting',
+    List<String> outputs = const ['full', 'explanation', 'summary', 'tasks'],
     DocGenOptions? docOptions,
     void Function(String)? onStageProgress,
   }) async {
@@ -219,43 +220,49 @@ class MeetingStorageService {
     // 1) 01_Full_Meeting_Notes.md
     final fullNotesFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileFullNotes');
-    await fullNotesFile.writeAsString(
-      _buildFullNotesMarkdown(
-        title: analysis.meetingTitle,
-        startedAt: startedAt,
-        endedAt: endedAt,
-        durationSeconds: durationSeconds,
-        engineUsed: analysis.engineUsed,
-        segments: segments,
-        speakers: resolvedSpeakers,
-        noteMode: noteMode,
-      ),
-    );
+    if (outputs.contains('full')) {
+      await fullNotesFile.writeAsString(
+        _buildFullNotesMarkdown(
+          title: analysis.meetingTitle,
+          startedAt: startedAt,
+          endedAt: endedAt,
+          durationSeconds: durationSeconds,
+          engineUsed: analysis.engineUsed,
+          segments: segments,
+          speakers: resolvedSpeakers,
+          noteMode: noteMode,
+        ),
+      );
+    }
 
     // 2) 02_Meeting_Summary.md
     final summaryFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileSummary');
-    await summaryFile.writeAsString(
-      _buildSummaryMarkdown(
-        title: analysis.meetingTitle,
-        startedAt: startedAt,
-        durationSeconds: durationSeconds,
-        analysis: analysis,
-        noteMode: noteMode,
-      ),
-    );
+    if (outputs.contains('summary')) {
+      await summaryFile.writeAsString(
+        _buildSummaryMarkdown(
+          title: analysis.meetingTitle,
+          startedAt: startedAt,
+          durationSeconds: durationSeconds,
+          analysis: analysis,
+          noteMode: noteMode,
+        ),
+      );
+    }
 
     // 3) 03_Important_Points_And_Todos.md
     final highlightsFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileHighlights');
-    await highlightsFile.writeAsString(
-      _buildHighlightsMarkdown(
-        title: analysis.meetingTitle,
-        startedAt: startedAt,
-        analysis: analysis,
-        noteMode: noteMode,
-      ),
-    );
+    if (outputs.contains('tasks')) {
+      await highlightsFile.writeAsString(
+        _buildHighlightsMarkdown(
+          title: analysis.meetingTitle,
+          startedAt: startedAt,
+          analysis: analysis,
+          noteMode: noteMode,
+        ),
+      );
+    }
 
     // 4) Per-topic visual diagrams + explaination.docx (with embedded visuals) + preview explaination.md
     final opts = (docOptions ??
@@ -265,45 +272,47 @@ class MeetingStorageService {
             ))
         .withPresetDefaults();
 
-    final topicVisuals = await DiagramGenerator.generateTopicVisuals(
-      targetDir: targetDir,
-      title: analysis.meetingTitle,
-      topics: analysis.topicExplanations,
-      includeDiagrams: opts.includeDiagrams,
-      onProgress: onStageProgress,
-    );
-
-    final overview = analysis.classOverview.trim().isNotEmpty
-        ? analysis.classOverview.trim()
-        : analysis.executiveSummary;
-
     final explanationDocxFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileExplanation');
-    await DocxExporter.writeExplanationDocx(
-      outFile: explanationDocxFile,
-      title: analysis.meetingTitle,
-      overview: overview,
-      analysis: analysis,
-      topicImages: [
-        for (final v in topicVisuals) (file: v.file, caption: v.caption),
-      ],
-      options: opts,
-      onProgress: onStageProgress,
-    );
-
-    final explanationPreviewFile =
-        File('${targetDir.path}${Platform.pathSeparator}$fileExplanationPreviewMd');
-    await explanationPreviewFile.writeAsString(
-      _buildExplanationMarkdown(
+    if (outputs.contains('explanation')) {
+      final topicVisuals = await DiagramGenerator.generateTopicVisuals(
+        targetDir: targetDir,
         title: analysis.meetingTitle,
-        analysis: analysis,
-        topicVisualRels: [
-          for (final v in topicVisuals)
-            (relPath: v.relPath, caption: v.caption),
-        ],
-      ),
-    );
+        topics: analysis.topicExplanations,
+        includeDiagrams: opts.includeDiagrams,
+        onProgress: onStageProgress,
+      );
 
+      final overview = analysis.classOverview.trim().isNotEmpty
+          ? analysis.classOverview.trim()
+          : analysis.executiveSummary;
+
+      await DocxExporter.writeExplanationDocx(
+        outFile: explanationDocxFile,
+        title: analysis.meetingTitle,
+        overview: overview,
+        analysis: analysis,
+        topicImages: [
+          for (final v in topicVisuals) (file: v.file, caption: v.caption),
+        ],
+        options: opts,
+        onProgress: onStageProgress,
+      );
+
+      final explanationPreviewFile =
+          File('${targetDir.path}${Platform.pathSeparator}$fileExplanationPreviewMd');
+      await explanationPreviewFile.writeAsString(
+        _buildExplanationMarkdown(
+          title: analysis.meetingTitle,
+          analysis: analysis,
+          topicVisualRels: [
+            for (final v in topicVisuals)
+              (relPath: v.relPath, caption: v.caption),
+          ],
+        ),
+      );
+
+    }
     final record = MeetingRecord(
       id: targetDir.uri.pathSegments.where((s) => s.isNotEmpty).last,
       title: analysis.meetingTitle,
@@ -314,10 +323,10 @@ class MeetingStorageService {
       durationSeconds: durationSeconds,
       engineUsed: analysis.engineUsed,
       segmentCount: segments.length,
-      fullNotesPath: fullNotesFile.path,
-      summaryPath: summaryFile.path,
-      highlightsPath: highlightsFile.path,
-      explanationPath: explanationDocxFile.path,
+      fullNotesPath: outputs.contains('full') ? fullNotesFile.path : '',
+      summaryPath: outputs.contains('summary') ? summaryFile.path : '',
+      highlightsPath: outputs.contains('tasks') ? highlightsFile.path : '',
+      explanationPath: outputs.contains('explanation') ? explanationDocxFile.path : '',
       noteMode: noteMode,
       audioWavPath: finalWavPath,
       segments: segments,
@@ -325,6 +334,9 @@ class MeetingStorageService {
     );
 
     await _writeMetaJson(targetDir, record, analysis);
+    if (!outputs.contains('full') && draftFolder != null && await fullNotesFile.exists()) {
+      await fullNotesFile.delete();
+    }
     return record;
   }
 
@@ -499,6 +511,7 @@ class MeetingStorageService {
     );
 
     return saveFinalMeeting(
+      outputs: [if (record.fullNotesPath.isNotEmpty) 'full', if (record.summaryPath.isNotEmpty) 'summary', if (record.highlightsPath.isNotEmpty) 'tasks', if (record.explanationPath.isNotEmpty) 'explanation'],
       draftFolder: targetDir,
       startedAt: record.startedAt,
       endedAt: record.endedAt,
@@ -519,6 +532,7 @@ class MeetingStorageService {
   }) async {
     final targetDir = Directory(existing.folderPath);
     return saveFinalMeeting(
+      outputs: [if (existing.fullNotesPath.isNotEmpty) 'full', if (existing.summaryPath.isNotEmpty) 'summary', if (existing.highlightsPath.isNotEmpty) 'tasks', if (existing.explanationPath.isNotEmpty) 'explanation'],
       draftFolder: targetDir,
       startedAt: existing.startedAt,
       endedAt: existing.endedAt,

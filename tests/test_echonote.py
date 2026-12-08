@@ -1140,6 +1140,9 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
         encoding="utf-8",
     )
     rec = ctrl.create_from_notes_markdown(notes_md)
+    assert rec.summary_path == rec.highlights_path == ""
+    assert not (Path(rec.folder_path) / "02_Meeting_Summary.md").exists()
+    assert not (Path(rec.folder_path) / "03_Important_Points_And_Todos.md").exists()
     assert rec.explanation_path.endswith("explaination.docx") and Path(rec.explanation_path).exists()
     with zipfile.ZipFile(rec.explanation_path, "r") as zf:
         doc_xml = zf.read("word/document.xml").decode("utf-8").lower()
@@ -1182,6 +1185,7 @@ def test_messy_power_query_pipeline_stt_repair_actions_and_docx_tables(tmp_path:
     notes_md.write_text(raw_content, encoding="utf-8")
 
     ctrl = EchoNoteController(storage=storage)
+    settings.outputs = ["full", "summary", "tasks", "explanation"]
     ctrl.settings = settings
     ctrl.load_saved_asr_async = lambda: None  # type: ignore[method-assign]
     rec = ctrl.create_from_notes_markdown(notes_md)

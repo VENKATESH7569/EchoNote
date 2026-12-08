@@ -1,6 +1,6 @@
 # EchoNote
 
-EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **Windows** (Python + PySide6 Fluent UI), **Android** (Flutter + Kotlin), **macOS** (Flutter + Swift / `ScreenCaptureKit`), and **iOS** (Flutter + Swift / `AVAudioEngine`). It listens quietly in the background, separates distinct speakers by voice in real time, transcribes accurately offline using deep learning speech models, and creates a content-named folder with **4 structured output files** for every meeting:
+EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **Windows** (Python + PySide6 Fluent UI), **Android** (Flutter + Kotlin), **macOS** (Flutter + Swift / `ScreenCaptureKit`), and **iOS** (Flutter + Swift / `AVAudioEngine`). It listens quietly in the background, separates distinct speakers by voice in real time, transcribes accurately offline using deep learning speech models, and creates a content-named folder with the outputs you select. **Full notes** and **Explanation** are enabled by default. Enable **Summary** or **Things to do** in the listener to add them. Available outputs include:
 
 1. `01_Full_Meeting_Notes.md` — Color-coded, timestamped, speaker-attributed transcript (`Person 1`, `Person 2`, or real assigned names) + continuous notes
 2. `02_Meeting_Summary.md` — Executive summary, key topics discussed, and decisions made

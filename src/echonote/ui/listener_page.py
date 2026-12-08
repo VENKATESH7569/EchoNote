@@ -17,6 +17,7 @@ from qfluentwidgets import (
     StrongBodyLabel,
     SubtitleLabel,
     SwitchButton,
+    CheckBox,
     TitleLabel,
 )
 
@@ -49,7 +50,7 @@ class ListenerPage(QWidget):
         title_box.addWidget(TitleLabel("Live Meeting Listener", self))
         title_box.addWidget(
             CaptionLabel(
-                "Offline neural speech-to-text with automatic voice speaker diarization and 4-file Markdown notes & workflows.",
+                "Offline neural speech-to-text with automatic voice speaker diarization and selected notes and workflows.",
                 self,
             )
         )
@@ -193,6 +194,19 @@ class ListenerPage(QWidget):
         btn_row.addStretch(1)
         hc.addLayout(btn_row)
 
+        output_row = QHBoxLayout()
+        output_row.addWidget(StrongBodyLabel("Generate", self.hero_card))
+        self.output_boxes = {}
+        for key, title in (("full", "Full notes"), ("explanation", "Explanation"),
+                           ("summary", "Summary"), ("tasks", "Things to do")):
+            box = CheckBox(title, self.hero_card)
+            self.output_boxes[key] = box
+            box.setChecked(key in ctrl.settings.outputs)
+            box.clicked.connect(self._save_outputs)
+            output_row.addWidget(box)
+        output_row.addStretch()
+        hc.addLayout(output_row)
+
         ad_row = QHBoxLayout()
         ad_row.addWidget(BodyLabel("Auto-Detect Meetings in Background (Standby)", self.hero_card))
         ad_row.addStretch(1)
@@ -299,6 +313,13 @@ class ListenerPage(QWidget):
         self.setup_progress.setValue(int(progress * 100))
         self.setup_desc.setText(msg)
 
+    def _save_outputs(self):
+        selected = [key for key, box in self.output_boxes.items() if box.isChecked()]
+        if selected:
+            self.ctrl.update_settings(outputs=selected)
+        else:
+            self.sender().setChecked(True)
+
     def refresh(self) -> None:
         self.background_status.setText(self.ctrl.background_message)
         self.background_status.setVisible(bool(self.ctrl.background_message))
@@ -391,12 +412,8 @@ class ListenerPage(QWidget):
             self._apply_pill_style("#F59E0B")
         elif st == ListenerStatus.PROCESSING:
             self.level_bar.setRange(0, 0)
-            self.status_title.setText(
-                "Generating Video Summary, Visuals & explaination.docx..."
-                if is_video
-                else "Analyzing Concepts, Visual Diagrams & explaination.docx..."
-            )
-            self.status_sub.setText(self.ctrl.status_banner or "Processing stages and writing explaination.docx...")
+            self.status_title.setText("Saving the recording")
+            self.status_sub.setText(self.ctrl.status_banner or "Finishing the transcript...")
             self.status_pill.setText("Processing")
             self._apply_pill_style("#6366F1")
 

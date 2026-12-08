@@ -150,6 +150,14 @@ Return ONLY valid JSON matching:
     final isVideo = videoMode ?? (settings.noteMode == AppMode.video);
     final opts = (docOptions ?? settings.buildDocOptions()).withPresetDefaults();
 
+    if (!settings.outputs.contains('explanation')) {
+      if (settings.outputs.any((o) => o == 'summary' || o == 'tasks')) {
+        return _nlp.analyze(segments, videoMode: isVideo, titleHint: titleHint, docOptions: opts);
+      }
+      return MeetingAnalysisResult(meetingTitle: titleHint.isEmpty ? 'Meeting Notes' : titleHint,
+        folderSlug: 'Transcript', executiveSummary: '', topicsDiscussed: [], decisionsMade: [],
+        importantPoints: [], actionItems: [], risksAndBlockers: [], engineUsed: 'Transcript only');
+    }
     void emitStage(String msg) {
       if (onStageProgress != null) {
         try {

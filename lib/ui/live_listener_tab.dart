@@ -121,6 +121,16 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               ),
             ),
           ),
+        Text('Generate', style: Theme.of(context).textTheme.titleSmall),
+        Wrap(spacing: 8, children: [
+          for (final entry in const {'full': 'Full notes', 'explanation': 'Explanation', 'summary': 'Summary', 'tasks': 'Things to do'}.entries)
+            FilterChip(label: Text(entry.value), selected: c.settings.outputs.contains(entry.key),
+              onSelected: (value) {
+                final next = c.settings.outputs.toSet();
+                if (value) { next.add(entry.key); } else { next.remove(entry.key); }
+                if (next.isNotEmpty) c.updateSettings(c.settings.copyWith(outputs: next.toList()));
+              }),
+        ]),
         if (c.backgroundMessage.isNotEmpty)
           Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(c.backgroundMessage)),
         if (c.statusBanner.isNotEmpty)
@@ -375,7 +385,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                       }
                     },
                     icon: const Icon(Icons.stop_rounded),
-                    label: const Text('Stop & Save 4 Files'),
+                    label: const Text('Stop & Save'),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -616,7 +626,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     final submitted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Generate 4 Files from Transcript'),
+        title: const Text('Generate notes from transcript'),
         content: SizedBox(
           width: 480,
           child: TextField(
@@ -635,7 +645,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Generate 4 Files'),
+            child: const Text('Generate selected outputs'),
           ),
         ],
       ),
@@ -683,7 +693,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Saved 4 files in ${finalRec.folderName}'),
+        content: Text('Saved selected outputs in ${finalRec.folderName}'),
         action: SnackBarAction(
           label: 'Open',
           onPressed: () {

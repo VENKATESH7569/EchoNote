@@ -499,6 +499,7 @@ class EchoNoteController(QObject):
                     on_stage_progress=progress,
                 )
                 return self.storage.save_final_meeting(
+                    outputs=settings.outputs,
                     draft_folder=folder,
                     started_at=started_at,
                     ended_at=ended_at,
@@ -621,6 +622,7 @@ class EchoNoteController(QObject):
                     on_stage_progress=progress,
                 )
                 record = self.storage.save_final_meeting(
+                    outputs=settings.outputs,
                     draft_folder=None,
                     started_at=now,
                     ended_at=now + timedelta(seconds=media_duration_s),
@@ -674,6 +676,7 @@ class EchoNoteController(QObject):
             on_stage_progress=progress,
         )
         record = self.storage.save_final_meeting(
+            outputs=settings.outputs,
             draft_folder=None,
             started_at=now,
             ended_at=now + timedelta(seconds=duration_s),

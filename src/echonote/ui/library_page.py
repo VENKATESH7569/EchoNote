@@ -285,10 +285,10 @@ class LibraryPage(QWidget):
             )
             if p.suffix.lower() == ".docx":
                 self.markdown_view.setPlainText("Use Open Word document to read this guide.")
-            elif p.exists():
+            elif p.is_file():
                 self.markdown_view.setMarkdown(p.read_text(encoding="utf-8"))
             else:
-                self.markdown_view.setPlainText("(File not found)")
+                self.markdown_view.setPlainText("This output is unavailable for this meeting.")
 
     def _on_speakers_renamed(self, rename_map: dict[str, str]) -> None:
         if self._selected:
