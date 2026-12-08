@@ -293,7 +293,8 @@ def teach_brief(passage, options, complete, progress):
     notes = Notes(concepts=[], actions=result.actions, decisions=result.decisions, uncertainties=[])
     check_evidence(notes, passage)
     lessons, subjects = [], []
-    for item in result.lessons:
+    candidates = corroborated_lessons(passage, result.lessons)
+    for item in candidates:
         subjects.append(Subject(title=item.topic, sections=[1]))
         edges = [[link.from_concept, link.relationship, link.to_concept] for link in item.links]
         diagram = Diagram(kind=item.kind, title=item.topic, caption=item.mechanism, edges=edges)
@@ -307,6 +308,24 @@ def teach_brief(passage, options, complete, progress):
     review_class_followups([notes], complete)
     return Guide(spellings=result.spellings, outline=Outline(title=result.title, overview=result.overview,
         summary=result.overview, subjects=subjects), lessons=lessons, notes=[notes])
+
+
+def corroborated_lessons(passage, lessons):
+    """Avoid elevating a single noisy caption to a major subject in a long recording."""
+    turns = passage.casefold().splitlines()
+    if len(turns) < 35 or len(lessons) < 2:
+        return lessons
+    generic = {"application", "using", "understanding", "overview", "introduction", "basics",
+               "management", "process", "simple", "advanced", "basic", "systems"}
+    supported = []
+    for lesson in lessons:
+        keywords = {word for word in re.findall(r"[a-z]{4,}", lesson.topic.casefold()) if word not in generic}
+        # Separate turns independently establish a concept. Singular/plural suffixes are equivalent.
+        patterns = [re.compile(r"\b" + re.escape(word.removesuffix("s")) + r"(?:s|ing|ed)?\b") for word in keywords]
+        if any(sum(bool(pattern.search(turn)) for turn in turns) >= 2 for pattern in patterns):
+            supported.append(lesson)
+    # A valid paraphrase may share no words with the recording; retain it when there is no lexical baseline.
+    return supported or lessons
 
 
 def qualify_query_lessons(passage, brief, subjects, lessons):
