@@ -124,7 +124,7 @@ class ModelsPage(QWidget):
         self.ctrl.library_updated.connect(lambda _: self._refresh())
 
         self.llm_desc = CaptionLabel(
-            f"{llm_spec.subtitle} Automatically builds explaination.docx + visual diagrams & 4 Markdown files.",
+            f"{llm_spec.subtitle} Automatically builds explanation.pdf + visual diagrams & 4 Markdown files.",
             ai_card,
         )
         self.llm_desc.setWordWrap(True)
@@ -240,7 +240,7 @@ class ModelsPage(QWidget):
         dc.setSpacing(8)
         dc.addWidget(StrongBodyLabel("4. Document Generation Settings (DOCX)", doc_card))
         doc_info = CaptionLabel(
-            "Customize the style, depth, visual diagrams, worked examples, code cards, and study appendices inside explaination.docx.",
+            "Customize the style, depth, visual diagrams, worked examples, code cards, and study appendices inside explanation.pdf.",
             doc_card,
         )
         doc_info.setWordWrap(True)

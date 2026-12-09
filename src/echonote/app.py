@@ -60,6 +60,9 @@ def main() -> int:
 
     server.newConnection.connect(_on_new_instance)
     win.show()
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        from .updater import WindowsUpdater
+        win.updater = WindowsUpdater(win)
     return app.exec()
 
 

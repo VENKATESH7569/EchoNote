@@ -10,7 +10,7 @@ from typing import Callable
 
 from .diagram_generator import generate_topic_visuals
 from .educational_pipeline import correct_transcript_turns
-from .docx_exporter import write_explanation_docx
+from .pdf_exporter import write_explanation_pdf
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -32,7 +32,7 @@ from .summarizer import SummarizerService
 FILE_FULL = "01_Full_Meeting_Notes.md"
 FILE_SUMMARY = "02_Meeting_Summary.md"
 FILE_HIGHLIGHTS = "03_Important_Points_And_Todos.md"
-FILE_EXPLANATION = "explaination.docx"
+FILE_EXPLANATION = "explanation.pdf"
 FILE_EXPLANATION_MD = "explaination.md"
 FILE_META = "meeting_meta.json"
 
@@ -193,7 +193,7 @@ class MeetingStorage:
         full_file = target_dir / FILE_FULL
         summary_file = target_dir / FILE_SUMMARY
         highlights_file = target_dir / FILE_HIGHLIGHTS
-        explanation_docx_file = target_dir / FILE_EXPLANATION
+        explanation_pdf_file = target_dir / FILE_EXPLANATION
         explanation_md_file = target_dir / FILE_EXPLANATION_MD
 
         opts = (
@@ -215,12 +215,13 @@ class MeetingStorage:
                 title=analysis.meeting_title,
                 topics=analysis.topic_explanations,
                 include_diagrams=opts.include_diagrams,
+                illustrate_steps=True,
                 on_progress=on_stage_progress,
             )
             overview = analysis.class_overview.strip() or analysis.executive_summary
 
-            write_explanation_docx(
-                out_path=explanation_docx_file,
+            write_explanation_pdf(
+                out_path=explanation_pdf_file,
                 title=analysis.meeting_title,
                 overview=overview,
                 analysis=analysis,
@@ -284,7 +285,7 @@ class MeetingStorage:
             full_notes_path=str(full_file) if "full" in outputs else "",
             summary_path=str(summary_file) if "summary" in outputs else "",
             highlights_path=str(highlights_file) if "tasks" in outputs else "",
-            explanation_path=str(explanation_docx_file) if "explanation" in outputs else "",
+            explanation_path=str(explanation_pdf_file) if "explanation" in outputs else "",
             note_mode=note_mode,
             audio_wav_path=resolved_wav,
             segments=segments,

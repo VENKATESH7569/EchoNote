@@ -50,6 +50,7 @@ List<TranscriptSegment> buildRealistic15MinMeeting(DateTime start) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('15-minute meeting end-to-end 3-file audit (Offline ML)', () async {
     final start = DateTime(2026, 12, 2, 10, 0, 0);
     final end = start.add(const Duration(minutes: 15));

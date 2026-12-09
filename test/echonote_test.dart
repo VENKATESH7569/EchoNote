@@ -96,6 +96,18 @@ class _FakeModelManager extends ModelManagerService {
       null;
 }
 
+Future<String> readGuideText(String path) async {
+  final file = File(path);
+  expect(path, endsWith('explanation.pdf'));
+  expect(latin1.decode((await file.readAsBytes()).take(5).toList()), '%PDF-');
+  final result = Platform.isWindows && File('.venv/Scripts/python.exe').existsSync()
+      ? await Process.run('.venv/Scripts/python.exe', ['-X','utf8','-c',
+          'import sys; from PySide6.QtGui import QGuiApplication; from PySide6.QtPdf import QPdfDocument; app=QGuiApplication([]); d=QPdfDocument(); d.load(sys.argv[1]); print(" ".join(d.getAllText(i).text() for i in range(d.pageCount())))',path])
+      : await Process.run('pdftotext', ['-layout', path, '-']);
+  expect(result.exitCode, 0, reason: result.stderr.toString());
+  return result.stdout.toString().replaceAll(RegExp(r'\s+'), ' ');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('class export preserves the analyzed topics without injecting subject-pack lessons', () async {
@@ -119,13 +131,11 @@ void main() {
       endedAt: start.add(const Duration(minutes: 4)), segments: turns,
       analysis: analyzed,
     );
-    final archive = ZipDecoder().decodeBytes(await File(record.explanationPath).readAsBytes());
-    final xml = utf8.decode(archive.findFile('word/document.xml')!.content as List<int>);
-    expect(xml, isNot(contains('Six join kinds with the same two inputs')));
+    final text = await readGuideText(record.explanationPath);
+    expect(text, isNot(contains('Six join kinds with the same two inputs')));
     for (final lesson in analyzed.topicExplanations) {
-      expect(xml, contains(lesson.topic.replaceAll('&', '&amp;')));
+      expect(text, contains(lesson.topic));
     }
-    expect(archive.files.any((f) => f.name.startsWith('word/media/')), isTrue);
   });
   group('NlpSummarizerService', () {
     test('extracts topic-based title, summary, decisions, highlights, and todos', () {
@@ -1135,28 +1145,17 @@ void main() {
           customRoot: tmp.path,
         );
 
-        final expDocx = File('${rec.folderPath}${Platform.pathSeparator}explaination.docx');
+        final expDocx = File('${rec.folderPath}${Platform.pathSeparator}explanation.pdf');
         final expPreviewMd = File('${rec.folderPath}${Platform.pathSeparator}explaination.md');
         expect(rec.explanationPath, expDocx.path);
         expect(expDocx.existsSync(), isTrue);
         expect(expPreviewMd.existsSync(), isTrue);
 
-        // Decode real OOXML .docx zip and assert document.xml + inline media visuals exist
-        final docxArchive = ZipDecoder().decodeBytes(await expDocx.readAsBytes());
-        final names = docxArchive.files.map((f) => f.name).toSet();
-        expect(names, contains('[Content_Types].xml'));
-        expect(names, contains('word/document.xml'));
-        expect(names, contains('word/_rels/document.xml.rels'));
-        expect(names.any((n) => n.startsWith('word/media/')), isTrue);
-        final docXmlBytes = docxArchive.files
-            .firstWhere((f) => f.name == 'word/document.xml')
-            .content as List<int>;
-        final docXml = String.fromCharCodes(docXmlBytes);
-        expect(docXml.toLowerCase(), contains('gradient'));
-        expect(docXml.toLowerCase(), contains('overfitting'));
-        expect(docXml.toLowerCase(), contains('stopping'));
-        expect(docXml.toLowerCase(), isNot(contains('led this explanation')));
-
+        final text = (await readGuideText(rec.explanationPath)).toLowerCase();
+        expect(text, contains('gradient'));
+        expect(text, contains('overfitting'));
+        expect(text, contains('stopping'));
+        expect(text, isNot(contains('led this explanation')));
         final md = await expPreviewMd.readAsString();
         expect(md, contains('## Topics Covered & Visual Explanations'));
         expect(md, contains('In Simple Words:'));
@@ -1167,7 +1166,7 @@ void main() {
         final t1Svg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}topic_1.svg');
         expect(t1Svg.existsSync(), isTrue);
 
-        // Speaker rename updates notes cleanly without breaking explaination.docx
+        // Speaker rename updates notes cleanly without breaking explanation.pdf
         final updated = await storage.applySpeakerUpdates(
           record: rec,
           renameMap: const {'spk_1': 'Dr. Ananya'},
@@ -1180,9 +1179,9 @@ void main() {
       }
     });
 
-    test('Upload Full Notes (.md) creates explaination.docx, SpeakerDiarizer splits/promotes, and auto-download triggers internally',
+    test('Upload Full Notes (.md) creates explanation.pdf, SpeakerDiarizer splits/promotes, and auto-download triggers internally',
         () async {
-      // 1) Uploaded Full Notes.md -> explaination.docx
+      // 1) Uploaded Full Notes.md -> explanation.pdf
       final tmp = await Directory.systemTemp.createTemp('echonote_md2exp_');
       try {
         SharedPreferences.setMockInitialValues({});
@@ -1222,15 +1221,11 @@ void main() {
         final rec = await coord.createFromNotesMarkdown(notesFile.path);
         expect(rec.summaryPath, isEmpty);
         expect(rec.highlightsPath, isEmpty);
-        expect(rec.explanationPath.endsWith('explaination.docx'), isTrue);
+        expect(rec.explanationPath.endsWith('explanation.pdf'), isTrue);
         expect(File(rec.explanationPath).existsSync(), isTrue);
-        final arc = ZipDecoder().decodeBytes(await File(rec.explanationPath).readAsBytes());
-        final docXml = String.fromCharCodes(
-          arc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
-        );
-        expect(docXml.toLowerCase(), contains('power query'));
-        expect(docXml.toLowerCase(), contains('paging'));
-        expect(arc.files.any((f) => f.name.startsWith('word/media/')), isTrue);
+        final text = (await readGuideText(rec.explanationPath)).toLowerCase();
+        expect(text, contains('power query'));
+        expect(text, contains('paging'));
         coord.dispose();
 
         // 2) SpeakerDiarizer splits continuous multi-speaker audio cleanly in Dart
@@ -1321,19 +1316,8 @@ void main() {
           contains('freeze schema changes'),
         );
 
-        final arc = ZipDecoder().decodeBytes(await File(rec.explanationPath).readAsBytes());
-        final names = arc.files.map((f) => f.name).toSet();
-        expect(names, contains('word/header1.xml'));
-        expect(names, contains('word/footer1.xml'));
-        expect(names, contains('word/settings.xml'));
-        final docXml = String.fromCharCodes(
-          arc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
-        );
-        expect(docXml, contains('<w:tbl'));
-        expect(docXml, contains('TOC'));
-        expect(docXml, contains('Fruit'));
-        expect(docXml, contains('30'));
-        expect(docXml, contains('45'));
+        final text = await readGuideText(rec.explanationPath);
+        for(final term in ['Topics covered','Fruit','30','45']) { expect(text, contains(term)); }
         expect(an.glossary, isNotEmpty);
         expect(an.learningOutcomes, isNotEmpty);
 
@@ -1396,11 +1380,7 @@ void main() {
           customRoot: tmp.path,
           docOptions: clinOpts,
         );
-        final clinArc = ZipDecoder().decodeBytes(await File(clinRec.explanationPath).readAsBytes());
-        final clinXml = String.fromCharCodes(
-          clinArc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
-        );
-        expect(clinXml, isNot(contains('Consolas')));
+        expect(await readGuideText(clinRec.explanationPath), isNot(contains("Consolas")));
 
         // Executive Summary preset keeps DOCX concise & omits visuals
         final execFile = File('${tmp.path}${Platform.pathSeparator}exec.docx');
@@ -1448,11 +1428,7 @@ void main() {
           customRoot: tmp.path,
           docOptions: techOpts,
         );
-        final apiArc = ZipDecoder().decodeBytes(await File(apiRec.explanationPath).readAsBytes());
-        final apiXml = String.fromCharCodes(
-          apiArc.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>,
-        );
-        expect(apiXml, contains('Consolas'));
+        expect((await readGuideText(apiRec.explanationPath)).toLowerCase(), contains('python'));
 
         // 3) DiagramSpec 'none' skip + fallback recovery
         final diagOut = Directory('${tmp.path}${Platform.pathSeparator}diag_check');

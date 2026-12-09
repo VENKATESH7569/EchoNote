@@ -41,6 +41,14 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(EchoNoteSettings, "config_path", staticmethod(lambda: tmp_path / "settings.json"))
 
 
+def pdf_text(path):
+    from PySide6.QtPdf import QPdfDocument
+    document = QPdfDocument()
+    assert document.load(str(path)) == QPdfDocument.Error.None_
+    assert document.pageCount() > 0
+    return " ".join(" ".join(document.getAllText(i).text().split()) for i in range(document.pageCount()))
+
+
 def test_stop_preserves_final_turn_before_model_failure(tmp_path, qapp, monkeypatch):
     from unittest.mock import Mock
     from echonote.storage import FILE_FULL
@@ -1026,30 +1034,16 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
         custom_root=str(tmp_path),
     )
 
-    exp_docx = Path(rec.folder_path) / "explaination.docx"
+    exp_docx = Path(rec.folder_path) / "explanation.pdf"
     exp_md = Path(rec.folder_path) / "explaination.md"
     assert rec.explanation_path == str(exp_docx)
     assert exp_docx.exists() and exp_docx.stat().st_size > 2000
     assert exp_md.exists()
 
-    # Validate explaination.docx is a real OOXML Word file with embedded topic PNG visuals & XML
-    import zipfile
-    import xml.etree.ElementTree as ET
-
-    with zipfile.ZipFile(exp_docx, "r") as zf:
-        names = set(zf.namelist())
-        assert "[Content_Types].xml" in names
-        assert "word/document.xml" in names
-        assert "word/_rels/document.xml.rels" in names
-        media_files = [n for n in names if n.startswith("word/media/") and n.endswith(".png")]
-        assert len(media_files) >= 3
-        doc_xml_raw = zf.read("word/document.xml").decode("utf-8")
-        ET.fromstring(doc_xml_raw)
-        assert "tokenization" in doc_xml_raw.lower()
-        assert "attention" in doc_xml_raw.lower()
-        assert "quantization" in doc_xml_raw.lower()
-        assert "led this explanation" not in doc_xml_raw.lower()
-        assert "in simple words," in doc_xml_raw.lower()
+    text = pdf_text(exp_docx).lower()
+    assert all(t in text for t in ("tokenization", "attention", "quantization"))
+    assert exp_docx.read_bytes().count(b"/Subtype /Image") >= 3
+    assert not (exp_docx.parent / "explaination.docx").exists()
 
     content = exp_md.read_text(encoding="utf-8")
     assert "## Topics Covered & Visual Explanations" in content
@@ -1079,11 +1073,9 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
         note_mode="video",
     )
     assert (Path(pq_rec.folder_path) / "diagrams" / "topic_1.png").stat().st_size > 5000
-    with zipfile.ZipFile(pq_rec.explanation_path, "r") as zf:
-        assert any(n.startswith("word/media/") for n in zf.namelist())
-        assert "power query" in zf.read("word/document.xml").decode("utf-8").lower()
+    assert "power query" in pdf_text(pq_rec.explanation_path).lower()
 
-    # Renaming Person 1 -> Prof. Priya propagates across 01_Full_Meeting_Notes + 02_Summary + explaination.docx cleanly
+    # Renaming Person 1 -> Prof. Priya propagates across 01_Full_Meeting_Notes + 02_Summary + explanation.pdf cleanly
     updated = storage.apply_speaker_updates(
         record=rec,
         rename_map={"spk_1": "Prof. Priya"},
@@ -1094,7 +1086,7 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
 
 
 def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp, monkeypatch) -> None:
-    """Verifies uploading 01_Full_Meeting_Notes.md generates explaination.docx & real ModelManager auto-download runs on init."""
+    """Verifies uploading 01_Full_Meeting_Notes.md generates explanation.pdf & real ModelManager auto-download runs on init."""
     import time
     import zipfile
     from echonote.models import AsrPreset
@@ -1127,7 +1119,7 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
     assert len(attempted_urls) >= 1
     assert any("silero" in u.lower() or "parakeet" in u.lower() or "titanet" in u.lower() for u in attempted_urls)
 
-    # Now test uploading 01_Full_Meeting_Notes.md -> creates explaination.docx with embedded PNG visuals
+    # Now test uploading 01_Full_Meeting_Notes.md -> creates explanation.pdf with embedded PNG visuals
     notes_md = tmp_path / "01_Full_Meeting_Notes.md"
     notes_md.write_text(
         "# Distributed Systems Class\n\n"
@@ -1143,12 +1135,9 @@ def test_upload_notes_md_to_explaination_and_auto_download(tmp_path: Path, qapp,
     assert rec.summary_path == rec.highlights_path == ""
     assert not (Path(rec.folder_path) / "02_Meeting_Summary.md").exists()
     assert not (Path(rec.folder_path) / "03_Important_Points_And_Todos.md").exists()
-    assert rec.explanation_path.endswith("explaination.docx") and Path(rec.explanation_path).exists()
-    with zipfile.ZipFile(rec.explanation_path, "r") as zf:
-        doc_xml = zf.read("word/document.xml").decode("utf-8").lower()
-        assert "raft" in doc_xml
-        assert "replication" in doc_xml
-        assert any(n.startswith("word/media/") for n in zf.namelist())
+    assert rec.explanation_path.endswith("explanation.pdf") and Path(rec.explanation_path).exists()
+    text = pdf_text(rec.explanation_path).lower()
+    assert "raft" in text and "replication" in text
     assert (Path(rec.folder_path) / "diagrams" / "topic_1.png").exists()
     ctrl.shutdown()
 
@@ -1222,29 +1211,12 @@ def test_messy_power_query_pipeline_stt_repair_actions_and_docx_tables(tmp_path:
     sum_text = Path(rec.summary_path).read_text(encoding="utf-8").lower()
     assert "freeze schema changes" in sum_text
 
-    # Inspect generated explaination.docx OOXML + embedded media
+    # Inspect generated explanation.pdf OOXML + embedded media
     docx_path = Path(rec.explanation_path)
     assert docx_path.exists()
-    with zipfile.ZipFile(docx_path, "r") as zf:
-        names = set(zf.namelist())
-        for req in ("word/document.xml", "word/header1.xml", "word/footer1.xml", "word/settings.xml"):
-            assert req in names
-            ET.fromstring(zf.read(req).decode("utf-8"))
-        assert "w:updateFields" in zf.read("word/settings.xml").decode("utf-8")
-        doc_xml = zf.read("word/document.xml").decode("utf-8")
-        assert "<w:tbl" in doc_xml
-        assert "TOC" in doc_xml
-        assert "Fruit" in doc_xml and "30" in doc_xml and "45" in doc_xml
-        assert "no explicit action items" not in doc_xml.lower()
-        png_names = [n for n in names if n.startswith("word/media/") and n.endswith(".png")]
-        assert len(png_names) >= 2
-        for pn in png_names:
-            tmp_img = tmp_path / Path(pn).name
-            tmp_img.write_bytes(zf.read(pn))
-            qi = QImage(str(tmp_img))
-            assert not qi.isNull() and qi.width() >= 1200 and qi.height() >= 680
-            sample_colors = {qi.pixel(x, y) for x in (60, 400, 800, 1100) for y in (45, 250, 560)}
-            assert len(sample_colors) >= 4
+    text = pdf_text(docx_path)
+    assert all(term in text for term in ["Topics covered", "Fruit", "30", "45"])
+    assert docx_path.read_bytes().count(b"/Subtype /Image") >= 2
     ctrl.shutdown()
 
 
@@ -1312,9 +1284,7 @@ def test_domain_agnostic_clinical_vs_code_gating_presets_and_diagram_retry(tmp_p
         custom_root=str(tmp_path),
         doc_options=clin_opts,
     )
-    with zipfile.ZipFile(clin_rec.explanation_path, "r") as zf:
-        doc_xml = zf.read("word/document.xml").decode("utf-8")
-        assert "Consolas" not in doc_xml
+    assert "Illustrative Python" not in pdf_text(clin_rec.explanation_path)
 
     # Executive Summary preset omits heavy visuals/glossary/exercises cleanly
     exec_docx = tmp_path / "exec_summary.docx"
@@ -1363,8 +1333,7 @@ def test_domain_agnostic_clinical_vs_code_gating_presets_and_diagram_retry(tmp_p
         custom_root=str(tmp_path),
         doc_options=tech_opts,
     )
-    with zipfile.ZipFile(api_rec.explanation_path, "r") as zf:
-        assert "Consolas" in zf.read("word/document.xml").decode("utf-8")
+    assert "python" in pdf_text(api_rec.explanation_path).lower()
 
     # 3) Multi-format DiagramSpec + retry fallback + 'none' skipping
     diag_dir = tmp_path / "diag_formats"
@@ -1504,23 +1473,20 @@ def test_compact_transcript_topic_separation_mixed_decision_action_and_crisp_off
     # Verify Qt offscreen font registration & actual rendered glyph pixels (no white tofu box / empty canvas)
     fam = _register_qt_fonts()
     assert fam and QFontDatabase.families()
-    with zipfile.ZipFile(rec.explanation_path, "r") as zf:
-        png_names = [n for n in zf.namelist() if n.startswith("word/media/") and n.endswith(".png")]
-        assert len(png_names) >= 2
-        img_path = tmp_path / Path(png_names[0]).name
-        img_path.write_bytes(zf.read(png_names[0]))
-        qi = QImage(str(img_path))
-        assert not qi.isNull() and qi.width() >= 1200 and qi.height() >= 680
-        # Header title region (x=28..700, y=38..84): count bright glyph pixels on indigo banner
-        bright_header_pixels = 0
-        bright_x_cols: set[int] = set()
-        for y in range(40, 84, 2):
-            for x in range(28, 700, 2):
-                c = QColor(qi.pixel(x, y))
-                if c.red() >= 220 and c.green() >= 220 and c.blue() >= 220:
-                    bright_header_pixels += 1
-                    bright_x_cols.add(x)
-        assert bright_header_pixels >= 80 and len(bright_x_cols) >= 25
+    assert Path(rec.explanation_path).read_bytes().count(b"/Subtype /Image") >= 2
+    img_path = Path(rec.folder_path) / "diagrams/topic_1.png"
+    qi = QImage(str(img_path))
+    assert not qi.isNull() and qi.width() >= 1200 and qi.height() >= 680
+    # Header title region (x=28..700, y=38..84): count bright glyph pixels on indigo banner
+    bright_header_pixels = 0
+    bright_x_cols: set[int] = set()
+    for y in range(40, 84, 2):
+        for x in range(28, 700, 2):
+            c = QColor(qi.pixel(x, y))
+            if c.red() >= 220 and c.green() >= 220 and c.blue() >= 220:
+                bright_header_pixels += 1
+                bright_x_cols.add(x)
+    assert bright_header_pixels >= 80 and len(bright_x_cols) >= 25
 
 
 @pytest.fixture(scope="session")

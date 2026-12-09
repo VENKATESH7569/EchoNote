@@ -68,6 +68,7 @@ $CommonArgs = @(
     "--icon", $IconPath,
     "--version-file", $VersionFile,
     "--add-data", "$IconPath;.",
+    "--add-data", "$(Join-Path $RepoRoot 'src/echonote/update-build.txt');.",
     "--add-data", "$(Join-Path $RepoRoot 'src/echonote/query_lessons.json');echonote",
     "--collect-all", "sherpa_onnx",
     "--collect-all", "qfluentwidgets",

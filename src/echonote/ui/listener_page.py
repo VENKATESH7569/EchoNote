@@ -292,7 +292,7 @@ class ListenerPage(QWidget):
     def _pick_notes_markdown(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Upload Full Notes (.md) to Create explaination.docx",
+            "Upload Full Notes (.md) to Create explanation.pdf",
             "",
             "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
         )

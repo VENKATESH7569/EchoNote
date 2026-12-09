@@ -624,6 +624,7 @@ def generate_topic_visuals(
     *,
     fetch_web_images: bool = False,
     include_diagrams: bool = True,
+    illustrate_steps: bool = False,
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
     """Generates validated DiagramSpec PNG/SVG visuals per topic (respecting 'none' or include_diagrams=False)."""
@@ -642,6 +643,12 @@ def generate_topic_visuals(
     results: list[tuple[Path, str, str]] = []
     for idx, te in enumerate(items, 1):
         spec = _resolve_spec(te)
+        if illustrate_steps and spec.diagram_type.lower() == "none" and len(te.workflow_steps) >= 2:
+            from dataclasses import replace
+            spec = DiagramSpec(diagram_type="process", title=te.topic, caption=te.how_speaker_explained,
+                nodes=[DiagramNode(str(j), step) for j, step in enumerate(te.workflow_steps)],
+                edges=[DiagramEdge(str(j-1), str(j), "then") for j in range(1,len(te.workflow_steps))])
+            te = replace(te, diagram_spec=spec)
         if spec.diagram_type.lower() == "none":
             results.append((diag_dir / f"__none_{idx}.skip", "", ""))
             continue

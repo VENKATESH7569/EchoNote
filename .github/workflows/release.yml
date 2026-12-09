@@ -12,6 +12,7 @@ on:
         default: false
 
 env:
+  ECHONOTE_BUILD: ${{ github.run_number }}
   RELEASE_VERSION: ${{ inputs.build_only && 'v1.0.3' || (github.ref_name == 'main' && format('v1.0.{0}', github.run_number) || github.ref_name) }}
 
 permissions:
@@ -30,6 +31,7 @@ jobs:
         with:
           channel: stable
           cache: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
       - run: flutter pub get
       - run: flutter analyze --no-pub && flutter test --no-pub
       - name: Configure optional Android Release Keystore
@@ -45,7 +47,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=8
+          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number="$ECHONOTE_BUILD"
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -53,7 +55,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --build-name="$CLEAN_VER" --build-number=8
+          flutter build apk --release --build-name="$CLEAN_VER" --build-number="$ECHONOTE_BUILD"
         env:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -64,6 +66,14 @@ jobs:
           mkdir -p release-assets
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-assets/EchoNote-${VER}-Android-arm64.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "release-assets/EchoNote-${VER}-Android-universal.apk"
+      - name: Verify Android update signing identity
+        if: ${{ !inputs.build_only }}
+        shell: bash
+        run: |
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          for apk in release-assets/*.apk; do
+            "$signer" verify --print-certs "$apk" | grep -Fqx "Signer #1 certificate SHA-256 digest: 52d00efe524c734bb452b130af663e8fdf18993d9a93abcb69b5555635626256"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: EchoNote-Android
@@ -89,6 +99,7 @@ jobs:
       - name: Build Windows portable ZIP and per-user installer
         shell: pwsh
         run: |
+          Set-Content src/echonote/update-build.txt $env:ECHONOTE_BUILD -Encoding ascii
           $ver = $env:RELEASE_VERSION
           powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1 -VersionTag $ver
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -137,7 +148,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build macos --release --build-name="$CLEAN_VER" --build-number=8
+          flutter build macos --release --build-name="$CLEAN_VER" --build-number="$ECHONOTE_BUILD"
       - name: Sign & Package versioned macOS DMG and ZIP
         env:
           APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
@@ -167,7 +178,7 @@ jobs:
       - run: |
           VER="$RELEASE_VERSION"
           CLEAN_VER="${VER#v}"
-          flutter build ios --release --no-codesign --build-name="$CLEAN_VER" --build-number=8
+          flutter build ios --dart-define="ECHONOTE_IOS_UPDATE_URL=${{ vars.ECHONOTE_IOS_UPDATE_URL }}" --release --no-codesign --build-name="$CLEAN_VER" --build-number="$ECHONOTE_BUILD"
       - name: Prepare versioned unsigned iOS IPA with Privacy Manifest
         run: |
           VER="$RELEASE_VERSION"
@@ -217,16 +228,16 @@ jobs:
             - **Or via `.dmg`**: Drag **EchoNote.app** into **Applications**, then open **System Settings -> Privacy & Security -> Open Anyway** (or run `xattr -cr /Applications/EchoNote.app`).
 
           ### Cross-Platform Downloads
-          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` installer & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + auto-downloaded Parakeet v2 + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + visual `explaination.docx` + DPAPI vault).
-          - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + auto-downloaded top ASR + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.docx` + R8 + AndroidKeyStore).
-          - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain + `explaination.docx`).
-          - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explaination.docx`).
+          - **Windows**: `EchoNote-__VER__-Windows-x64.exe` installer & Portable ZIP (Python Fluent Desktop app with WASAPI Loopback + auto-downloaded Parakeet v2 + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + visual `explanation.pdf` + DPAPI vault).
+          - **Android**: `EchoNote-__VER__-Android-arm64.apk` & Universal APK (AudioPlaybackCapture + auto-downloaded top ASR + TitaNet diarization + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explanation.pdf` + R8 + AndroidKeyStore).
+          - **macOS**: `EchoNote-__VER__-macOS.dmg` & `.zip` (Deep ad-hoc signed with hardened entitlements + `ScreenCaptureKit` system audio + `AVAudioEngine` mic + Menu Bar tray + Keychain + `explanation.pdf`).
+          - **iOS**: `EchoNote-__VER__-iOS-unsigned.ipa` (Install via AltStore / Sideloadly / Xcode; `AVAudioEngine` mic + Keychain + TitaNet + Nemotron 3 Ultra NIM / Nemotron 3 Nano 4B + `explanation.pdf`).
 
           ### Core Features
           - **Zero-Friction Auto-Selected & Auto-Downloaded Top Models**: Automatically selects and downloads **NVIDIA Parakeet TDT 0.6B v2** + **Silero VAD** + **NVIDIA NeMo TitaNet-Large (97 MB)** + **NVIDIA Nemotron 3 Nano 4B (GGUF)** on first launch, and connects **NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b`)** via NVIDIA NIM with no model picker clutter.
           - **Class notes and Word guides**: Stop & Save writes the full transcript before generating topic explanations, worked examples and diagrams. Open a saved Markdown transcript to generate another guide. The Windows edition batches long classes with Bolt and separates explicit follow-ups from suggested practice.
           - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment) and speaker-free continuous **4-file Video Notes** with elapsed playback timestamps (`MM:SS` / `HH:MM:SS`).
-          - **On-device explanations**: The default local configuration uses Qwen2.5 1.5B for topic planning and Qwen3 4B for additional explanations. The app downloads both models on first setup. Long Power Query guides combine timestamped evidence with worked examples and editable workflows.
+          - **On-device explanations**: The default local configuration uses Qwen2.5 1.5B for topic planning and Qwen3 4B for additional explanations. The app downloads both models on first setup. Long Power Query guides combine timestamped evidence with worked examples and illustrated workflows.
           - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
 
           ### Verified SHA-256 Checksums (`EchoNote-__VER__-SHA256SUMS.txt`)
@@ -234,6 +245,7 @@ jobs:
           __SUMS__
           ```
           """).lstrip()
+          body = f"<!-- echonote-build:{os.environ['ECHONOTE_BUILD']} -->\n" + body
           body = body.replace("__VER__", ver).replace("__SUMS__", sums)
           with open("release-body.md", "w", encoding="utf-8") as f:
               f.write(body)
@@ -255,3 +267,23 @@ jobs:
           make_latest: true
           body_path: release-body.md
           files: final-release/*
+
+  distribute-ios:
+    name: Upload signed iOS update to App Store Connect
+    needs: publish-release
+    if: ${{ !inputs.build_only && vars.ECHONOTE_IOS_UPDATE_URL != '' }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: EchoNote-iOS
+          path: ios-release
+      - run: bash scripts/upload_testflight.sh ios-release/*.ipa
+        env:
+          IOS_CERT_BASE64: ${{ secrets.IOS_CERT_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.ASC_ISSUER }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}

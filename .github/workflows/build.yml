@@ -20,6 +20,7 @@ jobs:
         with:
           channel: stable
           cache: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

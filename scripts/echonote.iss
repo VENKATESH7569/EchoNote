@@ -16,3 +16,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Name: "{userprograms}\EchoNote"; Filename: "{app}\EchoNote.exe"; AppUserModelID: "EchoNote.Desktop"
 [Run]
 Filename: "{app}\EchoNote.exe"; Description: "Open EchoNote"; Flags: postinstall nowait skipifsilent
+
+Filename: "{app}\EchoNote.exe"; Flags: nowait skipifnotsilent; Check: IsUpdaterRun
+
+[Code]
+function IsUpdaterRun: Boolean;
+begin
+  Result := ExpandConstant('{param:ECHONOTEUPDATE|0}') = '1';
+end;

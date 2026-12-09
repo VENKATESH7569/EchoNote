@@ -5,7 +5,7 @@ EchoNote is an open-source **AI Meeting Assistant & Offline Note-Taker** for **W
 1. `01_Full_Meeting_Notes.md` — Color-coded, timestamped, speaker-attributed transcript (`Person 1`, `Person 2`, or real assigned names) + continuous notes
 2. `02_Meeting_Summary.md` — Executive summary, key topics discussed, and decisions made
 3. `03_Important_Points_And_Todos.md` — Highlighted key takeaways, owner-attributed `- [ ]` action items, and risks/blockers
-4. `explaination.docx` *(plus `explaination.md` + `diagrams/*.png`)* — Standalone simple-English visual concept guide covering every subject topic with high-resolution diagrams, before/after tables, step-by-step mechanisms, worked examples, and practice exercises (also supports **Upload Notes `.md`** -> `explaination.docx`)
+4. `explanation.pdf` *(plus `explaination.md` + `diagrams/*.png`)* — Standalone simple-English visual concept guide covering every subject topic with high-resolution diagrams, before/after tables, step-by-step mechanisms, worked examples, and practice exercises (also supports **Upload Notes `.md`** -> `explanation.pdf`)
 
 ---
 
@@ -15,9 +15,9 @@ After Stop & Save writes the full transcript, you can start another meeting whil
 
 - **Real-Time Neural Speaker Diarization & Manage Speakers (Windows + Android + macOS + iOS)**:
   - Automatically detects speakers by voice (`Person 1`, `Person 2`, ...) using **NVIDIA NeMo TitaNet-Large** (`0.66% EER`) multi-exemplar clustering + post-meeting global agglomerative cluster merging (prevents same-speaker duplicate labels).
-  - Post-meeting **Manage Speakers** prompt + per-segment speaker reassignment globally updates all generated files (`01`, `02`, `03`, and `explaination.docx`) cleanly.
+  - Post-meeting **Manage Speakers** prompt + per-segment speaker reassignment globally updates all generated files (`01`, `02`, `03`, and `explanation.pdf`) cleanly.
 - **Offline lesson writing and optional AI providers**
-  - The Python desktop app defaults to NVIDIA Nemotron 3.5 Bolt E4B for new installations. Its text-only GGUF is 6.18 GB. Existing model selections are retained. The Flutter client defaults to the smaller Nano 4B. Each meeting records the engine that produced its analysis. NVIDIA NIM, Gemini, Groq and Ollama are available through their respective settings.
+  - The default local study-guide configuration uses Qwen2.5 1.5B to plan topics and Qwen3 4B for additional explanations. Other installed local presets remain available.
 - **Two Switchable Modes (`Meeting Notes Taker` & `Video / YouTube Note-Taker`)**:
   - Switch cleanly between speaker-attributed meetings and speaker-free **Video / YouTube Note-Taker** (supports live playback, `.mp4`/`.mkv`/`.webm`/`.wav` files, and YouTube URLs on Windows).
 - **Flush UI Library**: One-click **Flush UI** clears all displayed meeting/video items from the app sidebar without deleting any saved folders or files from disk.
@@ -104,3 +104,19 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and open a Pull Request against `main`.
 
 ## License
 Distributed under the [MIT License](LICENSE).
+
+## Illustrated guides and release updates
+
+Stop and save a meeting, or upload a full notes Markdown file. The Explanation output creates `explanation.pdf`. The app lays out explanations, worked examples, source timestamps and diagrams locally. Diagram labels and directed relationships come from the topic analysis. When a lesson supplies ordered instructions, the renderer can use those steps to draw the workflow. The visual toggle controls embedding. Previously saved Word documents remain accessible through their meeting records.
+
+### Delivering an update
+
+The release workflow embeds its run number in the Windows installer, Android packages and Apple builds. The GitHub release description includes the matching `<!-- echonote-build:NUMBER -->` line. Preserve this line if manually editing a release or replacing its assets. A code push alone does not publish an update. Publish all packages from the same workflow run.
+
+On startup a newer released build prompts the user. Windows verifies the installer digest and restarts after installation. Android downloads the universal APK, checks its digest and requests the system installer. The signer and application ID must match the installed app. Configure the existing release key in the Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASS`. macOS verifies the downloaded ZIP and app signature, replaces the writable installed bundle and relaunches. Install the updater-enabled version once to receive future prompts.
+
+For iPhone distribution, configure the repository variable `ECHONOTE_IOS_UPDATE_URL` with the app’s TestFlight invitation or App Store URL. Configure `IOS_CERT_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROFILE_BASE64`, `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_PRIVATE_KEY_BASE64` in Actions. Use an Apple Distribution certificate and the app-specific App Store provisioning profile. The optional distribution job signs the published build and uploads it to App Store Connect. Assign the relevant TestFlight group or release the approved version through the App Store. Public App Store updates require a new marketing version where Apple requires it. An unsigned, sideloaded IPA uses its original installation channel.
+
+### Local verification
+
+Run `python -m pytest -q` in the Python environment and `flutter test` for Flutter. The Flutter PDF integration tests use Poppler’s `pdftotext` on Linux and macOS. On Windows they can use the project Python environment with Qt PDF. Build Windows using `scripts/build_windows_py_exe.ps1 -VersionTag v1.0.3`, Android with `flutter build apk --release`, and macOS with `flutter build macos --release` on a Mac. The release workflow sets the build number for distributed packages.

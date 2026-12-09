@@ -451,7 +451,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Configure how explaination.docx explains topics, depth of explanations, visual diagrams, and optional study appendices.',
+                  'Configure how explanation.pdf explains topics, depth of explanations, visual diagrams, and optional study appendices.',
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<DocxStylePreset>(

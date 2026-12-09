@@ -104,7 +104,7 @@ class DocOptionsDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
         self.btn_cancel = PushButton("Cancel", self)
-        self.btn_generate = PrimaryPushButton("Generate Word document", self)
+        self.btn_generate = PrimaryPushButton("Generate PDF guide", self)
         self.btn_cancel.clicked.connect(self.reject)
         self.btn_generate.clicked.connect(self.accept)
         btn_row.addWidget(self.btn_cancel)

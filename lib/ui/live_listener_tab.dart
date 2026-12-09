@@ -236,12 +236,12 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
                         status == ListenerStatus.processingNotes
                             ? (c.statusBanner.isNotEmpty
                                 ? c.statusBanner
-                                : 'Analyzing concepts, building diagrams, and writing explaination.docx...')
+                                : 'Analyzing concepts, building diagrams, and writing explanation.pdf...')
                             : status == ListenerStatus.paused
                                 ? 'Paused at $hh:$mm:$ss  •  Tap Resume to continue this meeting'
                                 : status == ListenerStatus.listening
                                     ? 'Elapsed: $hh:$mm:$ss  •  ${c.liveSegments.length} utterances'
-                                    : 'Captures meeting audio in background and writes notes + explaination.docx',
+                                    : 'Captures meeting audio in background and writes notes + explanation.pdf',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),

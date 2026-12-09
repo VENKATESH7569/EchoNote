@@ -1,3 +1,4 @@
+import 'package:open_filex/open_filex.dart';
 import 'dart:io';
 
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -52,23 +53,12 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _openOrShareDocx() async {
-    final docxPath = _record.explanationPath.endsWith('.docx')
-        ? _record.explanationPath
-        : '${_record.folderPath}${Platform.pathSeparator}explaination.docx';
-    if (!await File(docxPath).exists()) return;
-    if (Platform.isWindows) {
-      await Process.run('cmd', ['/c', 'start', '', docxPath]);
-    } else if (Platform.isMacOS) {
-      await Process.run('open', [docxPath]);
-    } else {
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(docxPath)],
-          subject: '${_record.title} — explaination.docx',
-          text: 'Visual Explanation Word Document (explaination.docx)',
-        ),
-      );
+  Future<void> _openGuide() async {
+    final path = _record.explanationPath;
+    if (path.isEmpty || !await File(path).exists()) return;
+    final result = await OpenFilex.open(path);
+    if (mounted && result.type != ResultType.done) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result.message)));
     }
   }
 
@@ -128,7 +118,7 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
     final files = <XFile>[];
     final expPath = _record.explanationPath.isNotEmpty
         ? _record.explanationPath
-        : '${_record.folderPath}${Platform.pathSeparator}explaination.docx';
+        : '${_record.folderPath}${Platform.pathSeparator}explanation.pdf';
     for (final p in [
       _record.fullNotesPath,
       _record.summaryPath,
@@ -281,19 +271,19 @@ class _MeetingDetailScreenState extends State<MeetingDetailScreen> {
                             child: const Text('Generate learning guide'),
                           ),
                           TextButton.icon(
-                            onPressed: _openOrShareDocx,
+                            onPressed: _openGuide,
                             icon: const Icon(Icons.description_outlined),
                             label: Text(
                               (Platform.isWindows || Platform.isMacOS)
-                                  ? 'Open Word document'
-                                  : 'Open / Share .docx',
+                                  ? 'Open explanation'
+                                  : 'Open guide',
                             ),
                           ),
                         ],
                       ),
                       Expanded(
                         child: _MarkdownPane(
-                          fileName: 'explaination.docx (Visual Preview)',
+                          fileName: 'Learning guide preview',
                           content: _explanation,
                           baseDirPath: _record.folderPath,
                         ),

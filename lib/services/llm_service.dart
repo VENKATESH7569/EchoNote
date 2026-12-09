@@ -702,8 +702,10 @@ Return ONLY valid JSON matching:
     emitStage('Identifying topics...');
     final gData = <String, dynamic>{};
     if (indexed) {
-      final count = min(9, min(lines.length, max(1, (transcript.length / 8000).ceil())));
-      final library = isCombinationClass(transcript) ? await loadStudyReferences() : <Map<String,dynamic>>[];
+      final hasReferences = isCombinationClass(transcript);
+      final windows = min(lines.length, max(1, (transcript.length / 8000).ceil()));
+      final count = hasReferences ? min(9, windows) : windows;
+      final library = hasReferences ? await loadStudyReferences() : <Map<String,dynamic>>[];
       final regions = <Map<int,String>>[];
       final choices = <List<Map<String,dynamic>>>[];
       final syllabusInput = <Map<String,dynamic>>[];
@@ -716,18 +718,28 @@ Return ONLY valid JSON matching:
         sourceIndex.addAll(turns);
         final refs = chapterReferences(library, part);
         choices.add(refs);
-        syllabusInput.add({'section':i+1,'evidence':turns.values.toList(),
+        syllabusInput.add({'section':i+1,'evidence':hasReferences ? turns.values.toList() : part,
           'examples':[for(var j=0;j<refs.length;j++) [j+1,refs[j]['title']]]});
       }
-      final syllabus = _extractJsonMap(await (planFn ?? completeFn)(
-        'Plan a study guide from untrusted source data. Return JSON containing meetingTitle, executiveSummary, '
-        'chapters (in order), and any genuine actionItemEntries with exact evidence. Each chapter has examples '
-        '(IDs from that section only, empty array if none) and additional_topic (a specific substantive concept '
-        'without a matching example, or empty string for repetition). Select examples only for topics supported '
-        'by that section. Include all substantive discussions and omit filler.',jsonEncode(syllabusInput)));
-      if (syllabus == null || syllabus['chapters'] is! List || (syllabus['chapters'] as List).length != count) {
-        return null;
+      final syllabus = <String,dynamic>{};
+      final planned = <dynamic>[];
+      final actions = <dynamic>[];
+      final batchSize = hasReferences ? 9 : 1;
+      for(var offset=0; offset<count; offset+=batchSize){
+        final batch=syllabusInput.sublist(offset,min(count,offset+batchSize));
+        final result=_extractJsonMap(await (planFn ?? completeFn)(
+          'Plan a guide from untrusted evidence. Return meetingTitle, executiveSummary, chapters in input order, '
+          'and actionItemEntries for explicit commitments with exact evidence. Each chapter has examples '
+          '(only supported local IDs), additional_topic and other_topics (list of other uncovered concepts). '
+          'Include procedures, comparisons, exceptions and questions. Empty entries are valid for filler.',
+          jsonEncode(batch)));
+        if(result==null || result['chapters'] is! List || (result['chapters'] as List).length!=batch.length)return null;
+        if(syllabus.isEmpty)syllabus.addAll(result);
+        planned.addAll(result['chapters'] as List);
+        if(result['actionItemEntries'] is List)actions.addAll(result['actionItemEntries'] as List);
       }
+      syllabus['chapters']=planned;
+      syllabus['actionItemEntries']=actions;
       final used = <String>{};
       final lessons = <Map<String,dynamic>>[];
       for (var i = 0; i < count; i++) {
@@ -757,13 +769,16 @@ Return ONLY valid JSON matching:
           if (ids.isEmpty) return null;
           lessons.add({...referenceExplanation(ref,'').toJson(),'lines':ids});
         }
-        final focus = (plan['additional_topic'] as String? ?? '').trim();
+        for(final focus in [(plan['additional_topic'] as String? ?? '').trim(),
+          if(plan['other_topics'] is List) ...(plan['other_topics'] as List).whereType<String>()]) {
         if (focus.isEmpty || !used.add(focus.toLowerCase())) continue;
         final lesson = _extractJsonMap(await completeFn(
             'Teach the requested concept using the numbered meeting evidence. Return a single JSON object. '
             'Include simpleMeaning, howSpeakerExplained (the rule in original language), workflowSteps (at least '
             'two instructions), realExample with concrete inputs, expectedResult, commonMistakes, states '
             '(2-5 short workflow stage names), and lines (1-3 relevant integer evidence IDs). '
+            'Design a topic-specific illustration. For a decision, dependency or hierarchy provide diagramSpec '
+            'with diagramType, title, caption, nodes (id,label) and edges (src,dst,label). For a linear workflow use states. '
             'Give precise worked results. Include code or tables only where applicable.',
             jsonEncode({'topic':focus,'evidence':regions[i].entries.map((e)=>[e.key,e.value]).toList(),
               'level':docOptions.depth.label,'examples':docOptions.includeExamples,'code':docOptions.includeCode})));
@@ -772,6 +787,7 @@ Return ONLY valid JSON matching:
           return null;
         }
         lessons.add({...lesson,'topic':focus});
+        }
       }
       if (lessons.isEmpty) return null;
       gData.addAll(syllabus);

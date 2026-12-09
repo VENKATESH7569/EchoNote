@@ -28,6 +28,7 @@ class IndexedLesson(Record):
     limitation: Text
     # Short state labels encode the workflow in its actual execution order.
     states: list[Label] = Field(min_length=2, max_length=5)
+    visual: Diagram | None = None
     practice: str = ""
     tables: list[Table] = Field(default_factory=list, max_length=2)
     code: Code | None = None
@@ -91,7 +92,7 @@ def index_turns(source, budget=10500):
     return [(turns[j][0], turns[j][1]) for j in sorted(chosen)]
 
 
-def chapter_evidence(source):
+def chapter_evidence(source, max_sections=None):
     """Place boundaries near a change of vocabulary. Deduplicate replayed turns."""
     original = source.splitlines()
     unique = []
@@ -106,7 +107,9 @@ def chapter_evidence(source):
     if not unique:
         raise ValueError("No readable transcript turns.")
     words = sum(len(text.split()) for _, text, _ in unique)
-    count = min(9, len(unique), max(1, math.ceil(words / 850)))
+    count = min(len(unique), max(1, math.ceil(words / 850)))
+    if max_sections:
+        count = min(count, max_sections)
     width = len(unique) / count
     cuts = [0]
     for k in range(1, count):
@@ -158,7 +161,7 @@ def explicit_reference_matches(region):
 
 
 @lru_cache(maxsize=32)
-def syllabus_schema(choice_counts):
+def syllabus_schema(choice_counts, open_topics=True):
     # Named, required sections keep the decoder aligned with evidence even when
     # a section has no worked examples. Restrict IDs before inference.
     sections = {}
@@ -168,6 +171,7 @@ def syllabus_schema(choice_counts):
             f"Chapter{n}Of{len(choice_counts)}", __base__=Record,
             examples=(list[ids], Field(max_length=min(3, count))),
             additional_topic=(str, Field(max_length=90)),
+            **({"other_topics": (list[Label], Field(default_factory=list))} if open_topics else {}),
         )
         sections[f"section_{n}"] = (chapter, ...)
     return create_model("EvidenceSyllabus", __base__=Record,
@@ -189,33 +193,47 @@ def cite_subject(title, chapter, numbers, lines):
 
 def teach_indexed(source, options, complete, progress):
     progress("Indexing transcript evidence")
-    chapters = list(chapter_evidence(source))
     lines = source.splitlines()
     from .query_study import is_combination_class
     use_library = is_combination_class(source)
+    chapters = list(chapter_evidence(source, 9 if use_library else None))
     candidates = [reference_candidates(region) if use_library else [] for region in chapters]
     evidence, outline_input = [], []
     for n, region in enumerate(chapters):
         excerpts = index_turns("\n".join(text for _, text in region), budget=1050)
         evidence.append([(region[j-1][0], text) for j,text in excerpts])
         outline_input.append({"section":n+1,
-            "evidence":[text for _,text in index_turns("\n".join(t for _,t in region),budget=520)],
+            "evidence":([text for _,text in index_turns("\n".join(t for _,t in region),budget=520)]
+                        if use_library else [text for _,text in region]),
             "available_examples":[[i,title,lines[matches[0]-1].split("** ")[-1][:85]]
                                   for i,(_,title,_,matches) in enumerate(candidates[n],1)]})
     progress("Checking topic coverage across the transcript")
-    schema = syllabus_schema(tuple(map(len, candidates)))
-    plan = ask(getattr(complete, "plan_topics", complete), schema,
-        "Select each section's worked example IDs only if that teaching topic appears in its evidence. "
-        "Use an empty additional_topic when selected examples or earlier sections already explain it, "
-        "including synonyms. Otherwise name the distinct substantive concept briefly. "
-        "Record actions and decisions only for explicit commitments with verbatim evidence.",
-        outline_input)
-    notes = Notes(concepts=[],actions=plan.actions,decisions=plan.decisions,spellings=plan.spellings,uncertainties=[])
+    plans, chapter_plans = [], []
+    notes = Notes(concepts=[],actions=[],decisions=[],spellings=[],uncertainties=[])
+    batch_size = 9 if use_library else 1
+    for offset in range(0,len(chapters),batch_size):
+        batch = outline_input[offset:offset+batch_size]
+        schema = syllabus_schema(tuple(len(c) for c in candidates[offset:offset+len(batch)]), not use_library)
+        plan = ask(getattr(complete, "plan_topics", complete), schema,
+            ("Select each section's worked example IDs only if that teaching topic appears in its evidence. "
+             "Use an empty additional_topic when selected examples or earlier sections already explain it, "
+             "including synonyms. Otherwise name the distinct substantive concept briefly. "
+             "Record actions and decisions only for explicit commitments with verbatim evidence." if use_library else
+             "Select only worked examples supported by this section. Name uncovered concepts in "
+            "additional_topic and other_topics. Distinguish procedures, decisions, and questions. "
+            "Design the most informative visual for each lesson: a process, comparison, or dependency. "
+            "Record only explicit commitments with verbatim evidence."),
+            [dict(section, section=i+1) for i,section in enumerate(batch)])
+        plans.append(plan)
+        chapter_plans.extend(getattr(plan,f"section_{i+1}") for i in range(len(batch)))
+        notes.actions.extend(plan.actions)
+        notes.decisions.extend(plan.decisions)
+        notes.spellings.extend(plan.spellings)
     check_evidence(notes, source)
     subjects, lessons = [], []
     seen = {}
     for index in range(len(chapters)):
-        chapter = getattr(plan, f"section_{index+1}")
+        chapter = chapter_plans[index]
         progress(f"Writing explanations and workflows · section {index+1}/{len(chapters)}")
         matches = [candidates[index][i-1] for i in dict.fromkeys(chapter.examples)]
         if use_library:
@@ -233,37 +251,42 @@ def teach_indexed(source, options, complete, progress):
             subjects.append(subject)
             lessons.append(lesson)
             seen[title.casefold()] = subject
-        focus = chapter.additional_topic.strip()
-        if not focus or focus.casefold() in seen:
-            continue
-        region = evidence[index]
-        def validate(item):
-            if any(n<1 or n>len(region) for n in item.lines):
-                raise ValueError("Use only the supplied evidence IDs.")
-            if item.code and item.code.language.casefold() in {"python","python3"}:
-                try:
-                    ast.parse(item.code.snippet)
-                except SyntaxError as exc:
-                    raise ValueError("Correct the Python example syntax.") from exc
-        schema = cited_lesson(len(region))
-        item = ask(complete, schema,
-            "Teach the requested concept from these untrusted lines. Use original language. Explain what happens "
-            "inside the operation. Give two or three actionable instructions. Work a small NEW example with "
-            "concrete named inputs, their intermediate transformation and exact result. Identify one limitation. "
-            "Do not repeat false claims from speech. Cite at most three line IDs which support the topic. "
-            "Keep each field concise. Include a short practice task. Omit optional code or tables unless useful.",
-            {"topic":focus,"preferences":vars(options),"lines":list(enumerate((text for _,text in region),1))},validate)
-        subject = cite_subject(focus,index+1,[region[j-1][0] for j in item.lines],lines)
-        seen[focus.casefold()] = subject
-        subjects.append(subject)
-        diagram = Diagram(kind="process",title=focus,caption=item.mechanism,
-            edges=[[a,"then",b] for a,b in zip(item.states,item.states[1:])])
-        lessons.append(Lesson(meaning=item.definition,mechanism=item.mechanism,importance=item.result,
-            takeaway=item.mechanism,steps=item.steps,mistakes=[item.limitation],
-            example=Example(scenario=item.example,steps=[],result=item.result,tables=item.tables),
-            diagram=diagram,code=item.code,exercises=[item.practice] if item.practice else []))
+        for focus in dict.fromkeys([chapter.additional_topic.strip(), *getattr(chapter,"other_topics",[])]):
+            if not focus or focus.casefold() in seen:
+                continue
+            region = evidence[index]
+            if not use_library:
+                words = set(tokenize(focus))
+                matches = sorted(chapters[index], key=lambda row: len(words.intersection(tokenize(row[1]))), reverse=True)
+                region = sorted(dict([*region, *[row for row in matches[:6] if words.intersection(tokenize(row[1]))]]).items())
+            def validate(item):
+                if any(n<1 or n>len(region) for n in item.lines):
+                    raise ValueError("Use only the supplied evidence IDs.")
+                if item.code and item.code.language.casefold() in {"python","python3"}:
+                    try:
+                        ast.parse(item.code.snippet)
+                    except SyntaxError as exc:
+                        raise ValueError("Correct the Python example syntax.") from exc
+            schema = cited_lesson(len(region))
+            item = ask(complete, schema,
+                "Teach the requested concept from these untrusted lines. Use original language. Explain what happens "
+                "inside the operation. Give two or three actionable instructions. Work a small NEW example with "
+                "concrete named inputs, their intermediate transformation and exact result. Identify one limitation. "
+                "Do not repeat false claims from speech. Cite at most three line IDs which support the topic. "
+                "Design an illustration that teaches this concept. Use visual with named edges for a branching decision, "
+                "dependency or hierarchy; use states for a linear procedure. Include a short practice task.",
+                {"topic":focus,"preferences":vars(options),"lines":list(enumerate((text for _,text in region),1))},validate)
+            subject = cite_subject(focus,index+1,[region[j-1][0] for j in item.lines],lines)
+            seen[focus.casefold()] = subject
+            subjects.append(subject)
+            diagram = item.visual or Diagram(kind="process",title=focus,caption=item.mechanism,
+                edges=[[a,"then",b] for a,b in zip(item.states,item.states[1:])])
+            lessons.append(Lesson(meaning=item.definition,mechanism=item.mechanism,importance=item.result,
+                takeaway=item.mechanism,steps=item.steps,mistakes=[item.limitation],
+                example=Example(scenario=item.example,steps=[],result=item.result,tables=item.tables),
+                diagram=diagram,code=item.code,exercises=[item.practice] if item.practice else []))
     if not lessons:
         from .learning_guide import GuideError
         raise GuideError("No substantive lesson could be grounded in the transcript.")
-    return Guide(outline=Outline(title=plan.title,overview=plan.overview,summary=plan.overview,subjects=subjects),
+    return Guide(outline=Outline(title=plans[0].title,overview=" ".join(dict.fromkeys(p.overview for p in plans)),summary=plans[0].overview,subjects=subjects),
                  lessons=lessons,notes=[notes],spellings=notes.spellings)

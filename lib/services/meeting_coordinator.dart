@@ -733,7 +733,7 @@ class MeetingCoordinator extends ChangeNotifier {
       documentPercent = max(documentPercent, 30);
     } else if (message.toLowerCase().contains('diagram')) {
       documentPercent = max(documentPercent, 90);
-    } else if (message.contains('DOCX')) {
+    } else if (message.contains('PDF')) {
       documentPercent = max(documentPercent, 95);
     }
     backgroundMessage = SecurityService.redactSensitiveText(message);
@@ -1034,7 +1034,7 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   /// Converts an uploaded Full Notes / Markdown file into a full folder with
-  /// `explaination.docx` and visual workflow diagrams.
+  /// `explanation.pdf` and visual workflow diagrams.
   Future<MeetingRecord> createFromNotesMarkdown(
     String filePath, {
     String? rawOverride,

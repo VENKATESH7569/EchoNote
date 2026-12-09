@@ -7,13 +7,13 @@ import 'package:path_provider/path_provider.dart';
 import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
 import 'educational_pipeline.dart' show correctTranscriptTurns;
-import 'docx_exporter.dart';
+import 'pdf_exporter.dart';
 
 class MeetingStorageService {
   static const String fileFullNotes = '01_Full_Meeting_Notes.md';
   static const String fileSummary = '02_Meeting_Summary.md';
   static const String fileHighlights = '03_Important_Points_And_Todos.md';
-  static const String fileExplanation = 'explaination.docx';
+  static const String fileExplanation = 'explanation.pdf';
   static const String fileExplanationPreviewMd = 'explaination.md';
   static const String fileMeta = 'meeting_meta.json';
 
@@ -276,8 +276,8 @@ class MeetingStorageService {
       );
     }
 
-    // 4) Per-topic visual diagrams + explaination.docx (with embedded visuals) + preview explaination.md
-    final explanationDocxFile =
+    // 4) Per-topic visual diagrams + explanation.pdf (with embedded visuals) + preview explaination.md
+    final explanationPdfFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileExplanation');
     if (outputs.contains('explanation')) {
       final topicVisuals = await DiagramGenerator.generateTopicVisuals(
@@ -285,6 +285,7 @@ class MeetingStorageService {
         title: analysis.meetingTitle,
         topics: analysis.topicExplanations,
         includeDiagrams: opts.includeDiagrams,
+        illustrateSteps: true,
         onProgress: onStageProgress,
       );
 
@@ -292,8 +293,8 @@ class MeetingStorageService {
           ? analysis.classOverview.trim()
           : analysis.executiveSummary;
 
-      await DocxExporter.writeExplanationDocx(
-        outFile: explanationDocxFile,
+      await PdfExporter.writeExplanationPdf(
+        outFile: explanationPdfFile,
         title: analysis.meetingTitle,
         overview: overview,
         analysis: analysis,
@@ -331,7 +332,7 @@ class MeetingStorageService {
       fullNotesPath: outputs.contains('full') ? fullNotesFile.path : '',
       summaryPath: outputs.contains('summary') ? summaryFile.path : '',
       highlightsPath: outputs.contains('tasks') ? highlightsFile.path : '',
-      explanationPath: outputs.contains('explanation') ? explanationDocxFile.path : '',
+      explanationPath: outputs.contains('explanation') ? explanationPdfFile.path : '',
       noteMode: noteMode,
       audioWavPath: finalWavPath,
       segments: segments,

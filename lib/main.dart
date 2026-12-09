@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'services/app_update.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -124,11 +126,15 @@ class EchoNoteApp extends StatefulWidget {
 class _EchoNoteAppState extends State<EchoNoteApp> {
   final MeetingCoordinator _coordinator = MeetingCoordinator();
   int _selectedIndex = 0;
+  final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
     _coordinator.initialize();
+    if (kReleaseMode) { WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkForAppUpdate(_navigator, () => ![ListenerStatus.idle, ListenerStatus.standbyAutoDetect].contains(_coordinator.status) || (_coordinator.documentPercent >= 0 && _coordinator.documentPercent < 100));
+    }); }
   }
 
   @override
@@ -140,6 +146,7 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'EchoNote',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,

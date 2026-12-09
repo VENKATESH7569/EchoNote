@@ -421,7 +421,7 @@ class EchoNoteController(QObject):
                 percent = max(percent, 85)
             elif "diagram" in safe.lower():
                 percent = max(percent, 90)
-            elif "docx" in safe.lower() or safe == "Document ready":
+            elif "pdf" in safe.lower() or safe == "Document ready":
                 percent = max(percent, 95)
             if (self.background_message, self.document_percent) != (safe, percent):
                 self.background_message, self.document_percent = safe, percent
@@ -692,7 +692,7 @@ class EchoNoteController(QObject):
         doc_options: DocGenOptions | None = None,
         *, settings=None, progress=None, source_text: str | None = None,
     ) -> MeetingRecord:
-        """Converts an uploaded Full Notes / Markdown file into a full folder with explaination.docx & diagrams."""
+        """Converts an uploaded Full Notes / Markdown file into a full folder with explanation.pdf & diagrams."""
         settings = settings or deepcopy(self.settings)
         progress = progress or self._set_banner
         p = Path(md_path)

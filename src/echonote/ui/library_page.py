@@ -71,7 +71,7 @@ class LibraryPage(QWidget):
 
         self.detail_title = SubtitleLabel("Select a Meeting", right_card)
         self.detail_meta = CaptionLabel(
-            "Full transcript, summary, highlights/todos, explaination.docx visual topic guide, and Manage Speakers.",
+            "Full transcript, summary, highlights/todos, explanation.pdf visual topic guide, and Manage Speakers.",
             right_card,
         )
         self.stage_status_lbl = CaptionLabel("", right_card)
@@ -104,7 +104,7 @@ class LibraryPage(QWidget):
         actions.setSpacing(8)
         self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", right_card)
         self.btn_make_guide = PushButton(FIF.DOCUMENT, "Generate learning guide", right_card)
-        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open Word document", right_card)
+        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open guide document", right_card)
         self.btn_open_folder = PushButton(FIF.FOLDER, "Open Folder", right_card)
         self.btn_export = PushButton(FIF.SHARE, "Export (.md)", right_card)
         self.btn_resummarize = PushButton(FIF.SYNC, "Re-summarize", right_card)
@@ -283,8 +283,8 @@ class LibraryPage(QWidget):
             self.markdown_view.document().setBaseUrl(
                 QUrl.fromLocalFile(str(Path(rec.folder_path)) + os.sep)
             )
-            if p.suffix.lower() == ".docx":
-                self.markdown_view.setPlainText("Use Open Word document to read this guide.")
+            if p.suffix.lower() in {".pdf", ".docx"}:
+                self.markdown_view.setPlainText("Use Open guide document to read this guide.")
             elif p.is_file():
                 self.markdown_view.setMarkdown(p.read_text(encoding="utf-8"))
             else:
@@ -310,13 +310,13 @@ class LibraryPage(QWidget):
             return
         docx_p = Path(
             self._selected.explanation_path
-            if self._selected.explanation_path.endswith(".docx")
+            if self._selected.explanation_path
             else str(Path(self._selected.folder_path) / FILE_EXPLANATION)
         )
         if docx_p.exists():
             os.startfile(str(docx_p))  # noqa: S606
         else:
-            InfoBar.warning("Not Found", "explaination.docx not generated yet — click Re-summarize.", parent=self, duration=3000)
+            InfoBar.warning("Not Found", "explanation.pdf not generated yet — click Re-summarize.", parent=self, duration=3000)
 
     def _export_md(self) -> None:
         if not self._selected:
@@ -347,7 +347,7 @@ class LibraryPage(QWidget):
     def _upload_notes_md(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Upload Full Notes (.md) to Create explaination.docx",
+            "Upload Full Notes (.md) to Create explanation.pdf",
             "",
             "Markdown Notes (*.md *.txt *.markdown);;All Files (*.*)",
         )

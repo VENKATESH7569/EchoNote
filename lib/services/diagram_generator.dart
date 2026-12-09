@@ -956,6 +956,7 @@ ${boxes.toString()}
     required List<TopicExplanation> topics,
     bool fetchWebImages = false,
     bool includeDiagrams = true,
+    bool illustrateSteps = false,
     void Function(String)? onProgress,
   }) async {
     if (!includeDiagrams) return [];
@@ -973,9 +974,15 @@ ${boxes.toString()}
     final items = topics;
     final out = <({File file, String relPath, String caption})>[];
     for (var i = 0; i < items.length; i++) {
-      final te = items[i];
+      var te = items[i];
       final idx = i + 1;
-      final spec = _resolveSpec(te);
+      var spec = _resolveSpec(te);
+      if (illustrateSteps && spec.diagramType == 'none' && te.workflowSteps.length >= 2) {
+        spec = DiagramSpec(diagramType:'process',title:te.topic,caption:te.howSpeakerExplained,
+          nodes:[for(var j=0;j<te.workflowSteps.length;j++) DiagramNode(id:'$j',label:te.workflowSteps[j])],
+          edges:[for(var j=1;j<te.workflowSteps.length;j++) DiagramEdge(src:'${j-1}',dst:'$j',label:'then')]);
+        te = TopicExplanation.fromJson({...te.toJson(),'diagramSpec':spec.toJson()});
+      }
       if (spec.diagramType.toLowerCase() == 'none') {
         out.add((
           file: File('${diagDir.path}${Platform.pathSeparator}__none_$idx.skip'),
