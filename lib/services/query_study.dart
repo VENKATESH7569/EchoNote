@@ -50,6 +50,8 @@ TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestam
         topic: title,
         timestampRange: timestamp,
         workflowSteps: (lesson['steps'] as List).cast<String>(),
+        subtopics: (lesson['subtopics'] as List? ?? []).cast<String>(),
+        commonMistakes: (lesson['mistakes'] as List? ?? []).cast<String>(),
         simpleMeaning: lesson['meaning'] as String,
         howSpeakerExplained: lesson['mechanism'] as String,
         realExample: example['scenario'] as String,

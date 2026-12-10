@@ -58,3 +58,50 @@ def test_invalid_draft_retries_within_request_limit():
     assert len(prompts) == 2 and prompts[0] != prompts[1]
     assert "1/1" in actual.engine_used
     assert not actual.topic_explanations[0].source_lines
+
+def test_power_query_examples_distinguish_copying_rows_and_date_locales():
+    from datetime import datetime
+    from echonote.query_study import combination_lessons
+    passage = "\n".join(["Power Query can append monthly files or merge on product IDs.",
+                        "When to use duplicate and when to use reference?",
+                        "How do we interpret this date format?"])
+    matched = {subject.title: lesson for subject, lesson in combination_lessons(
+        passage + "\nChoose a common column. Check the applied steps.")}
+    copies = matched["Duplicate a query, reference it, or remove duplicate rows"]
+    assert "three rows" in copies.example.result and "two distinct rows" in copies.example.result
+    dates = matched["Interpret a text date using its source locale"].example.tables[0]
+    for text, british, american in dates.rows:
+        assert datetime.strptime(text, "%d/%m/%Y").date().isoformat() == british
+        if american == "Conversion error":
+            with pytest.raises(ValueError):
+                datetime.strptime(text, "%m/%d/%Y")
+        else:
+            assert datetime.strptime(text, "%m/%d/%Y").date().isoformat() == american
+
+def test_model_indexes_supported_subjects_and_teaches_uncovered_subject():
+    rows = ["Power Query can append monthly tables and merge using a common column.",
+            "Applied steps produce M code. Change data type, then filter sales.",
+            "An index column alone cannot establish a product match.",
+            "A custom validation metric measures rejected orders."]
+    topic = TopicExplanation("Data operations", "00:40", "", "", "",
+                             source_lines={str(i): s for i,s in enumerate(rows)})
+    def analysis():
+        return MeetingAnalysis("Data", "data", "", [], [], [], [], [], "local", topic_explanations=[topic])
+    settings = SimpleNamespace(guide_token_limit=400, guide_request_limit=4, guide_retry_limit=1)
+    def select_only(prompt, payload, check):
+        assert prompt.schema["title"] == "ChapterCoverage"
+        return '{"primary_lesson":1,"additional_subject":""}'
+    got = teach_recording(analysis(), DocGenOptions(), settings, "local", select_only, lambda _:None, None, None)
+    assert "1/1 chapters completed" in got.engine_used
+    def extra(prompt, payload, check):
+        if prompt.schema["title"] == "ChapterCoverage":
+            return '{"primary_lesson":1,"additional_subject":"Rejected order rate"}'
+        if prompt.schema["title"] == "SubjectMatch":
+            return '{"lesson":0}'
+        assert json.loads(payload)["focus"] == "Rejected order rate"
+        return json.dumps(dict(title="Rejected order rate", definition="Share of orders rejected.",
+                         mechanism="Divide rejected orders by all submitted orders.", example_input="2 of 8",
+                         example_result="25 percent", limitation="Count each order once.",
+                         subtopics=["Use a common denominator."], workflow=["Count orders","Divide counts"]))
+    got = teach_recording(analysis(), DocGenOptions(), settings, "local", extra, lambda _:None, None, None)
+    assert got.topic_explanations[-1].expected_result == "25 percent"

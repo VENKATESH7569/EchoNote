@@ -68,6 +68,7 @@
     "cue": "pivot tables?|excel v\\s*loo|vlookup",
     "title": "Excel skills that support this work",
     "lesson": {
+      "subtopics": ["Use IF to classify an individual value, a conditional aggregate to total qualifying rows, and a pivot table to summarize by several fields."],
       "meaning": "Lookups, summaries and duplicate checks answer different questions about a table.",
       "importance": "Each operation preserves a different level of detail. Check the row count before removing records.",
       "mechanism": "Choose the operation from the question. A lookup retrieves an attribute for a key. A PivotTable groups records and computes a measure. A repeated label alone does not identify a duplicate.",
@@ -467,6 +468,7 @@
     "figure": {"slug": "append-queries", "filename": "append-queries-sample-two-tables-window.png", "caption": "Select the tables to stack in the Append dialog."},
     "title": "Append monthly tables into one sales history",
     "lesson": {
+      "subtopics": ["Append Queries adds the step to the current query. Append Queries as New creates a combined query while retaining the separate inputs."],
       "meaning": "Append stacks records. Use it when two tables describe the same kind of event and you want a longer history.",
       "importance": "The output has three rows and sales of 190. Append keeps all input rows, including any accidental repeats.",
       "mechanism": "In Power Query choose Home → Append Queries as New, select the monthly tables, then verify headers and row counts. The M operation is Table.Combine({January, February}).",
@@ -855,6 +857,7 @@
     "cue": "common column|index column",
     "title": "Choose a meaningful key, including composite keys",
     "lesson": {
+      "subtopics": ["An index column numbers the current row order. Sorting or inserting rows before the index step can assign different numbers on refresh. Match stable business identifiers or maintained surrogate keys instead."],
       "meaning": "A match is meaningful only when the selected values identify the same entity on both sides. Row positions change when files are sorted or filtered.",
       "importance": "Matching on (North, P1) yields 10. Independently adding row numbers to both tables cannot establish that relationship.",
       "mechanism": "If Branch and Product jointly identify a price, select both fields in the same order in both tables. Check their types and whether the pair is unique.",
@@ -1087,6 +1090,7 @@
     "cue": "\\bwrite[ -]?back\\b",
     "coverage_cue": "\\bwrite[ -]?back\\b",
     "lesson": {
+      "subtopics": ["Keep identifiers such as postal code 00123 as text. Converting it to an integer discards the leading zeros.", "Filter unneeded rows and select necessary columns early when the connector supports it. If the operations fold, the source can do this work before transfer. Check the query plan or refresh metrics."],
       "meaning": "A read-only import builds a result from the source. Editing query steps changes that result.",
       "mechanism": "On refresh, the connector reads the current source and evaluates the stored transformations. Removing a column from the query excludes it from the result without issuing a delete against the workbook.",
       "importance": "Refreshing will pick up subsequent source edits. A query result is not an archival copy.",
@@ -1154,6 +1158,7 @@
     "cue": "\\badvanced editor\\b",
     "coverage_cue": "\\badvanced editor\\b",
     "lesson": {
+      "subtopics": ["The formula bar shows one selected step. Advanced Editor shows the whole expression. For example, Table.RemoveColumns(Previous, {\"Phone\", \"Email\"}) takes the preceding table and removes two fields. Combine steps only when later expressions do not rely on the intermediate result."],
       "meaning": "The Advanced Editor shows the M expression defining the complete query.",
       "mechanism": "A let expression names intermediate values. The expression following in chooses the value returned. A later step that refers to a removed name cannot evaluate.",
       "importance": "Changing a step name alone can break later references.",
@@ -1290,6 +1295,7 @@
     "cue": "\\bkeep errors\\b|\\btype mismatch\\b",
     "coverage_cue": "\\bkeep errors\\b|\\btype mismatch\\b",
     "lesson": {
+      "subtopics": ["Keep Errors on the amount column retains the failing rows for inspection. Remove Errors drops those rows from that query.", "For inputs 8, unknown and 16, replacing the conversion error with null leaves two observed amounts, with mean 12. Replacing it with zero produces three numeric values with mean 8."],
       "meaning": "A conversion error records a failed attempt to interpret a value as the requested type.",
       "mechanism": "Changing text to a number evaluates each cell. A diagnostic branch can retain rows with errors, while the reporting branch applies a separately chosen correction.",
       "importance": "Replacing every error with zero changes totals and conceals missing information.",
@@ -1494,6 +1500,7 @@
     "cue": "\\bgroup by\\b|\\bgrouping column",
     "coverage_cue": "\\bgroup by\\b|\\bgrouping column",
     "lesson": {
+      "subtopics": ["Grouping daily transactions by year removes daily detail. Preserve the detail query if both grains are required. Reconcile the total across groups before using the summary."],
       "meaning": "Grouping combines rows that have the same key values and calculates a result for each group.",
       "mechanism": "An aggregate consumes the member rows in each group. Adding another grouping column changes which rows count as members and can change the number of output rows.",
       "importance": "Grouping by order ID as well as region would produce a finer-grained result.",
@@ -1554,6 +1561,345 @@
             "Collect members",
             "then",
             "Calculate total"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Duplicate a query, reference it, or remove duplicate rows",
+    "cue": "duplicate.{0,65}reference|reference.{0,60}duplicate|duplicate (?:a |the )?query",
+    "coverage_cue": "duplicate.{0,65}reference|reference.{0,60}duplicate|duplicate (?:a |the )?query",
+    "lesson": {
+      "meaning": "Duplicate copies a query's current steps into a separate query. Reference creates a new query whose starting point is the result of the original query. Both initially return the same rows.",
+      "mechanism": "Editing the original query's steps can change what its reference sees. A duplicate keeps its own step definitions, although both queries may still read the same changing source. Remove Duplicates is a row transformation that compares the selected columns.",
+      "importance": "Removing rows with conversion errors upstream also removes them from downstream references. Keep an unfiltered staging query if a separate diagnostic branch must retain errors.",
+      "takeaway": "Immediately after branching, all three queries have three rows. After the filter, the duplicate still has three rows and the reference has two A rows. Removing duplicates on both columns of the duplicate instead yields two distinct rows.",
+      "steps": [
+        "Preserve the raw query",
+        "Branch for reporting and diagnosis",
+        "Compare row counts"
+      ],
+      "mistakes": [
+        "Removing rows with conversion errors upstream also removes them from downstream references. Keep an unfiltered staging query if a separate diagnostic branch must retain errors."
+      ],
+      "exercises": [
+        "Which branch would retain B after changing the filter in Orders? Explain why."
+      ],
+      "example": {
+        "scenario": "Orders contains rows (A, 12), (A, 12), (B, 20). Duplicate Orders before filtering, and also create a reference to Orders. Now filter B out of Orders.",
+        "steps": [],
+        "result": "Immediately after branching, all three queries have three rows. After the filter, the duplicate still has three rows and the reference has two A rows. Removing duplicates on both columns of the duplicate instead yields two distinct rows.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Operation",
+              "Rows for this example"
+            ],
+            "rows": [
+              [
+                "Duplicate before filter",
+                "A, A, B"
+              ],
+              [
+                "Reference after source query filter",
+                "A, A"
+              ],
+              [
+                "Remove Duplicates on the unfiltered copy",
+                "A, B"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Duplicate a query, reference it, or remove duplicate rows",
+        "caption": "Editing the original query's steps can change what its reference sees. A duplicate keeps its own step definitions, although both queries may still read the same changing source. Remove Duplicates is a row transformation that compares the selected columns.",
+        "edges": [
+          [
+            "Preserve the raw query",
+            "then",
+            "Branch for reporting and diagnosis"
+          ],
+          [
+            "Branch for reporting and diagnosis",
+            "then",
+            "Compare row counts"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Interpret a text date using its source locale",
+    "cue": "date format|(?:local|locale) settings|using locale|month comes? first",
+    "coverage_cue": "date format|(?:local|locale) settings|using locale|month comes? first",
+    "lesson": {
+      "meaning": "Locale supplies the conventions used to turn text into typed values. An ambiguous text date can convert successfully to the wrong day.",
+      "mechanism": "In Power Query select the text column, choose Change Type > Using Locale, set the type to Date, and select the locale of the source. The same stored date may later be displayed in several formats. Changing its display format cannot repair a mistaken conversion.",
+      "importance": "A successful conversion on one ambiguous date proves little. Keep the original text while testing and include a value whose day exceeds 12.",
+      "takeaway": "Using English (United Kingdom) produces 4 May and 23 May 2025. Under English (United States), the first value becomes April 5 and the second raises a conversion error because 23 cannot be a month.",
+      "steps": [
+        "Inspect original text",
+        "Convert using source locale",
+        "Check day, month and errors"
+      ],
+      "mistakes": [
+        "A successful conversion on one ambiguous date proves little. Keep the original text while testing and include a value whose day exceeds 12."
+      ],
+      "exercises": [
+        "Predict the result for 12/11/2025 under each locale."
+      ],
+      "example": {
+        "scenario": "A file contains the text 04/05/2025 and 23/05/2025. The supplier confirms a day/month/year convention.",
+        "steps": [],
+        "result": "Using English (United Kingdom) produces 4 May and 23 May 2025. Under English (United States), the first value becomes April 5 and the second raises a conversion error because 23 cannot be a month.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Original text",
+              "en-GB",
+              "en-US"
+            ],
+            "rows": [
+              [
+                "04/05/2025",
+                "2025-05-04",
+                "2025-04-05"
+              ],
+              [
+                "23/05/2025",
+                "2025-05-23",
+                "Conversion error"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Interpret a text date using its source locale",
+        "caption": "In Power Query select the text column, choose Change Type > Using Locale, set the type to Date, and select the locale of the source. The same stored date may later be displayed in several formats. Changing its display format cannot repair a mistaken conversion.",
+        "edges": [
+          [
+            "Inspect original text",
+            "then",
+            "Convert using source locale"
+          ],
+          [
+            "Convert using source locale",
+            "then",
+            "Check day, month and errors"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Move an existing query to a different source",
+    "cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source",
+    "coverage_cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source",
+    "lesson": {
+      "subtopics": ["Copying the M expression or sharing a report carries transformation logic. Exporting only the resulting table carries its values. A new user must supply their own permitted connection."],
+      "meaning": "A transformation chain can be reused when the new connection supplies the columns and types that its later steps expect.",
+      "mechanism": "Source and navigation depend on the connector. Excel may require selecting a sheet and promoting its first row to headers. A SQL table usually supplies headers directly. Inspect the first step whose input no longer matches its assumptions.",
+      "importance": "Copying a query does not grant access to its database. Verify credentials and permissions on the machine that will refresh it.",
+      "takeaway": "Remove the obsolete header-promotion step for the SQL table. The two records total 20; promoting the first SQL row as headers would lose the 9 record.",
+      "steps": [
+        "Map old columns to new columns",
+        "Replace source and navigation",
+        "Reconcile transformed outputs"
+      ],
+      "mistakes": [
+        "Copying a query does not grant access to its database. Verify credentials and permissions on the machine that will refresh it."
+      ],
+      "exercises": [
+        "Find the first broken step if the replacement source calls the column NetAmount."
+      ],
+      "example": {
+        "scenario": "A worksheet starts with a header row followed by amounts 9 and 11. Its replacement SQL table already names its numeric Amount column.",
+        "steps": [],
+        "result": "Remove the obsolete header-promotion step for the SQL table. The two records total 20; promoting the first SQL row as headers would lose the 9 record.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Check",
+              "Expected"
+            ],
+            "rows": [
+              [
+                "Row count",
+                "2"
+              ],
+              [
+                "Sum of Amount",
+                "20"
+              ],
+              [
+                "Column name and type",
+                "Amount, numeric"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Move an existing query to a different source",
+        "caption": "Source and navigation depend on the connector. Excel may require selecting a sheet and promoting its first row to headers. A SQL table usually supplies headers directly. Inspect the first step whose input no longer matches its assumptions.",
+        "edges": [
+          [
+            "Map old columns to new columns",
+            "then",
+            "Replace source and navigation"
+          ],
+          [
+            "Replace source and navigation",
+            "then",
+            "Reconcile transformed outputs"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Choose a model relationship or a merge",
+    "cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
+    "coverage_cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
+    "lesson": {
+      "meaning": "A relationship lets filters propagate between model tables. A Power Query merge produces a nested column of matching rows during transformation.",
+      "mechanism": "Select compatible key columns on the two sides of a merge; their names may differ. Select a join kind, then expand the fields you need. A relationship instead keeps the tables separate and uses their configured cardinality and filter direction.",
+      "importance": "Independently numbering two tables does not create a business key. Check that the selected columns represent the same entity and use compatible data types.",
+      "takeaway": "With a suitable relationship, a report filtered to Pen sums the two sales to 10. A left merge followed by expansion writes Pen on both sales rows. If Products contains two P1 rows, expansion creates four rows and summing amounts gives 20.",
+      "steps": [
+        "Identify each table's grain",
+        "Check key values and multiplicity",
+        "Choose relationship or merge"
+      ],
+      "mistakes": [
+        "Independently numbering two tables does not create a business key. Check that the selected columns represent the same entity and use compatible data types."
+      ],
+      "exercises": [
+        "How would you detect a nonunique lookup key before expansion?"
+      ],
+      "example": {
+        "scenario": "Sales contains product P1 twice, with amounts 3 and 7. Products has one P1 row named Pen.",
+        "steps": [],
+        "result": "With a suitable relationship, a report filtered to Pen sums the two sales to 10. A left merge followed by expansion writes Pen on both sales rows. If Products contains two P1 rows, expansion creates four rows and summing amounts gives 20.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Method",
+              "Result"
+            ],
+            "rows": [
+              [
+                "Relationship with unique product key",
+                "2 sales; total 10"
+              ],
+              [
+                "Expand a unique lookup",
+                "2 sales rows with product names"
+              ],
+              [
+                "Expand two P1 lookup matches",
+                "4 rows; duplicated total 20"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Choose a model relationship or a merge",
+        "caption": "Select compatible key columns on the two sides of a merge; their names may differ. Select a join kind, then expand the fields you need. A relationship instead keeps the tables separate and uses their configured cardinality and filter direction.",
+        "edges": [
+          [
+            "Identify each table's grain",
+            "then",
+            "Check key values and multiplicity"
+          ],
+          [
+            "Check key values and multiplicity",
+            "then",
+            "Choose relationship or merge"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Read an M function call and check query folding",
+    "cue": "query folding|lightweight transformations|power query function name|m code generated",
+    "coverage_cue": "query folding|lightweight transformations|power query function name|m code generated",
+    "lesson": {
+      "meaning": "An M function call names an operation and passes arguments in parentheses. The selected step's formula shows which earlier table it consumes. Query folding delegates supported work to the data source.",
+      "mechanism": "Table.SelectRows(Orders, each [Spend] > 50) takes a table and a row predicate. Table.SelectColumns then projects the required fields. Each function returns a value for the next named step. A connector may translate supported steps into a native query; the ability to fold depends on the source and the operations.",
+      "importance": "Filtering and selecting columns early can reduce the volume of data processed later.",
+      "takeaway": "Filtering Spend > 50 keeps the customer who spent 80. Selecting the two necessary columns leaves one row and two columns. A supporting database may execute these operations upstream; a local workbook generally requires local processing.",
+      "steps": [
+        "Inspect the selected step and formula bar",
+        "Read the function and its arguments",
+        "Verify the result and folding"
+      ],
+      "mistakes": [
+        "A step's position alone does not guarantee a speedup or folding. Inspect the query plan or native query when available and measure refresh time."
+      ],
+      "exercises": [
+        "How many rows survive if the threshold is changed to 90?"
+      ],
+      "example": {
+        "scenario": "Orders has Customer, Postcode, Phone and Spend. The report needs only Customer and Spend for rows with Spend above 50. Two customers spent 35 and 80.",
+        "steps": [],
+        "result": "Filtering Spend > 50 keeps the customer who spent 80. Selecting the two necessary columns leaves one row and two columns. A supporting database may execute these operations upstream; a local workbook generally requires local processing.",
+        "tables": [
+          {
+            "title": "Check the output",
+            "columns": [
+              "Operation",
+              "Rows",
+              "Retained data"
+            ],
+            "rows": [
+              [
+                "Source",
+                "2",
+                "4 columns"
+              ],
+              [
+                "Filter Spend > 50",
+                "1",
+                "customer who spent 80"
+              ],
+              [
+                "Select Customer and Spend",
+                "1",
+                "2 columns"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Read an M function call and check query folding",
+        "caption": "A table expression returns a new table at each step.",
+        "edges": [
+          [
+            "Read Orders",
+            "filter on Spend",
+            "Qualifying rows"
+          ],
+          [
+            "Qualifying rows",
+            "project Customer and Spend",
+            "Report table"
           ]
         ]
       }

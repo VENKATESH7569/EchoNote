@@ -136,7 +136,7 @@ jobs:
             dist/EchoNote-v*-Windows-x64-Portable.zip
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -235,9 +235,9 @@ jobs:
 
           ### Core Features
           - **Zero-Friction Auto-Selected & Auto-Downloaded Top Models**: Automatically selects and downloads **NVIDIA Parakeet TDT 0.6B v2** + **Silero VAD** + **NVIDIA NeMo TitaNet-Large (97 MB)** + **NVIDIA Nemotron 3 Nano 4B (GGUF)** on first launch, and connects **NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b`)** via NVIDIA NIM with no model picker clutter.
-          - **Class notes and Word guides**: Stop & Save writes the full transcript before generating topic explanations, worked examples and diagrams. Open a saved Markdown transcript to generate another guide. The Windows edition batches long classes with Bolt and separates explicit follow-ups from suggested practice.
+          - **Class notes and Word guides**: Stop & Save writes the full transcript before generating topic explanations, worked examples and diagrams. Open a saved Markdown transcript to generate another guide. Long local study guides match class topics to worked lessons and draft additional topics with the installed model.
           - **Meeting Notes Taker & Video / YouTube Note-Taker**: Switch cleanly between **NVIDIA NeMo TitaNet-Large** multi-exemplar + bimodal post-meeting agglomerative speaker diarization (`Person 1`, `Person 2`, ... with zero-duplicate re-clustering + **Manage Speakers** rename & reassignment) and speaker-free continuous **4-file Video Notes** with elapsed playback timestamps (`MM:SS` / `HH:MM:SS`).
-          - **On-device explanations**: The default local configuration uses Qwen2.5 1.5B for topic planning and Qwen3 4B for additional explanations. The app downloads both models on first setup. Long Power Query guides combine timestamped evidence with worked examples and illustrated workflows.
+          - **On-device explanations**: The default local configuration uses Qwen2.5 1.5B for topic planning and Qwen3 4B for additional explanations. The app downloads both models on first setup. Long Power Query guides use the small on-device model for chapter indexing and supplementary teaching, with worked examples, workflow diagrams and credited documentation screenshots. Full notes retain the timestamped transcript.
           - **Flush UI & System Tray / Menu Bar**: One-click **Flush UI** removes items from the sidebar without deleting files on disk.
 
           ### Verified SHA-256 Checksums (`EchoNote-__VER__-SHA256SUMS.txt`)

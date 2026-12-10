@@ -9,6 +9,7 @@ import 'local_llm_service.dart';
 import 'model_manager_service.dart';
 import 'nlp_summarizer_service.dart';
 import 'security_service.dart';
+import 'query_study.dart';
 
 typedef _RawCompletionFn = Future<String?> Function(
   String systemPrompt,
@@ -737,6 +738,39 @@ Return ONLY valid JSON matching:
     final lessons = <dynamic>[];
     final eData = <String,dynamic>{};
     final topics = evidence.keys.toList();
+    final referenceTopics = <TopicExplanation>[];
+    if (isCombinationClass(transcript)) {
+      final catalog = await loadStudyReferences();
+      final covered = <Map<String, dynamic>>[];
+      for (final entry in catalog) {
+        final cue = RegExp(entry['cue'] as String, caseSensitive: false);
+        final hits = segments.where((segment) => cue.hasMatch(segment.text));
+        if (hits.isEmpty) continue;
+        covered.add(entry);
+        referenceTopics.add(referenceExplanation(entry, hits.first.clockLabel));
+      }
+      if (covered.isNotEmpty) {
+        final names = [for (final entry in covered) entry['title'] as String];
+        final matches = <String>{};
+        for (var start = 0; start < topics.length; start += 6) {
+          final group = topics.skip(start).take(6).toList();
+          final index = _extractJsonMap(await (planFn ?? completeFn)(
+            'Map each heading to a supplied lesson only if that lesson explains the whole heading. '
+            'Use one-based lesson numbers or zero for a new subject. Return JSON {"lessons":[numbers]} in heading order.',
+            jsonEncode({'lessons': names, 'headings': [for (final h in group)
+              {'heading': h, 'evidence': evidence[h]!.take(2).toList()}]})));
+          final ids = index?['lessons'];
+          if (ids is! List || ids.length != group.length) continue;
+          for (var j = 0; j < group.length; j++) {
+            final id = ids[j];
+            if (id is! int || id < 1 || id > covered.length) continue;
+            final cue = RegExp(covered[id - 1]['cue'] as String, caseSensitive: false);
+            if (evidence[group[j]]!.any(cue.hasMatch)) matches.add(group[j]);
+          }
+        }
+        topics.removeWhere(matches.contains);
+      }
+    }
     Future<bool> writeGroup(List<String> group) async {
       final supportingTurns = {for (final topic in group) topic: evidence[topic]!.toList()};
       final prompt = 'Teach each of these topics exactly once and use the supplied headings: ${jsonEncode(group)}. '
@@ -794,7 +828,7 @@ Return ONLY valid JSON matching:
     if (_isPlaceholderTitle(title) || summary.isEmpty) return null;
     final codeRelevant = gData['codeRelevant'] == true;
 
-    final parsedTopics = <TopicExplanation>[];
+    final parsedTopics = <TopicExplanation>[...referenceTopics];
     final rawTopicList = (eData['topicExplanations'] as List<dynamic>? ?? []);
     for (var i = 0; i < rawTopicList.length; i++) {
       final rawItem = rawTopicList[i];
