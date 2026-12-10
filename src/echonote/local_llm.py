@@ -14,6 +14,10 @@ from pathlib import Path
 import requests
 
 
+class IncompleteStructuredResponse(RuntimeError):
+    """Local model stopped before completing the requested JSON object."""
+
+
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -172,10 +176,17 @@ class LocalLlamaServer:
                                 return result
                         else:
                             parts.append(delta)
-                        if choice.get("finish_reason") == "stop":
+                        reason = choice.get("finish_reason")
+                        if structured is not None and reason == "length":
+                            raise IncompleteStructuredResponse("model reached its output token limit")
+                        if reason == "stop":
+                            if structured is not None:
+                                raise IncompleteStructuredResponse("model stopped before closing the JSON object")
                             return "".join(parts) or None
+                if structured is not None:
+                    raise IncompleteStructuredResponse("stream ended before the JSON object was complete")
                 return None
-        except CancelledError:
+        except (CancelledError, IncompleteStructuredResponse, TimeoutError):
             raise
         except Exception:
             return None

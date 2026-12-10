@@ -457,6 +457,31 @@ def test_exact_worked_arithmetic_rejects_impossible_results():
         with pytest.raises(ValidationError):
             Calculation(left="8", operation="/", right=right, result=result)
 
+
+def test_local_index_limits_citations_per_topic_without_limiting_topic_count():
+    from pydantic import ValidationError
+    from echonote.learning_guide import LocalSectionIndex
+
+    entries = [{"topic": f"Concept {i}", "source_lines": [i]} for i in range(1, 21)]
+    assert len(LocalSectionIndex(entries=entries).entries) == 20
+    with pytest.raises(ValidationError):
+        LocalSectionIndex(entries=[{"topic": "One concept", "source_lines": [1, 2, 3, 4]}])
+
+
+def test_local_token_exhaustion_is_reported_after_bounded_retry():
+    from echonote.learning_guide import CoverageAudit, ask
+    from echonote.local_llm import IncompleteStructuredResponse
+
+    prompts = []
+    def truncated(prompt, payload):
+        prompts.append(prompt)
+        raise IncompleteStructuredResponse("model reached its output token limit")
+
+    with pytest.raises(GuideError, match="output token limit"):
+        ask(truncated, CoverageAudit, "Index each topic", {})
+    assert len(prompts) == 2
+    assert "previous response was cut off" in prompts[-1]
+
 def test_retry_reuses_only_validated_passes():
     from echonote.learning_guide import CoverageAudit, ask
 

@@ -13,6 +13,8 @@ from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from typing import Annotated, Callable, Literal
 
+from .local_llm import IncompleteStructuredResponse
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -113,8 +115,13 @@ class IndexedAction(Record):
     deadline: str = ""
 
 
+class LocalTopicCitation(CoverageEntry):
+    topic: Label
+    source_lines: list[int] = Field(min_length=1, max_length=3)
+
+
 class LocalSectionIndex(Record):
-    entries: list[CoverageEntry]
+    entries: list[LocalTopicCitation]
     actions: list[IndexedAction] = []
     decision_lines: list[int] = []
     spellings: list[Spelling] = []
@@ -929,11 +936,16 @@ def ask(complete, schema, instruction, payload, check=None):
             except ValueError:
                 cache.pop(key, None)
     feedback = ""
+    reason = "incomplete response"
     for _ in range(getattr(complete, "attempts", 2)):
-        raw = complete(
-            StructuredPrompt(system + feedback, grammar), data
-        )
+        try:
+            raw = complete(StructuredPrompt(system + feedback, grammar), data)
+        except IncompleteStructuredResponse as error:
+            reason = str(error)
+            feedback = "\nThe previous response was cut off. Omit empty optional fields and use concise values."
+            continue
         if not raw:
+            reason = "incomplete response"
             feedback = "\nReturn concise JSON directly."
             continue
         try:
@@ -954,8 +966,8 @@ def ask(complete, schema, instruction, payload, check=None):
                     disk.put(key, cache[key])
             return result
         except (ValidationError, ValueError) as exc:
+            reason = "response did not satisfy the evidence or structure checks"
             feedback = "\nCorrect the previous response: " + str(exc)[:600]
-    reason = "incomplete response" if not raw else "response did not satisfy the evidence or structure checks"
     raise GuideError(f"The AI response failed {schema.__name__} validation ({reason}).")
 
 
@@ -1061,7 +1073,8 @@ def covered_subjects(subjects, parts, notes, complete, progress, *, extract_deta
             indexed = ask(complete, LocalSectionIndex,
                 "Read the whole section. Return minified JSON. Group explanations, steps, exceptions and examples "
                 "of the same concept into ONE lesson heading. Reuse earlier headings. Capture separate concepts "
-                "including brief discussions. For each topic cite representative original line numbers. Do not "
+                "including brief discussions. For each distinct topic cite one to three representative original "
+                "line numbers. Prefer turns that define the concept, demonstrate it, or qualify it. Do not "
                 "repeat every turn or quote the transcript. Cite the turn number for genuine assignments and "
                 "explicit decisions. Copy owner or deadline only if explicitly stated. Omit absent optional fields.",
                 evidence, validate_index)

@@ -53,3 +53,9 @@ Pending acceptance: cold generation on both long sources, four unrelated-domain 
 - Current regression run: 49 Python tests passed and one skipped. All 30 Flutter tests passed. Flutter static analysis passed. The optional image provider tests and the locally generated and web-sourced samples do not establish long-meeting educational quality.
 - A separate real-model probe on the first 5,999 characters of the 44-minute class returned one heading, “Data Combination”, after 297.14 seconds. Its 47 cited turns also include an explanation of how Applied Steps produce M code. That heading alone is insufficient evidence of complete topic coverage. The probe ran alongside the long-input benchmark and should not be used as an isolated hardware speed measurement.
 - A later Windows build produced the installer and portable ZIP, including QtPdf. Local source changes continued after that build. Remote main and the v1.0.3 tag were read back at commit 2f6a569. The all-device release is conditional on cold generation and educational quality.
+
+## Bounded citation retest
+
+Restricted the local coverage planner to three representative citations per topic, while retaining the complete input and allowing any number of topics. Tested both inputs sequentially with an empty per-run cache. The 44-minute class returned an incomplete index in section 1 of 11. The two-hour fixture reached section 3 of 24 before returning an incomplete index. Neither produced a guide. Logs are in `build/citation-timing-081727/`.
+
+Structured local inference now distinguishes output token exhaustion, a premature model stop and an ended stream when the server reports them. The generic incomplete-response messages from these two runs predate this diagnostic change. The final Python regression suite passed 53 tests with one skipped. Publication remains gated on two complete, quality-checked, sub-five-minute runs.
