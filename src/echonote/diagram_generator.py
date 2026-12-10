@@ -6,9 +6,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote
 
-import requests
 
 from .models import (
     BeforeAfterTable,
@@ -19,7 +17,6 @@ from .models import (
     TopicExplanation,
     TranscriptSegment,
 )
-from .security import validate_https_download_url
 
 _QT_APP_REF = None
 _RESOLVED_FONT_FAMILY = ""
@@ -574,52 +571,6 @@ def _write_topic_svg(out_path: Path, te: TopicExplanation, idx: int) -> None:
     out_path.write_text(svg, encoding="utf-8")
 
 
-def _try_fetch_educational_image(topic_name: str, out_dir: Path, idx: int) -> Path | None:
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return None
-    clean = re.sub(r"[^a-zA-Z0-9\s_-]+", " ", topic_name).strip()
-    if not clean:
-        return None
-    words = clean.split()
-    candidates = ["_".join(words[:4])]
-    if len(words) > 2:
-        candidates.append("_".join(words[:2]))
-
-    for cand in candidates:
-        try:
-            api_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote(cand)}"
-            validate_https_download_url(api_url)
-            r = requests.get(
-                api_url,
-                headers={"User-Agent": "EchoNote/1.0.3 (https://github.com/VENKATESH7569/EchoNote)"},
-                timeout=3.5,
-                verify=True,
-            )
-            if not r.ok:
-                continue
-            data = r.json()
-            thumb = (data.get("thumbnail") or {}).get("source") or ""
-            if not thumb:
-                continue
-            low = thumb.lower()
-            if not (low.endswith(".png") or low.endswith(".jpg") or low.endswith(".jpeg")):
-                continue
-            validate_https_download_url(thumb)
-            img_r = requests.get(thumb, timeout=4.0, verify=True)
-            if not img_r.ok or len(img_r.content) < 1024 or len(img_r.content) > 2_500_000:
-                continue
-            raw = img_r.content
-            ext = "png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else ("jpg" if raw.startswith(b"\xff\xd8\xff") else "")
-            if not ext:
-                continue
-            dest = out_dir / f"topic_{idx}_ref.{ext}"
-            dest.write_bytes(raw)
-            return dest
-        except Exception:
-            continue
-    return None
-
-
 def generate_topic_visuals(
     target_dir: Path,
     title: str,
@@ -633,7 +584,7 @@ def generate_topic_visuals(
     public_image_terms: str = "",
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
-    """Generates validated DiagramSpec PNG/SVG visuals per topic (respecting 'none' or include_diagrams=False)."""
+    """Render diagrams and approved references. Legacy fetch_web_images callers must supply public terms for web search."""
     if not include_diagrams:
         return []
     if on_progress is not None:
@@ -671,8 +622,6 @@ def generate_topic_visuals(
         primary_rel = f"diagrams/{primary_path.name}"
         caption = spec.caption or f"Visual Diagram — {te.topic}"
 
-        if fetch_web_images:
-            _try_fetch_educational_image(te.topic, diag_dir, idx)
         results.append((primary_path, primary_rel, caption))
     from .visual_sources import configured_visuals
     for index, reference in configured_visuals(topics, diag_dir, on_progress, visual_manifest, public_image_terms).items():

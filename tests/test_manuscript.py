@@ -108,6 +108,25 @@ def test_generated_color_noise_is_rejected(tmp_path):
         _image(sample.read_bytes(), tmp_path / "figure.png", generated=True)
 
 
+def test_legacy_image_flag_does_not_transmit_private_topic(tmp_path, monkeypatch):
+    import requests
+    from echonote.diagram_generator import generate_topic_visuals
+    from echonote.models import DiagramEdge, DiagramNode, DiagramSpec
+
+    calls = []
+    def unexpected(url, **kwargs):
+        calls.append(url)
+        raise requests.ConnectionError()
+
+    monkeypatch.setattr(requests, "get", unexpected)
+    topic = TopicExplanation("Confidential project name", "", "Two steps", "First to second", "Sample",
+                             diagram_spec=DiagramSpec("process", "Sequence", "Step order",
+                             [DiagramNode("a", "First"), DiagramNode("b", "Second")],
+                             [DiagramEdge("a", "b", "precedes")]))
+    generate_topic_visuals(tmp_path, "Private meeting", [topic], fetch_web_images=True)
+    assert not calls
+
+
 def test_pdf_inspector_detects_lost_text_under_intact_headings(tmp_path):
     import pytest
     from PySide6.QtWidgets import QApplication

@@ -803,6 +803,7 @@ class DiagramGenerator {
         await validatePngFile(outFile)) {
       return true;
     }
+    if (spec.edges.isNotEmpty) return false;
 
     final ipoSpec = DiagramSpec(
       diagramType: 'ipo',
@@ -862,6 +863,42 @@ class DiagramGenerator {
     final (accent, tint, dark) = _palette[idx % _palette.length];
     String hex(int c) => '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
     final spec = _resolveSpec(te);
+    final labels = {for (final node in spec.nodes) node.id: node.label};
+    if (spec.edges.isNotEmpty &&
+        spec.edges.every((edge) => labels.containsKey(edge.src) && labels.containsKey(edge.dst)) &&
+        !{'before_after', 'comparison', 'chart'}.contains(spec.diagramType)) {
+      final height = 75 + 94 * spec.edges.length;
+      final svg = StringBuffer('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="$height" viewBox="0 0 1000 $height">'
+          '<rect width="100%" height="100%" fill="white"/>'
+          '<g font-family="sans-serif" text-anchor="middle" fill="${hex(dark)}">'
+          '<text x="500" y="35" font-size="23">${_esc(spec.title)}</text>');
+      void label(String value, int x, int y) {
+        final lines = <String>[];
+        for (final word in value.split(RegExp(r'\s+'))) {
+          if (lines.isEmpty || lines.last.length + word.length >= 28) {
+            lines.add(word);
+          } else {
+            lines[lines.length - 1] += ' $word';
+          }
+        }
+        for (var j = 0; j < lines.length; j++) {
+          final baseline = y + 18 * j - 9 * (lines.length - 1);
+          svg.write('<text x="$x" y="$baseline" font-size="17">${_esc(lines[j])}</text>');
+        }
+      }
+      for (var i = 0; i < spec.edges.length; i++) {
+        final edge = spec.edges[i], y = 95 + i * 94;
+        for (final x in [16, 680]) {
+          svg.write('<rect x="$x" y="${y-30}" width="304" height="64" rx="8" fill="${hex(tint)}" stroke="${hex(accent)}"/>');
+        }
+        svg.write('<path d="M320 ${y+17} H676 m-10 -5 l10 5 -10 5" fill="none" stroke="${hex(accent)}" stroke-width="2"/>');
+        label(labels[edge.src]!, 168, y+6);
+        label(edge.label, 500, y-6);
+        label(labels[edge.dst]!, 832, y+6);
+      }
+      await outFile.writeAsString('$svg</g></svg>');
+      return;
+    }
     final steps = spec.nodes.isNotEmpty
         ? spec.nodes
             .take(4)

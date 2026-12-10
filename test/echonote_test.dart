@@ -110,6 +110,22 @@ Future<String> readGuideText(String path) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('workflow SVG preserves labeled branches and escaped source names', () async {
+    final folder = await Directory.systemTemp.createTemp('echonote-workflow');
+    addTearDown(() => folder.delete(recursive: true));
+    const topic = TopicExplanation(topic: 'Cooling water', timestampRange: '',
+        simpleMeaning: 'Water can freeze.', howSpeakerExplained: '', realExample: '',
+        diagramSpec: DiagramSpec(diagramType: 'process', title: 'Water & ice', caption: 'Phase changes',
+            nodes: [DiagramNode(id: 'liquid', label: 'Liquid water'), DiagramNode(id: 'ice', label: 'Ice')],
+            edges: [DiagramEdge(src: 'liquid', dst: 'ice', label: 'freezes'),
+                    DiagramEdge(src: 'ice', dst: 'liquid', label: 'melts')]));
+    await DiagramGenerator.generateTopicVisuals(targetDir: folder, title: topic.topic, topics: [topic]);
+    final svg = await File('${folder.path}/diagrams/topic_1.svg').readAsString();
+    expect(svg, contains('Water &amp; ice'));
+    expect(svg, contains('Liquid water'));
+    expect(svg, contains('freezes'));
+    expect(svg, contains('melts'));
+  });
   test('class export preserves the analyzed topics without injecting subject-pack lessons', () async {
     final tmp = await Directory.systemTemp.createTemp('echonote-study');
     addTearDown(() => tmp.delete(recursive: true));
