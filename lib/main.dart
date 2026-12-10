@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'services/app_update.dart';
@@ -126,19 +127,31 @@ class EchoNoteApp extends StatefulWidget {
 class _EchoNoteAppState extends State<EchoNoteApp> {
   final MeetingCoordinator _coordinator = MeetingCoordinator();
   int _selectedIndex = 0;
+  Timer? _updateTimer;
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
     _coordinator.initialize();
-    if (kReleaseMode) { WidgetsBinding.instance.addPostFrameCallback((_) {
-      checkForAppUpdate(_navigator, () => ![ListenerStatus.idle, ListenerStatus.standbyAutoDetect].contains(_coordinator.status) || (_coordinator.documentPercent >= 0 && _coordinator.documentPercent < 100));
-    }); }
+    if (kReleaseMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdates());
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (!mounted) return;
+    await checkForAppUpdate(_navigator, () =>
+      ![ListenerStatus.idle, ListenerStatus.standbyAutoDetect].contains(_coordinator.status) ||
+      (_coordinator.documentPercent >= 0 && _coordinator.documentPercent < 100));
+    if (mounted) {
+      _updateTimer = Timer(const Duration(hours: 6), _checkForUpdates);
+    }
   }
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
     _coordinator.dispose();
     super.dispose();
   }

@@ -33,14 +33,26 @@ class WindowsUpdater(QObject):
     found = Signal(object)
     downloaded = Signal(str)
     failed = Signal(str)
+    check_later = Signal()
 
     def __init__(self, window):
         super().__init__(window)
         self.window = window
         self.found.connect(self.offer)
         self.downloaded.connect(self.install)
-        self.failed.connect(lambda error: QMessageBox.warning(window, "Update interrupted", error))
-        QTimer.singleShot(2500, lambda: Thread(target=self.check, daemon=True).start())
+        self.failed.connect(self.show_failure)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(lambda: Thread(target=self.check, daemon=True).start())
+        self.check_later.connect(self.schedule_check)
+        self.timer.start(2500)
+
+    def schedule_check(self):
+        self.timer.start(6 * 60 * 60 * 1000)
+
+    def show_failure(self, error):
+        QMessageBox.warning(self.window, "Update interrupted", error)
+        self.schedule_check()
 
     def check(self):
         try:
@@ -50,8 +62,10 @@ class WindowsUpdater(QObject):
             update = available_update(response.json(), build)
             if update:
                 self.found.emit(update)
+                return
         except (OSError, KeyError, ValueError, requests.RequestException):
-            return
+            pass
+        self.check_later.emit()
 
     def busy(self):
         ctrl = self.window.ctrl
@@ -62,6 +76,8 @@ class WindowsUpdater(QObject):
             QTimer.singleShot(30000, lambda: self.offer(update))
         elif QMessageBox.question(self.window, "EchoNote update", f"Install {update[0]} (build {update[1]}) and restart EchoNote?") == QMessageBox.StandardButton.Yes:
             Thread(target=self.download,args=(update,),daemon=True).start()
+        else:
+            self.schedule_check()
 
     def download(self, update):
         target = None
