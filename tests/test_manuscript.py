@@ -134,7 +134,7 @@ def test_pdf_inspector_detects_lost_text_under_intact_headings(tmp_path):
     from echonote.pdf_exporter import render_pdf
 
     app = QApplication.instance() or QApplication([])
-    blocks = [("h1", "Sandstone"), ("paragraph", "Minerals cement sand grains together.")]
+    blocks = [("h1", "Sandstone"), ("paragraph", "Minerals cement sand\u200b grains together.")]
     word = tmp_path / "guide.docx"
     pdf = tmp_path / "guide.pdf"
     render_word(word, blocks)

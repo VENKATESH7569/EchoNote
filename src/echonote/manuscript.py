@@ -23,8 +23,11 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     add("h1", title)
     paragraph(overview)
     add("h2", "Topics Covered & Visual Explanations")
-    for topic in analysis.topic_explanations:
-        paragraph(topic.topic)
+    for number, topic in enumerate(analysis.topic_explanations, 1):
+        entry = f"{number}. {topic.topic}"
+        if options.include_source_refs and topic.timestamp_range:
+            entry += f" ({topic.timestamp_range})"
+        paragraph(entry)
     for index, topic in enumerate(analysis.topic_explanations):
         add("h2", f"{index+1}. {topic.topic}")
         paragraph(topic.simple_meaning)
@@ -182,7 +185,7 @@ def inspect_exports(pdf_path, word_path, blocks):
     from PySide6.QtPdf import QPdfDocument
 
     def compact(text):
-        return "".join(unicodedata.normalize("NFKC", text).split()).replace("\u00ad", "")
+        return "".join(unicodedata.normalize("NFKC", text).split()).translate({0x00AD: None, 0x200B: None})
 
     word = Document(word_path)
     paragraphs = {p.text for p in word.paragraphs}

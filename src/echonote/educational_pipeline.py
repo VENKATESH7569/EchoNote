@@ -1388,6 +1388,7 @@ def _synthesize_topic_explanation(
         key_takeaway=key_takeaway,
         code_examples=codes,
         meeting_facts=meeting_facts,
+        source_lines={str(c.index): f"[{c.clock_str}] {c.raw}" for c in cluster.sentences},
         educational_notes=edu_notes,
         diagram_spec=diag_spec if options.include_diagrams else DiagramSpec(diagram_type="none", title=cluster.title),
     )
@@ -1495,6 +1496,7 @@ def validate_and_repair_analysis(
                 key_takeaway=clean_sentence_text(te.key_takeaway),
                 code_examples=codes,
                 meeting_facts=te.meeting_facts if options.include_source_refs else [],
+                source_lines=te.source_lines if options.include_source_refs else {},
                 educational_notes=te.educational_notes,
                 related_topics=te.related_topics,
                 diagram_spec=diag,
@@ -1572,6 +1574,7 @@ def run_offline_5stage_pipeline(
     title_hint: str = "",
     doc_options: DocGenOptions | None = None,
     on_stage_progress: Callable[[str], None] | None = None,
+    max_topics: int = 8,
 ) -> MeetingAnalysis:
     options = (doc_options or DocGenOptions()).with_preset_defaults()
 
@@ -1658,7 +1661,7 @@ def run_offline_5stage_pipeline(
         ]
 
     report("Identifying topics...")
-    clusters = _cluster_sentences_into_topics(cleaned_sents, max_topics=8)
+    clusters = _cluster_sentences_into_topics(cleaned_sents, max_topics=max_topics)
     topic_titles = [c.title for c in clusters]
     title = (
         title_hint.strip()[:80]

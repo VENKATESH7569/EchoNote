@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import CancelledError
+from dataclasses import replace
 from functools import lru_cache
 from hashlib import sha256
 from threading import Lock
@@ -16,7 +17,7 @@ from .learning_guide import GuideError
 from .local_llm import LocalLlamaServer
 from .model_manager import LLM_PRESETS, ModelManager
 from .models import (
-    AppMode, DocGenOptions, EchoNoteSettings, LlmBackendMode, LocalLlmPreset,
+    AppMode, DocGenOptions, DocxStylePreset, EchoNoteSettings, LlmBackendMode, LocalLlmPreset,
     MeetingAnalysis, TranscriptSegment,
 )
 from .security import validate_ollama_base_url
@@ -139,11 +140,16 @@ class SummarizerService:
                 spec_name = LLM_PRESETS[chosen_preset].display_name
                 def local_completion(system, user):
                     return self._local_llm.complete(srv, gguf, system, user, **({"check_cancel": check_cancel} if check_cancel else {}))
+                local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
+                    srv, gguf, system, user, check_cancel=check)
                 if chosen_preset == LocalLlmPreset.QWEN3_4B:
                     planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
                     if planner:
                         local_completion.plan_topics = lambda system, user: self._local_llm.complete(
                             srv, planner, system, user, **({"check_cancel": check_cancel} if check_cancel else {}))
+                        local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
+                            srv, planner, system, user, check_cancel=check)
+                        local_completion.chapter_engine = LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name
                 models = [Path(gguf)]
                 if hasattr(local_completion, "plan_topics"):
                     models.append(Path(planner))
@@ -228,6 +234,14 @@ class SummarizerService:
                     fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
                     fn.plan_topics.checked_responses = fn.checked_responses
                     fn.plan_topics.local_planner = True
+                    if (len(transcript) >= 24000 and opts.style in
+                            (DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
+                        from .long_recording import teach_recording
+                        indexed = run_offline_5stage_pipeline(corrected, video_mode=is_video, title_hint=title_hint,
+                            doc_options=replace(opts, include_source_refs=True), on_stage_progress=emit_stage,
+                            max_topics=min(12, max(8, (len(transcript.split()) + 899) // 900)))
+                        return teach_recording(indexed, opts, settings, getattr(raw, "chapter_engine", label), raw.timed_chapter,
+                                               emit_stage, check_cancel, getattr(fn, "disk_stages", None))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))
