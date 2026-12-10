@@ -1,6 +1,8 @@
 import json
 
 import pytest
+
+
 from docx import Document
 
 from echonote.guide_adapter import reviewed_analysis, transcript_for_lessons
@@ -8,6 +10,17 @@ from echonote.learning_guide import GuideError, GuideOptions, build_guide, chunk
 from echonote.models import DocGenOptions
 from echonote.diagram_generator import generate_topic_visuals
 from echonote.docx_exporter import write_explanation_docx
+
+
+def test_streamed_local_json_finishes_before_trailing_tokens():
+    from echonote.local_llm import _StreamedObject
+
+    value = {"steps": [{"code": 'print("}")'}, {"path": "a\\b"}], "result": {}}
+    encoded = json.dumps(value)
+    scanner = _StreamedObject()
+    for char in encoded[:-1]:
+        assert scanner.feed(char) is None
+    assert scanner.feed(encoded[-1] + " trailing text") == encoded
 
 
 def test_duplicate_continuous_notes_removed_only_when_identical():
@@ -403,7 +416,8 @@ def test_coverage_audit_recovers_an_omitted_discussion(headings, turns):
     assert outline.subjects[1].source_lines == {2: lines[1]}
     assert [(s.title, s.evidence) for s in outline.subjects] == [(first, [lines[0]]), (omitted, [lines[1]])]
 
-def test_local_coverage_pass_reads_unsampled_turns_and_preserves_commitments():
+@pytest.mark.parametrize("local", [True, False])
+def test_local_coverage_pass_reads_unsampled_turns_and_preserves_commitments(local):
     from echonote.learning_guide import covered_subjects, initial_outline_evidence
 
     lines = [f"Speaker: A sample measurement was taken at station {i}." for i in range(20)]
@@ -415,15 +429,22 @@ def test_local_coverage_pass_reads_unsampled_turns_and_preserves_commitments():
     def complete(prompt, payload):
         current = json.loads(payload)["current"]
         assert list(current.values()) == lines
+        if local:
+            return json.dumps({
+                "entries": [{"topic": "Sensor calibration", "source_lines": [12]}],
+                "actions": [{"line": 12, "task": "Calibrate the sensor", "owner": "Leena", "deadline": "Friday"}],
+            })
         return json.dumps({
             "entries": [{"topic": "Sensor calibration", "source_lines": [12]}],
             "actions": [{"task": "Calibrate the sensor", "owner": "Leena", "evidence": lines[11]}],
             "decisions": [{"decision": "Buy another sensor", "evidence": "The team approved the purchase."}],
         })
 
+    complete.local_planner = local
     subjects = covered_subjects([], [section], [note], complete, lambda _: None, extract_details=True)
     assert subjects[0].source_lines == {12: lines[11]}
     assert note.actions[0].owner == "Leena"
+    assert note.actions[0].deadline is None
     assert note.decisions == []
 
 

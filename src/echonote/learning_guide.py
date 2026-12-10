@@ -106,6 +106,21 @@ class CoverageAudit(Record):
     uncertainties: list[Text] = []
 
 
+class IndexedAction(Record):
+    line: int
+    task: Label
+    owner: str = ""
+    deadline: str = ""
+
+
+class LocalSectionIndex(Record):
+    entries: list[CoverageEntry]
+    actions: list[IndexedAction] = []
+    decision_lines: list[int] = []
+    spellings: list[Spelling] = []
+    uncertainties: list[Text] = []
+
+
 class ShortSurvey(Record):
     title: Label
     overview: Text
@@ -868,7 +883,7 @@ def ask(complete, schema, instruction, payload, check=None):
         + "\n"
         + instruction
     )
-    if hasattr(complete, "checked_responses") and schema in (SourceIndex, Outline, OutlineAudit, CoverageAudit, ShortSurvey, ShortLesson, Review, Lesson):
+    if hasattr(complete, "checked_responses") and schema in (SourceIndex, Outline, OutlineAudit, CoverageAudit, LocalSectionIndex, ShortSurvey, ShortLesson, Review, Lesson):
         # llama.cpp already constrains the decoder to the full JSON schema.
         # Avoid re-evaluating a second copy as natural language on every call.
         fields = ", ".join(schema.model_fields)
@@ -1034,18 +1049,40 @@ def covered_subjects(subjects, parts, notes, complete, progress, *, extract_deta
             used = {n for entry in audit.entries for n in entry.source_lines}
             if not required <= used or any(n < 1 or n > len(lines) or not lines[n-1].strip() for n in used):
                 raise ValueError("Cite valid nonempty lines and account for every extracted concept line.")
-        audit = ask(complete, CoverageAudit,
-            ("Also extract genuine commitments, decisions, transcript spellings and uncertainties. Quote their original evidence. "
-             if extract_details else "") +
-            "Read every current line. Assign each substantive discussion, demonstration, exception, "
-            "question and answer to an existing topic or add a descriptive new topic when omitted. "
-            "Cite the specific original line numbers that establish each topic. Reuse existing names "
-            "for the same concept across sections. Ignore filler. Do not promote unrelated outline "
-            "headings without evidence. A single mention can matter.",
-            {"headings": list(dict.fromkeys([s.title for s in subjects] +
-                                             [s.title for s in verified.values()])),
-             "required_lines": sorted(required),
-             "current": dict(enumerate(lines, 1))}, check_mapping)
+        evidence = {"headings": list(dict.fromkeys([s.title for s in subjects] +
+                                                   [s.title for s in verified.values()])),
+                    "required_lines": sorted(required), "current": dict(enumerate(lines, 1))}
+        if extract_details and getattr(complete, "local_planner", False):
+            def validate_index(indexed):
+                check_mapping(indexed)
+                for n in [a.line for a in indexed.actions] + indexed.decision_lines:
+                    if n < 1 or n > len(lines) or not lines[n-1].strip():
+                        raise ValueError("Use original nonempty turn numbers for actions and decisions.")
+            indexed = ask(complete, LocalSectionIndex,
+                "Read the whole section. Return minified JSON. Group explanations, steps, exceptions and examples "
+                "of the same concept into ONE lesson heading. Reuse earlier headings. Capture separate concepts "
+                "including brief discussions. For each topic cite representative original line numbers. Do not "
+                "repeat every turn or quote the transcript. Cite the turn number for genuine assignments and "
+                "explicit decisions. Copy owner or deadline only if explicitly stated. Omit absent optional fields.",
+                evidence, validate_index)
+            audit = CoverageAudit(entries=indexed.entries, uncertainties=indexed.uncertainties,
+                                 spellings=indexed.spellings,
+                                 actions=[Commitment(task=a.task, evidence=lines[a.line-1],
+                                           owner=a.owner if a.owner and a.owner.casefold() in lines[a.line-1].casefold() else None,
+                                           deadline=a.deadline if a.deadline and a.deadline.casefold() in lines[a.line-1].casefold() else None)
+                                          for a in indexed.actions],
+                                 decisions=[Decision(decision=lines[n-1], evidence=lines[n-1])
+                                            for n in dict.fromkeys(indexed.decision_lines)])
+        else:
+            audit = ask(complete, CoverageAudit,
+                ("Also extract genuine commitments, decisions, transcript spellings and uncertainties. Quote their original evidence. "
+                 if extract_details else "") +
+                "Read every current line. Assign each substantive discussion, demonstration, exception, "
+                "question and answer to an existing topic or add a descriptive new topic when omitted. "
+                "Cite the specific original line numbers that establish each topic. Reuse existing names "
+                "for the same concept across sections. Ignore filler. Do not promote unrelated outline "
+                "headings without evidence. A single mention can matter.",
+                evidence, check_mapping)
         if extract_details:
             note.actions = audit.actions
             note.decisions = audit.decisions

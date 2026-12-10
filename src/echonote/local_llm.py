@@ -20,6 +20,39 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
+class _StreamedObject:
+    """Find the root object's end once, even when an escape spans two tokens."""
+    def __init__(self):
+        self.depth = 0
+        self.quoted = False
+        self.escaped = False
+        self.chunks = []
+
+    def feed(self, chunk):
+        if not self.depth:
+            start = chunk.find("{")
+            if start < 0:
+                return None
+            chunk = chunk[start:]
+        for index, char in enumerate(chunk):
+            if self.escaped:
+                self.escaped = False
+            elif self.quoted and char == "\\":
+                self.escaped = True
+            elif char == '"':
+                self.quoted = not self.quoted
+            elif not self.quoted:
+                if char == "{":
+                    self.depth += 1
+                elif char == "}":
+                    self.depth -= 1
+                    if self.depth == 0:
+                        self.chunks.append(chunk[:index + 1])
+                        return "".join(self.chunks)
+        self.chunks.append(chunk)
+        return None
+
+
 class LocalLlamaServer:
     """Manages an offline llama.cpp server for NVIDIA Nemotron / Qwen GGUF models."""
 
@@ -122,6 +155,7 @@ class LocalLlamaServer:
             ) as resp:
                 resp.raise_for_status()
                 parts = []
+                structured = _StreamedObject() if schema else None
                 for line in resp.iter_lines(chunk_size=512):
                     if check_cancel:
                         check_cancel()
@@ -131,7 +165,13 @@ class LocalLlamaServer:
                     if payload == b"[DONE]":
                         break
                     for choice in json.loads(payload).get("choices", []):
-                        parts.append(choice.get("delta", {}).get("content") or "")
+                        delta = choice.get("delta", {}).get("content") or ""
+                        if structured is not None:
+                            result = structured.feed(delta)
+                            if result is not None:
+                                return result
+                        else:
+                            parts.append(delta)
                         if choice.get("finish_reason") == "stop":
                             return "".join(parts) or None
                 return None
