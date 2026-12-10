@@ -211,7 +211,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
             cancel()
         progress(f"Writing and checking lesson {position + 1}/{len(pending)} - {original.topic}")
         prompt.token_limit = min(settings.guide_token_limit, 900)
-        key = sha256((("audited-v1:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
+        key = sha256((("audited-v2:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
         now = time.monotonic()
         fair_share = (deadline - now) / (len(pending) - position)
         chapter_deadline = min(deadline, now + max(1, fair_share))
@@ -258,7 +258,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         instruction.token_limit = prompt.token_limit
                     # Compact inference avoids repeatedly swapping large weights on
                     # CPU when a recording has many new subjects to write and review.
-                    writer = classify if classify and (len(pending) > 1 or attempt) else complete
+                    writer = classify if classify and not corrections and len(pending) > 1 else complete
                     raw = writer(instruction, payload, check)
                     candidate = ChapterDraft.model_validate_json(raw or "")
                     if review and cache:
@@ -269,11 +269,16 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         break
                     requests += 1
                     audit = StructuredPrompt(
-                        "Check the technical claims, calculations and worked example. Flag garbled speech "
-                        "or a vague example that omits its actual input or predicted output. "
-                        "Return specific corrections or an empty list.", Review.model_json_schema())
+                        "Independently solve the example using every relevant input. Recompute sums, units, "
+                        "denominators and final quantities. Compare your solution to the draft. Check the "
+                        "source passages for contradictions. Flag garbled speech or an example with no "
+                        "concrete outcome. When wrong give the actual correction. Otherwise return empty issues.",
+                        Review.model_json_schema())
                     audit.token_limit = min(240, settings.guide_token_limit)
-                    assessment = Review.model_validate_json(review(audit, candidate.model_dump_json(), check) or "")
+                    inputs = json.dumps({"passages": json.loads(payload)["passages"], "draft": candidate.model_dump()})
+                    numerical = re.search(r"\d", candidate.example_input) and re.search(r"\d", candidate.example_result)
+                    verifier = complete if numerical and classify else review
+                    assessment = Review.model_validate_json(verifier(audit, inputs, check) or "")
                     if assessment.issues:
                         checkpoint = PendingReview(draft=candidate, issues=assessment.issues)
                         corrections = checkpoint.revision()
