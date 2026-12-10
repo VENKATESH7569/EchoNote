@@ -150,15 +150,16 @@ class SummarizerService:
                         local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, planner, system, user, check_cancel=check)
                         local_completion.chapter_engine = LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name
-                # The compact local model resolves chapter-to-reference matches. Keep the
-                # selected model for free-form teaching when no reference covers a subject.
+                # Share a compact local model across indexing, batch writing and review.
                 if chosen_preset == LocalLlmPreset.NEMOTRON_BOLT_E4B:
                     planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
                     if planner:
                         local_completion.classify_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, planner, system, user, check_cancel=check)
+                        local_completion.plan_topics = lambda system, user: local_completion.classify_chapter(
+                            system, user, check_cancel)
                         local_completion.chapter_engine = (
-                            f"{spec_name} (writing), {LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name} (indexing)")
+                            f"{spec_name} / {LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name} local teaching pipeline")
                 models = [Path(gguf)]
                 if hasattr(local_completion, "plan_topics") or hasattr(local_completion, "classify_chapter"):
                     models.append(Path(planner))
@@ -243,12 +244,15 @@ class SummarizerService:
                     fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
                     fn.plan_topics.checked_responses = fn.checked_responses
                     fn.plan_topics.local_planner = True
-                    if (len(transcript) >= 24000 and opts.style in
+                    explanation_only_import = source_markdown and set(settings.outputs) == {"explanation"}
+                    if ((len(transcript) >= 24000 or explanation_only_import) and opts.style in
                             (DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
                         from .long_recording import teach_recording
                         indexed = run_offline_5stage_pipeline(corrected, video_mode=is_video, title_hint=title_hint,
                             doc_options=replace(opts, include_source_refs=True), on_stage_progress=emit_stage,
-                            max_topics=min(12, max(8, (len(transcript.split()) + 899) // 900)))
+                            max_topics=(min(8, max(2, (len(transcript.split()) + 199) // 200))
+                                        if len(transcript) < 24000 else
+                                        min(12, max(8, (len(transcript.split()) + 899) // 900))))
                         return teach_recording(indexed, opts, settings, getattr(raw, "chapter_engine", label), raw.timed_chapter,
                                                emit_stage, check_cancel, getattr(fn, "disk_stages", None), transcript=transcript,
                                                classify=getattr(raw, "classify_chapter", None),

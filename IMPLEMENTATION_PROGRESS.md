@@ -97,3 +97,9 @@ The 44:31 class and 1:59:58 fixture went through the Windows notes-import contro
 Hardware timings are specific to this Windows machine. End-user iOS updating requires a signed distribution channel. The existing GitHub IPA is unsigned. Platform packaging and final release verification are separate from local guide benchmarks.
 
 Final pagination regression check: a manual QTextDocument page-size and heading-placement pass dropped PDF text on the longer guides. The export inspector rejected those files. Restored Qt's native pagination while retaining the larger screenshots. Regenerated all three saved analyses through meeting storage. The migration, 44-minute and two-hour PDFs passed the complete manuscript inspection. Final local examples are in the respective build directories ending in release-proof.
+
+## Windows local lesson recovery and transcript panel
+
+Long guide generation indexes reference matches before allocating model time to the remaining chapters. A retry restores an unfinished technical review or its requested corrections from the encrypted local cache. Explanation-only imports use the bounded chapter path. The shared Power Query catalog includes worked examples and Microsoft Learn figures for JSON expansion and directional fill. The Windows transcript list has a themed empty state.
+
+Changed long_recording.py, summarizer.py, query_lessons.json, speaker_widgets.py and test_long_recording.py. The Windows Python suite passed 65 tests with one skip. The empty and populated transcript states passed a Qt smoke test. Release acceptance also requires inspecting the PDFs produced by the original class and previously unseen notes.

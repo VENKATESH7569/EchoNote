@@ -122,3 +122,35 @@ def test_bare_subtopics_cannot_pass_as_teaching():
     from echonote.long_recording import SubtopicLesson
     with pytest.raises(ValidationError):
         SubtopicLesson(name="Grouping", explanation="Grouping")
+
+
+@pytest.mark.parametrize("rejected", [True, False])
+def test_review_checkpoint_resumes_at_the_required_stage(rejected):
+    topic = TopicExplanation("Parcel arrivals", "", "", "", "", source_lines={"1": "Measure parcel arrivals per hour."})
+    def analysis():
+        return MeetingAnalysis("Parcels", "parcels", "", [], [], [], [], [], "local", topic_explanations=[topic])
+
+    class Cache(dict):
+        put = dict.__setitem__
+
+    cache = Cache(seed=True)
+    calls = []
+    def write(prompt, payload, check):
+        calls.append(str(prompt))
+        return json.dumps(dict(title="Parcel arrival rate", definition="Count arrivals per hour.",
+            mechanism="Divide arrivals by elapsed hours.", purpose="Plan counter staffing.",
+            example_input="12 parcels in two hours", example_result="6 parcels per hour",
+            limitation="An average hides peaks.", workflow=["Count arrivals", "Divide by hours"],
+            subtopics=[dict(name="Observation window", explanation="Use the same observation period for both counts.")]))
+
+    settings = SimpleNamespace(guide_token_limit=500, guide_request_limit=2 if rejected else 1, guide_retry_limit=1)
+    first = teach_recording(analysis(), DocGenOptions(), settings, "local", write, lambda _: None, None,
+        cache, review=lambda *args: '{"issues":["Specify the time unit."]}')
+    assert first.unfinished_lessons == [topic.topic]
+    settings.guide_request_limit = 2
+    second = teach_recording(analysis(), DocGenOptions(), settings, "local", write, lambda _: None, None,
+        cache, review=lambda *args: '{"issues":[]}')
+    assert not second.unfinished_lessons
+    assert len(calls) == (2 if rejected else 1)
+    if rejected:
+        assert "Specify the time unit" in calls[-1]

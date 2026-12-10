@@ -174,12 +174,20 @@ class LiveTranscriptView(QListView):
         self.setLayoutMode(QListView.LayoutMode.Batched)
         self.setBatchSize(32)
         self.setSpacing(4)
-        self.setAlternatingRowColors(True)
+        self.setStyleSheet("QListView { background: transparent; color: white; border: none; }")
+        self.viewport().setAutoFillBackground(False)
+        self.empty_label = CaptionLabel("The transcript will appear here when speech is captured.", self.viewport())
+        self.empty_label.setWordWrap(True)
+        self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        layout = QVBoxLayout(self.viewport())
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(self.empty_label)
 
     def set_segments(self, segments, *, show_speakers=True, **_):
         bar = self.verticalScrollBar()
         follow = bar.value() >= bar.maximum() - 1
         self.feed_model.update_rows(segments, show_speakers)
+        self.empty_label.setVisible(not segments)
         if follow:
             self.scrollToBottom()
 

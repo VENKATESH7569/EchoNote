@@ -1,5 +1,44 @@
 [
   {
+    "title": "Fill missing labels down or up in Power Query",
+    "cue": "\\bfill(?:ing)? (?:down|up)\\b",
+    "coverage_cue": "\\bfill(?:ing)? (?:down|up)\\b",
+    "cross_domain": true,
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/fill-values-column", "asset": "media/fill-values-column/date-filled-down.png", "filename": "date-filled-down.png", "caption": "After Fill Down, rows below each date carry the date of their group."},
+    "lesson": {
+      "meaning": "A grouped worksheet often prints a label once and leaves the following rows blank. When the source layout establishes that those rows belong to that group, Fill Down copies the last known label into the nulls below it.",
+      "importance": "Every detail row needs its own group label before filtering or summarizing. Otherwise a total can put the unlabeled detail rows into a separate blank group.",
+      "mechanism": "Fill follows the current row order. Fill Down starts from above and adopts a new label when one appears. Fill Up uses the next non-null value below a gap. Neither operation infers an unknown label from the other columns.",
+      "subtopics": ["Choose a direction. A group heading above its detail rows calls for Fill Down. A footer below them calls for Fill Up.", "Distinguish nulls from text. An empty string can look blank on screen. Inspect its value and convert it to null when it genuinely indicates a missing label."],
+      "steps": ["Verify that the source defines a group and preserve its row order.", "Select the group column and check which blank cells are null.", "Use Transform, Fill, Down for a header or Up for a footer.", "Inspect the rows on both sides of a group change and count the detail rows again."],
+      "example": {"scenario": "Four delivery rows have depot labels North, null, South, null. Each depot appears on the first row of its group.", "steps": ["Retain the four delivery rows in source order.", "Apply Fill Down only to the depot column."], "result": "The four labels become North, North, South, South. The third row starts a new depot. Filling the parcel-weight column the same way would invent weights.", "tables": [{"title": "Filling a header label", "columns": ["Delivery", "Before", "After"], "rows": [["1", "North", "North"], ["2", "null", "North"], ["3", "South", "South"], ["4", "null", "South"]]}]},
+      "diagram": {"kind": "process", "title": "Restore a depot label", "caption": "The current depot changes when the next non-null header appears.", "edges": [["North header", "copy into next gap", "North detail"], ["North detail", "read next header", "South header"], ["South header", "copy into next gap", "South detail"]]},
+      "takeaway": "Fill only when the source layout explains the gap. A genuinely unknown measurement should remain missing."
+    }
+  },
+  {
+    "title": "Expand nested JSON records and lists in Power Query",
+    "cue": "\\bnested (?:information|data|objects?|records?|lists?)\\b|\\bjson (?:files?|objects?|arrays?)\\b",
+    "coverage_cue": "nested (?:information|data|objects?|records?|lists?)|json (?:files?|objects?|arrays?)",
+    "cross_domain": true,
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/connectors/json", "asset": "media/json/sample-json-file.png", "filename": "sample-json-file.png", "caption": "Braces group named fields into a record. Brackets enclose a list of related values."},
+    "lesson": {
+      "meaning": "JSON represents related data inside a parent value. An order can carry one delivery address and a list of several items. To analyze it in Power BI, decide whether one output row should represent an order or an item.",
+      "importance": "The choice changes what you can safely count or sum. After expanding items, an order with three items appears on three rows.",
+      "mechanism": "Power Query reads JSON objects as records and arrays as lists. Expanding a record selects named fields as columns. Expanding a list to new rows repeats the other columns for each element. When an element is itself a record, expand its fields next.",
+      "subtopics": ["Record fields. Expand the address record and select city to put the city beside the order ID on the same row.", "List elements. Expand items to new rows to obtain one row per order line. Retaining the order ID keeps every line linked to its parent.", "Automatic detection. The JSON connector may already have flattened some levels. Inspect Applied Steps and the preview before expanding anything again."],
+      "steps": ["In Power BI Desktop, open Get Data, select JSON and choose the source file.", "Inspect the preview and Applied Steps. Keep the order ID and expand the address record if its city field is still nested.", "Expand the items list to new rows. Expand the resulting item records to expose SKU and quantity.", "Set quantity to a whole number. Compare the line count, distinct order count and total quantity with the source."],
+      "example": {
+        "scenario": "Order O7 has address {\"city\":\"Pune\"} and items [{\"sku\":\"A\",\"qty\":2},{\"sku\":\"B\",\"qty\":3}]. Find units per SKU while retaining the delivery city.",
+        "steps": ["Extract city from the address record.", "Expand the two list elements, then extract sku and qty."],
+        "result": "The result has two item rows, one distinct order and five units. An order-level delivery fee copied to both rows would be counted twice if you summed it here.",
+        "tables": [{"title": "After expansion", "columns": ["Order", "City", "SKU", "Quantity"], "rows": [["O7", "Pune", "A", "2"], ["O7", "Pune", "B", "3"]]}]
+      },
+      "diagram": {"title": "From one order to two item rows", "kind": "process", "caption": "Expanding the address adds a column. Expanding the two-item list changes the row count.", "edges": [["Order O7", "extract city", "One order row"], ["One order row", "expand items", "Two item rows"], ["Two item rows", "extract SKU and quantity", "A: 2, B: 3"]]},
+      "takeaway": "Decide what one row means before expanding a list. Check both the distinct parent count and the child total afterward."
+    }
+  },
+  {
     "cue": "applied steps?",
     "title": "How Applied Steps execute",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/applied-steps", "asset": "media/applied-steps/applied-steps-view.png", "filename": "applied-steps-view.png", "caption": "Select a step to inspect the query result at that point in the transformation."},

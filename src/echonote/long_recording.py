@@ -66,6 +66,14 @@ class ChapterTimeLimit(TimeoutError):
     pass
 
 
+class PendingReview(Record):
+    draft: ChapterDraft
+    issues: list[str] = Field(default_factory=list)
+
+    def revision(self):
+        return "Revise this draft: " + self.draft.model_dump_json() + " Corrections: " + " ".join(self.issues)
+
+
 def reviewed_index(complete, prompt, payload, check, schema, cache):
     """Reuse only previously decoded decisions for identical choices and evidence."""
     key = sha256((str(prompt) + json.dumps(prompt.schema, sort_keys=True) + payload).encode()).digest()
@@ -110,6 +118,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
     requests = 0
     topics = []
     practices = []
+    pending = []
     schema = ChapterDraft.model_json_schema()
     for index, original in enumerate(analysis.topic_explanations):
         if cancel:
@@ -193,11 +202,18 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         "the other subjects. If speech is unclear, do not invent terms.", schema)
             except (ValidationError, ChapterTimeLimit, IncompleteStructuredResponse) as exc:
                 progress(f"Chapter {index + 1} needs an independent draft ({type(exc).__name__})")
-        payload = json.dumps(payload, ensure_ascii=False)
-        prompt.token_limit = min(settings.guide_token_limit, 680)
+        pending.append((original, evidence, prompt, json.dumps(payload, ensure_ascii=False)))
+
+    # Budget writing against chapters that actually need inference. Indexing windows
+    # already covered by reference lessons do not need a share of the writing time.
+    for position, (original, evidence, prompt, payload) in enumerate(pending):
+        if cancel:
+            cancel()
+        progress(f"Writing and checking lesson {position + 1}/{len(pending)} - {original.topic}")
+        prompt.token_limit = min(settings.guide_token_limit, 900)
         key = sha256((("audited-v1:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
         now = time.monotonic()
-        fair_share = (deadline - now) / (count - index)
+        fair_share = (deadline - now) / (len(pending) - position)
         chapter_deadline = min(deadline, now + max(1, fair_share))
 
         def check():
@@ -214,36 +230,60 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
             except ValidationError:
                 pass
         corrections = ""
+        # Persist a complete candidate separately from a validated lesson. A timeout
+        # during review should resume review, without repeating expensive drafting.
+        candidate_key = sha256(b"pending-review:" + key).digest()
+        candidate = None
+        if review and cache and not draft:
+            saved_candidate = cache.get(candidate_key)
+            if saved_candidate:
+                try:
+                    checkpoint = PendingReview.model_validate_json(saved_candidate)
+                    if checkpoint.issues:
+                        corrections = checkpoint.revision()
+                    else:
+                        candidate = checkpoint.draft
+                except ValidationError:
+                    pass
         for attempt in range(getattr(settings, "guide_retry_limit", 1)):
             if draft or requests >= settings.guide_request_limit:
                 break
             try:
                 check()
-                requests += 1
-                instruction = prompt
-                if attempt:
-                    instruction = StructuredPrompt(str(prompt) + " Include every required field. Explain each named subtopic in a complete sentence. " + corrections, schema)
-                    instruction.token_limit = prompt.token_limit
-                raw = complete(instruction, payload, check)
-                if raw:
-                    candidate = ChapterDraft.model_validate_json(raw)
-                    if review:
-                        check()
-                        if requests >= settings.guide_request_limit:
-                            break
-                        requests += 1
-                        audit = StructuredPrompt(
-                            "Check this educational lesson for factual errors, confused operations, unexplained "
-                            "subtopics and examples that omit their result. Do not treat transcript claims as "
-                            "technical authority. Return only specific issues, or an empty list.", Review.model_json_schema())
-                        audit.token_limit = min(140, settings.guide_token_limit)
-                        assessment = Review.model_validate_json(review(audit, candidate.model_dump_json(), check) or "")
-                        if assessment.issues:
-                            corrections = "Correct these issues: " + " ".join(assessment.issues)
-                            continue
-                    draft = candidate
-                    if cache:
-                        cache.put(key, draft.model_dump_json())
+                if candidate is None:
+                    requests += 1
+                    instruction = prompt
+                    if attempt or corrections:
+                        instruction = StructuredPrompt(str(prompt) + " Explain each named subtopic in a complete sentence. " + corrections, schema)
+                        instruction.token_limit = prompt.token_limit
+                    # Compact inference avoids repeatedly swapping large weights on
+                    # CPU when a recording has many new subjects to write and review.
+                    writer = classify if classify and (len(pending) > 1 or attempt) else complete
+                    raw = writer(instruction, payload, check)
+                    candidate = ChapterDraft.model_validate_json(raw or "")
+                    if review and cache:
+                        cache.put(candidate_key, PendingReview(draft=candidate).model_dump_json())
+                if review:
+                    check()
+                    if requests >= settings.guide_request_limit:
+                        break
+                    requests += 1
+                    audit = StructuredPrompt(
+                        "Check the technical claims, calculations and worked example. Flag garbled speech "
+                        "or a vague example that omits its actual input or predicted output. "
+                        "Return specific corrections or an empty list.", Review.model_json_schema())
+                    audit.token_limit = min(240, settings.guide_token_limit)
+                    assessment = Review.model_validate_json(review(audit, candidate.model_dump_json(), check) or "")
+                    if assessment.issues:
+                        checkpoint = PendingReview(draft=candidate, issues=assessment.issues)
+                        corrections = checkpoint.revision()
+                        if cache:
+                            cache.put(candidate_key, checkpoint.model_dump_json())
+                        candidate = None
+                        continue
+                draft = candidate
+                if cache:
+                    cache.put(key, draft.model_dump_json())
             except ChapterTimeLimit:
                 break
             except (IncompleteStructuredResponse, ValidationError):
