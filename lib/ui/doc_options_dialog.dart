@@ -130,7 +130,7 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Include Source References'),
+                    title: const Text('Keep internal source references'),
                     value: opts.includeSourceRefs,
                     onChanged: standard || opts.style == DocxStylePreset.executiveSummary ? null : (v) => setState(
                       () => opts = opts.copyWith(includeSourceRefs: v),

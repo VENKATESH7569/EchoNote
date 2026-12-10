@@ -313,7 +313,7 @@ class ModelsPage(QWidget):
             "Include Glossary", self.ctrl.settings.doc_include_glossary, "doc_include_glossary"
         )
         self.sw_doc_source_refs = _add_doc_switch(
-            "Include Source References", self.ctrl.settings.doc_include_source_refs, "doc_include_source_refs"
+            "Keep internal source references", self.ctrl.settings.doc_include_source_refs, "doc_include_source_refs"
         )
         dc.addWidget(BodyLabel("Public topics to search on Wikimedia Commons", doc_card))
         terms = LineEdit(doc_card)

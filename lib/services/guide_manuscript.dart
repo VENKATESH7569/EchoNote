@@ -123,9 +123,6 @@ Future<List<GuideBlock>> buildManuscript(
         t.keyTakeaway != t.howSpeakerExplained) {
       section('Key takeaway', [t.keyTakeaway]);
     }
-    if (options.includeSourceRefs) {
-      section('Meeting evidence', [t.timestampRange, ...t.meetingFacts]);
-    }
     if (options.includeExercises) {
       section('Review', t.educationalNotes);
     }
@@ -135,7 +132,6 @@ Future<List<GuideBlock>> buildManuscript(
   section('Questions discussed', [for (final q in analysis.qaItems) ...[q.question, q.answer]]);
   section('Recommended practices', analysis.bestPracticesSummary);
   section('Risks and blockers', analysis.risksAndBlockers);
-  if (options.includeSourceRefs) section('Transcript corrections', analysis.sttRepairs);
   section('Decisions', analysis.decisionsMade);
   if (analysis.actionItemEntries.isEmpty) section('Action items', analysis.actionItems);
   table(

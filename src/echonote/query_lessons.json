@@ -464,6 +464,7 @@
   },
   {
     "cue": "\\bappend(?:ing|ed)?\\b",
+    "figure": {"slug": "append-queries", "filename": "append-queries-sample-two-tables-window.png", "caption": "Select the tables to stack in the Append dialog."},
     "title": "Append monthly tables into one sales history",
     "lesson": {
       "meaning": "Append stacks records. Use it when two tables describe the same kind of event and you want a longer history.",
@@ -791,6 +792,7 @@
   },
   {
     "cue": "\\bmerg(?:e|ing|ed)\\b",
+    "figure": {"slug": "merge-queries-overview", "filename": "merge-window-one-column-sample.png", "caption": "Select the corresponding key in each table before choosing the join kind."},
     "title": "Merge orders with a product lookup",
     "lesson": {
       "meaning": "Merge matches records by key so that one table can borrow information from another. The join kind decides which unmatched rows survive.",
@@ -1215,6 +1217,7 @@
     }
   },
   {
+    "figure": {"slug": "data-profiling-tools", "filename": "column-profile.png", "caption": "Inspect the distribution and quality of values in the selected column."},
     "title": "Profile a column before cleaning it",
     "cue": "column profil|data quality|column quality",
     "coverage_cue": "column profil|data quality|column quality",
@@ -1282,6 +1285,7 @@
     }
   },
   {
+    "figure": {"slug": "dealing-with-errors", "filename": "could-not-convert-details.png", "caption": "The error details identify the source value that failed conversion."},
     "title": "Isolate conversion errors for investigation",
     "cue": "\\bkeep errors\\b|\\btype mismatch\\b",
     "coverage_cue": "\\bkeep errors\\b|\\btype mismatch\\b",

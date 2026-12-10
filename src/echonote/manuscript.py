@@ -25,8 +25,6 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     add("h2", "Topics Covered & Visual Explanations")
     for number, topic in enumerate(analysis.topic_explanations, 1):
         entry = f"{number}. {topic.topic}"
-        if options.include_source_refs and topic.timestamp_range:
-            entry += f" ({topic.timestamp_range})"
         paragraph(entry)
     for index, topic in enumerate(analysis.topic_explanations):
         add("h2", f"{index+1}. {topic.topic}")
@@ -77,8 +75,6 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
         section("Technical corrections", topic.technical_corrections)
         if topic.key_takeaway not in (topic.expected_result, topic.how_speaker_explained):
             section("Key takeaway",[topic.key_takeaway])
-        if options.include_source_refs:
-            section("Meeting evidence",[topic.timestamp_range,*topic.meeting_facts])
         if options.include_exercises:
             section("Review",topic.educational_notes)
     section("Learning outcomes", list(dict.fromkeys(analysis.learning_outcomes + analysis.important_points)))
@@ -86,8 +82,6 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     section("Questions discussed", [line for item in analysis.qa_items for line in (item.question, item.answer)])
     section("Recommended practices", analysis.best_practices_summary)
     section("Risks and blockers", analysis.risks_and_blockers)
-    if options.include_source_refs:
-        section("Transcript corrections", analysis.stt_repairs)
     section("Decisions", analysis.decisions_made)
     if not analysis.action_item_entries:
         section("Action items", analysis.action_items)

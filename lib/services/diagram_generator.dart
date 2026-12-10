@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 import '../models/meeting_models.dart';
+import 'query_study.dart' show loadStudyReferences;
 import 'package:crypto/crypto.dart';
 
 class DiagramGenerator {
@@ -981,13 +982,7 @@ ${boxes.toString()}
     }
   }
 
-  static Future<({File file, String relPath, String caption})?> _commonsImage(
-      String term, Directory dir, String meaning) async {
-    final stem = 'commons_${sha256.convert(utf8.encode(term))}';
-    final file = File('${dir.path}/$stem.png');
-    final meta = File('${dir.path}/$stem.txt');
-    final client = http.Client();
-    Future<Uint8List> read(Uri uri, int limit) async {
+  static Future<Uint8List> _readImageResponse(http.Client client, Uri uri, int limit) async {
       final req = http.Request('GET', uri)..followRedirects = false;
       req.headers['User-Agent'] = 'EchoNote/1.0.3 (github.com/VENKATESH7569/EchoNote)';
       final res = await client.send(req).timeout(const Duration(seconds: 5));
@@ -999,6 +994,33 @@ ${boxes.toString()}
       }
       return body.takeBytes();
     }
+
+  static Future<({File file, String relPath, String caption})?> _documentationFigure(
+      Map figure, Directory directory) async {
+    final slug = figure['slug'] as String;
+    final filename = figure['filename'] as String;
+    final image = Uri.https('learn.microsoft.com', '/en-us/power-query/media/$slug/$filename');
+    final page = Uri.https('learn.microsoft.com', '/en-us/power-query/$slug');
+    final file = File('${directory.path}/docs_$filename');
+    final client = http.Client();
+    try {
+      if (!await file.exists() && !await _savePng(await _readImageResponse(client, image, 12000000), file)) {
+        return null;
+      }
+      return (file: file, relPath: 'diagrams/docs_$filename', caption: "${figure['caption']} Source: Microsoft Learn. $page");
+    } on Exception {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<({File file, String relPath, String caption})?> _commonsImage(
+      String term, Directory dir, String meaning) async {
+    final stem = 'commons_${sha256.convert(utf8.encode(term))}';
+    final file = File('${dir.path}/$stem.png');
+    final meta = File('${dir.path}/$stem.txt');
+    final client = http.Client();
     try {
       if (await file.exists() && await meta.exists()) {
         return (file: file, relPath: 'diagrams/$stem.png', caption: '$meaning — ${await meta.readAsString()}');
@@ -1007,7 +1029,7 @@ ${boxes.toString()}
         'action':'query','format':'json','generator':'search','gsrsearch':term,
         'gsrnamespace':'6','gsrlimit':'4','prop':'imageinfo','iiprop':'url|extmetadata','iiurlwidth':'960',
       });
-      final data = jsonDecode(utf8.decode(await read(query, 200000)));
+      final data = jsonDecode(utf8.decode(await _readImageResponse(client, query, 200000)));
       final pages = (data['query']?['pages'] as Map?)?.values.toList() ?? [];
       pages.sort((a,b) => ((a['index'] as int?) ?? 999).compareTo((b['index'] as int?) ?? 999));
       final words = RegExp(r'[\p{L}\p{N}]+', unicode: true);
@@ -1025,7 +1047,7 @@ ${boxes.toString()}
         final uri = Uri.tryParse(info['thumburl'] ?? '');
         if (uri == null || uri.scheme != 'https' || uri.authority != 'upload.wikimedia.org') continue;
         try {
-          final bytes = await read(uri, 5000000);
+          final bytes = await _readImageResponse(client, uri, 5000000);
           if (!await _savePng(bytes, file)) continue;
         } on Exception {
           continue;
@@ -1069,6 +1091,8 @@ ${boxes.toString()}
     final used = <String>{};
     var localRequests = 0;
     final referenceTime = Stopwatch()..start();
+    final figures = {for (final row in await loadStudyReferences())
+      if (row['figure'] is Map) row['title'] as String: row['figure'] as Map};
     final items = topics;
     final out = <({File file, String relPath, String caption})>[];
     for (var i = 0; i < items.length; i++) {
@@ -1090,6 +1114,18 @@ ${boxes.toString()}
           } else {
             onProgress?.call('No reusable image found for $term. Checking local diagrams.');
           }
+        }
+      }
+      final figure = figures[te.topic];
+      if (figure != null && !(supplemental?.containsKey(i) ?? false) &&
+          referenceTime.elapsed < const Duration(seconds: 105)) {
+        final ref = await _documentationFigure(figure, diagDir);
+        if (ref != null) {
+          if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+            out.add(ref);
+            continue;
+          }
+          supplemental[i] = ref;
         }
       }
       if (!(supplemental?.containsKey(i) ?? false) && localRequests < 8 &&

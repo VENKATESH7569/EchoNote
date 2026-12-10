@@ -93,7 +93,7 @@ class DocOptionsDialog(QDialog):
         self.sw_code = _add_toggle("Include Code Examples (when relevant)", opts.include_code)
         self.sw_exercises = _add_toggle("Include Practice Exercises", opts.include_exercises)
         self.sw_glossary = _add_toggle("Include Glossary", opts.include_glossary)
-        self.sw_source_refs = _add_toggle("Include Source References", opts.include_source_refs)
+        self.sw_source_refs = _add_toggle("Keep internal source references", opts.include_source_refs)
 
         self.preset_hint = CaptionLabel("", self)
         self.preset_hint.setWordWrap(True)
@@ -135,7 +135,7 @@ class DocOptionsDialog(QDialog):
             )
         else:
             self.preset_hint.setText(
-                "Examples are labeled as illustrative. Source references point back to the class notes."
+                "Examples are labeled as illustrative. Internal references link the analysis to the full notes."
             )
 
     def selected_options(self) -> DocGenOptions:

@@ -14,8 +14,9 @@ import subprocess
 import time
 from tempfile import TemporaryDirectory
 from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
@@ -104,11 +105,45 @@ def _native_illustration(prompt, path, check_cancel):
     return True
 
 
+# Public documentation pages and figure identifiers. Only these fixed paths leave the device.
+def _product_figures():
+    from .query_study import _catalog
+    return {entry["title"]: entry["figure"] for entry in _catalog() if "figure" in entry}
+
+
+class _FigureParser(HTMLParser):
+    def __init__(self, filename):
+        super().__init__()
+        self.filename = filename
+        self.src = None
+
+    def handle_starttag(self, tag, attrs):
+        src = dict(attrs).get("src") or ""
+        if tag == "img" and urlparse(src).path.rsplit("/", 1)[-1] == self.filename:
+            self.src = src
+
+
+def _product_figure(entry, path):
+    page = "https://learn.microsoft.com/en-us/power-query/" + entry["slug"]
+    html = _body(requests.get(page, stream=True, timeout=(3, 6), allow_redirects=False), 1_000_000)
+    parser = _FigureParser(entry["filename"])
+    parser.feed(html.decode("utf8"))
+    if not parser.src:
+        raise ValueError("Figure is unavailable on the documentation page")
+    url = urljoin(page, parser.src)
+    if not url.startswith("https://learn.microsoft.com/en-us/power-query/media/"):
+        raise ValueError("Unexpected documentation image location")
+    _image(_body(requests.get(url, stream=True, timeout=(3, 6), allow_redirects=False), 12_000_000), path)
+    return f"{entry['caption']} Source: Microsoft Learn. {page}"
+
+
 def _retrieve(entry, base, path, check_cancel=None):
     kind = entry["kind"]
     caption = entry["caption"].strip()
     if not caption:
         raise ValueError("A teaching caption is required")
+    if kind == "product_figure":
+        return _product_figure(entry, path)
     if kind == "screenshot":
         file = base / entry["path"]
         if file.stat().st_size > 12_000_000:
@@ -171,8 +206,9 @@ def _retrieve(entry, base, path, check_cancel=None):
 
 
 def configured_visuals(topics, directory, progress, config=None, public_terms=""):
+    product_figures = _product_figures()
     config = config or os.environ.get("ECHONOTE_VISUAL_MANIFEST")
-    if not config and not public_terms and not any(t.illustration_brief for t in topics):
+    if not config and not public_terms and not any(t.illustration_brief or t.topic in product_figures for t in topics):
         return {}
     manifest = Path(config) if config else None
     entries = {}
@@ -206,6 +242,8 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
             if term:
                 used.add(term)
                 entry = {"kind": "commons", "public_query": term, "caption": topic.simple_meaning}
+            elif topic.topic in product_figures:
+                entry = dict(kind="product_figure", **product_figures[topic.topic])
             elif local_available and topic.illustration_brief.strip():
                 entry = {"kind": "local_illustration", "prompt": topic.illustration_brief, "caption": topic.simple_meaning}
             else:

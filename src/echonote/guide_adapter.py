@@ -39,9 +39,8 @@ def transcript_for_lessons(source):
     return source
 
 
-def reviewed_analysis(source, options, engine, complete, progress):
-    source = transcript_for_lessons(source)
-    prefs = GuideOptions(
+def guide_preferences(options):
+    return GuideOptions(
         DOCX_STYLE_LABELS[options.style],
         options.depth.value.title(),
         options.include_diagrams,
@@ -51,8 +50,17 @@ def reviewed_analysis(source, options, engine, complete, progress):
         options.include_glossary,
         options.include_source_refs,
     )
+
+
+def reviewed_analysis(source, options, engine, complete, progress):
+    source = transcript_for_lessons(source)
+    prefs = guide_preferences(options)
     guide = build_guide(source, prefs, complete, progress,
                         parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")))
+    return map_validated_guide(guide, options, prefs, engine)
+
+
+def map_validated_guide(guide, options, prefs, engine):
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):
         visual = DiagramSpec(diagram_type="none")

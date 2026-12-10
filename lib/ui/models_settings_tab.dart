@@ -551,7 +551,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Include Source References'),
+                  title: const Text('Keep internal source references'),
                   value: s.docIncludeSourceRefs,
                   onChanged: (v) =>
                       c.updateSettings(s.copyWith(docIncludeSourceRefs: v)),

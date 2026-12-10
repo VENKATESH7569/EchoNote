@@ -144,3 +144,41 @@ def test_pdf_inspector_detects_lost_text_under_intact_headings(tmp_path):
     render_pdf(pdf, "Sandstone", blocks)
     inspect_exports(pdf, word, blocks)
 
+
+def test_learning_manuscript_excludes_internal_evidence_even_when_enabled():
+    from echonote.manuscript import build_manuscript
+    from echonote.models import DocGenOptions, MeetingAnalysis
+    topic = TopicExplanation("Sorting", "05:15 - 31:07", "Arrange rows.", "Compare keys.", "A, B",
+                             meeting_facts=["[05:28] A private transcript line"])
+    analysis = MeetingAnalysis("Class", "class", "", [], [], [], [], [], "local",
+                               topic_explanations=[topic], stt_repairs=["Private correction"])
+    content = repr(build_manuscript("Class", "", analysis, [], DocGenOptions(include_source_refs=True)))
+    assert all(value not in content for value in ("Meeting evidence", "05:15", "Private correction", "05:28"))
+    assert "Compare keys." in content
+
+
+def test_product_figure_requests_are_fixed_and_private_text_stays_local(tmp_path, monkeypatch):
+    from echonote import visual_sources
+    topic = TopicExplanation("Merge orders with a product lookup", "", "Private example", "", "")
+    requests = []
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def raise_for_status(self):
+            pass
+        def iter_content(self, _):
+            yield self.payload
+    def get(url, **kwargs):
+        requests.append(url)
+        if url.endswith(".png"):
+            return Response(b"image")
+        return Response(b'<img src="media/merge-queries-overview/merge-window-one-column-sample.png">')
+    monkeypatch.setattr(visual_sources.requests,"get",get)
+    monkeypatch.setattr(visual_sources,"_image",lambda raw,path: path.write_bytes(raw))
+    result = configured_visuals([topic],tmp_path,None)
+    assert len(requests) == 2 and all("Private" not in url for url in requests)
+    assert result[0][0].read_bytes() == b"image" and "Microsoft Learn" in result[0][2]
