@@ -581,6 +581,7 @@ def generate_topic_visuals(
     illustrate_steps: bool = False,
     supplemental: dict | None = None,
     visual_manifest: str = "",
+    visual_deadline: float | None = None,
     public_image_terms: str = "",
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
@@ -624,8 +625,8 @@ def generate_topic_visuals(
 
         results.append((primary_path, primary_rel, caption))
     from .visual_sources import configured_visuals
-    for index, reference in configured_visuals(topics, diag_dir, on_progress, visual_manifest, public_image_terms).items():
-        if supplemental is not None and topics[index].diagram_spec and results[index][0].is_file():
+    for index, reference in configured_visuals(topics, diag_dir, on_progress, visual_manifest, public_image_terms, deadline=visual_deadline).items():
+        if supplemental is not None and results[index][0].is_file():
             supplemental[index] = reference
         else:
             results[index] = reference

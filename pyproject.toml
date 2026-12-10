@@ -34,7 +34,7 @@ echonote = "echonote.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-echonote = ["query_lessons.json"]
+echonote = ["query_lessons.json", "modeling_lessons.json", "public_image_topics.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

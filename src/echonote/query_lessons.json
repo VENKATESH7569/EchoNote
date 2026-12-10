@@ -2,6 +2,7 @@
   {
     "cue": "applied steps?",
     "title": "How Applied Steps execute",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/applied-steps", "asset": "media/applied-steps/applied-steps-view.png", "filename": "applied-steps-view.png", "caption": "Select a step to inspect the query result at that point in the transformation."},
     "lesson": {
       "meaning": "A query is a recipe for turning a source into a table. Each Applied Step gives a name to an intermediate result.",
       "importance": "The filter keeps the 125 sale. An edit to the conversion step changes what the filter receives.",
@@ -67,6 +68,7 @@
   {
     "cue": "pivot tables?|excel v\\s*loo|vlookup",
     "title": "Excel skills that support this work",
+    "figure": {"page": "https://support.microsoft.com/en-us/excel/functions/vlookup-function", "asset": "../media/excel-3-vlookup.png", "filename": "excel-3-vlookup.png", "caption": "This worksheet combines a lookup with IF. Check the returned value before applying the condition."},
     "lesson": {
       "subtopics": ["Use IF to classify an individual value, a conditional aggregate to total qualifying rows, and a pivot table to summarize by several fields."],
       "meaning": "Lookups, summaries and duplicate checks answer different questions about a table.",
@@ -115,6 +117,7 @@
   {
     "cue": "count if|countif|multiple condition",
     "title": "Calculate a conditional total in Excel",
+    "figure": {"page": "https://support.microsoft.com/en-us/excel/sum-values-based-on-multiple-conditions", "asset": "media/xl-15-sumifs-data.jpg", "filename": "xl-15-sumifs-data.jpg", "caption": "Each worksheet row supplies both the condition fields and a number to include when its conditions match."},
     "lesson": {
       "meaning": "A conditional aggregation includes only rows that pass a test. COUNTIF counts qualifying cells. SUMIFS adds values for rows meeting all its criteria.",
       "importance": "North appears twice, so COUNTIF gives 2. Its amounts are 30 and 45, so the conditional sum is 75.",
@@ -158,6 +161,7 @@
   {
     "cue": "horizontal growth|vertical growth|growing horizontally",
     "title": "When data grows down or across",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/unpivot-column", "asset": "media/unpivot-column/unpivot-initial-table.png", "filename": "unpivot-initial-table.png", "caption": "Repeated period columns make a table wider. Unpivot can turn the period labels into values in one attribute column."},
     "lesson": {
       "meaning": "A new sale usually creates a row. A new attribute, such as currency, usually creates a column.",
       "importance": "The total is 200. A month filter can now select either period.",
@@ -198,6 +202,7 @@
   {
     "cue": "redundancy|store.*multiple tables|single table.*multiple tables",
     "title": "Why separate orders from locations",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand", "asset": "media/desktop-relationships-understand/model-diagram-star-schema.png", "filename": "model-diagram-star-schema.png", "caption": "Dimension tables hold descriptive attributes and connect to the central fact table."},
     "lesson": {
       "meaning": "Several orders may belong to one city. Copying the city's descriptive details onto every order stores the same fact many times.",
       "importance": "Two valid orders survive. Other reports can reuse the same location definition.",
@@ -262,6 +267,7 @@
   {
     "cue": "not a duplicate|remove.*duplicate|not duplicated",
     "title": "Repetition versus duplicate records",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/working-with-duplicates", "asset": "media/working-with-duplicates/table-row-duplicates.png", "filename": "table-row-duplicates.png", "caption": "Before removing a row, decide which fields identify a repeated record and which identify a separate event."},
     "lesson": {
       "meaning": "A repeated value is often expected. A duplicate repeats a record at the level of detail the table promises.",
       "importance": "The final row repeats line 2. Removing duplicates on Order alone would also erase a legitimate sale.",
@@ -309,6 +315,7 @@
   {
     "cue": "storage size|cloud storage|can reuse this table",
     "title": "Reuse a lookup across reports",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand", "asset": "media/desktop-relationships-understand/model-diagram-cross-filter-direction.png", "filename": "model-diagram-cross-filter-direction.png", "caption": "The arrow indicates how a filter travels from a lookup table to its related records."},
     "lesson": {
       "meaning": "A shared lookup gives several reports one place to read the same descriptive fact. It can also reduce repeated text, although physical savings depend on encoding and compression.",
       "importance": "The lookup has 99% fewer descriptive records than a 1,000-row copy. The model still contains all 1,000 transactions.",
@@ -356,6 +363,7 @@
   {
     "cue": "normalization|denormalization",
     "title": "Normalization and denormalization",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationship-view", "asset": "media/desktop-relationship-view/model-view-03.png", "filename": "model-view-03.png", "caption": "Model view makes separate tables and their relationships visible. Check the keys after separating descriptive fields."},
     "lesson": {
       "meaning": "Normalization places facts about different entities in related tables. Denormalization combines selected facts for a particular reading or reporting task.",
       "importance": "A reporting view may repeat the name twice. That repetition represents two enrollments.",
@@ -421,6 +429,7 @@
   {
     "cue": "metadata",
     "title": "How schema affects a combination",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/append-queries", "asset": "media/append-queries/append-queries-sample-two-tables-output.png", "filename": "append-queries-sample-two-tables-output.png", "caption": "Inspect the appended columns. A field missing from one input produces nulls for those rows."},
     "lesson": {
       "meaning": "A schema describes fields and their types. Columns that look alike can still measure different things.",
       "importance": "Rename Revenue to Sales first if both genuinely mean the same thing. A missing value is different from a sale of zero.",
@@ -533,6 +542,7 @@
   {
     "cue": "disable the load|disable.*loading|hiding.*table|hide.*table",
     "title": "Disable load or hide a table",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/queries-pane", "asset": "media/queries-pane/queries-pane-context-menu-on-query-desktop.png", "filename": "queries-pane-context-menu-on-query-desktop.png", "caption": "Use the query context menu to manage loading. A staging query can continue to supply dependent queries."},
     "lesson": {
       "meaning": "A staging query can feed another query without becoming a separate table in the model. Hiding a loaded table only changes its visibility to report authors.",
       "importance": "Deleting a staging query can break Sales History. Disabling its load keeps the transformation dependency available.",
@@ -581,6 +591,7 @@
   {
     "cue": "dependen[ct]|dependent on",
     "title": "Trace query dependencies before deleting a source",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/guidance/power-query-referenced-queries", "asset": "media/power-query-referenced-queries/query-dependencies-web-service.png", "filename": "query-dependencies-web-service.png", "caption": "Follow each outgoing dependency before changing or deleting an upstream query."},
     "lesson": {
       "meaning": "A query can reference the result of another query. The final table can depend on inputs that never appear in the report.",
       "importance": "Check the dependency graph and preview the final query before applying changes.",
@@ -638,6 +649,7 @@
   {
     "cue": "folder connection|files in a folder",
     "title": "Combine recurring files from a folder",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/combine-files-overview", "asset": "media/combine-files-overview/combine-files-overview-file-system-view.png", "filename": "combine-files-overview-file-system-view.png", "caption": "The folder listing is the starting point. Filter the input files before applying a shared transformation."},
     "lesson": {
       "meaning": "A folder connection discovers files at refresh time. A reusable transformation converts each selected file to the same row structure.",
       "importance": "The combined table contains six orders. Adding a fourth compatible file contributes its rows on the next refresh.",
@@ -703,6 +715,7 @@
   {
     "cue": "sample (?:file|data)|transform sample",
     "title": "What the sample file controls",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/combine-files-overview", "asset": "media/combine-files-overview/combine-files-dialog.png", "filename": "combine-files-dialog.png", "caption": "The sample-file selection establishes the extraction pattern that will be applied to the remaining files."},
     "lesson": {
       "meaning": "The sample file demonstrates how to read one input. Generated helper queries turn that recipe into a function and invoke it for each file.",
       "importance": "Every compatible file goes through the same steps. Check a second file to catch assumptions peculiar to the sample.",
@@ -751,6 +764,7 @@
   {
     "cue": "vlookup|v\\s*loo|exact match.{0,20}excel",
     "title": "Exact-match lookup and its limits",
+    "figure": {"page": "https://support.microsoft.com/en-us/excel/functions/vlookup-function", "asset": "../media/excel-2-vlookup.png", "filename": "excel-2-vlookup.png", "caption": "FALSE requests an exact key match. The return column is counted from the left edge of the lookup range."},
     "lesson": {
       "meaning": "A lookup uses a known key to retrieve a related value. Traditional VLOOKUP searches the first column of its selected range and returns a value to the right.",
       "importance": "If P2 occurs twice, the order of the lookup rows matters. Check key uniqueness before treating the result as a single product.",
@@ -856,6 +870,7 @@
   {
     "cue": "common column|index column",
     "title": "Choose a meaningful key, including composite keys",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/merge-queries-overview", "asset": "media/merge-queries-overview/merge-window-multiple-columns-sample.png", "filename": "merge-window-multiple-columns-sample.png", "caption": "Select the matching columns in the same order on both sides to form a composite key."},
     "lesson": {
       "subtopics": ["An index column numbers the current row order. Sorting or inserting rows before the index step can assign different numbers on refresh. Match stable business identifiers or maintained surrogate keys instead."],
       "meaning": "A match is meaningful only when the selected values identify the same entity on both sides. Row positions change when files are sorted or filtered.",
@@ -900,6 +915,7 @@
   {
     "cue": "anti.?left|left anti|anti.?right|right anti|inner join",
     "title": "Six join kinds with the same two inputs",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/merge-queries-overview", "asset": "media/merge-queries-overview/merge-window.png", "filename": "merge-window.png", "caption": "The join kind controls which matched or unmatched rows survive. Predict the output before expanding the nested table."},
     "lesson": {
       "meaning": "Join kinds answer two questions. Which side must survive, and are you looking for matches or exceptions?",
       "importance": "Inner keeps the matched pair. Full outer preserves all three keys. The two anti joins answer opposite exception questions.",
@@ -1040,6 +1056,7 @@
   {
     "cue": "similar to sql|sql joint|sql join",
     "title": "Translate a Power Query merge into SQL",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/query-folding-basics", "asset": "media/query-folding-basics/diagram-2.png", "filename": "diagram-2.png", "caption": "When the connector can translate a transformation, some work can run at the source. Verify the actual query plan before assuming a merge folds."},
     "lesson": {
       "meaning": "Power Query calls the operation a merge. In SQL the corresponding operation is a join. Both use a matching condition and a rule for keeping rows.",
       "importance": "An unknown product produces a null name in either output. Compare counts after expansion to detect multiple lookup matches.",
@@ -1087,6 +1104,7 @@
   },
   {
     "title": "Why refresh leaves the source intact",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/query-folding-basics", "asset": "media/query-folding-basics/applied-steps-section.png", "filename": "applied-steps-section.png", "caption": "The applied steps describe the result to produce at refresh while the external source remains the input."},
     "cue": "\\bwrite[ -]?back\\b",
     "coverage_cue": "\\bwrite[ -]?back\\b",
     "lesson": {
@@ -1155,6 +1173,7 @@
   },
   {
     "title": "Edit a query in the Advanced Editor",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-query-overview", "asset": "media/desktop-query-overview/query-overview-advanced-editor.png", "filename": "query-overview-advanced-editor.png", "caption": "Advanced Editor shows the M expression, including the named steps and the result returned."},
     "cue": "\\badvanced editor\\b",
     "coverage_cue": "\\badvanced editor\\b",
     "lesson": {
@@ -1363,6 +1382,7 @@
   },
   {
     "title": "Sort rows with a tie-breaker",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/sort-columns", "asset": "media/sort-columns/multi-column-sort.png", "filename": "multi-column-sort.png", "caption": "A second sort field determines the order among rows tied on the first field."},
     "cue": "\\bsorting\\b|\\bsort the rows\\b",
     "coverage_cue": "\\bsorting\\b|\\bsort the rows\\b",
     "lesson": {
@@ -1426,6 +1446,7 @@
   },
   {
     "title": "Split a delimited field into rows",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/split-columns-delimiter", "asset": "media/split-columns-delimiter/into-rows-split-column-window.png", "filename": "into-rows-split-column-window.png", "caption": "Choose rows in the advanced split options when each delimited value should become a separate record."},
     "cue": "split.{0,35}(?:delimiter|into rows)|by delimiter",
     "coverage_cue": "split.{0,35}(?:delimiter|into rows)|by delimiter",
     "lesson": {
@@ -1497,6 +1518,7 @@
   },
   {
     "title": "Group rows and compute an aggregate",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/group-by", "asset": "media/group-by/add-aggregated-column-window.png", "filename": "add-aggregated-column-window.png", "caption": "The grouping columns define one output row per group. The chosen aggregation computes a result for that group."},
     "cue": "\\bgroup by\\b|\\bgrouping column",
     "coverage_cue": "\\bgroup by\\b|\\bgrouping column",
     "lesson": {
@@ -1568,6 +1590,7 @@
   },
   {
     "title": "Duplicate a query, reference it, or remove duplicate rows",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/queries-pane", "asset": "media/queries-pane/queries-pane-on-query-reference.png", "filename": "queries-pane-on-query-reference.png", "caption": "Reference creates a dependent query. Removing duplicate records is a separate operation on rows."},
     "cue": "duplicate.{0,65}reference|reference.{0,60}duplicate|duplicate (?:a |the )?query",
     "coverage_cue": "duplicate.{0,65}reference|reference.{0,60}duplicate|duplicate (?:a |the )?query",
     "lesson": {
@@ -1635,6 +1658,7 @@
   },
   {
     "title": "Interpret a text date using its source locale",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/data-types", "asset": "media/data-types/change-column-type-locale.png", "filename": "change-column-type-locale.png", "caption": "Choose the data type and the culture of the original date text before converting it."},
     "cue": "date format|(?:local|locale) settings|using locale|month comes? first",
     "coverage_cue": "date format|(?:local|locale) settings|using locale|month comes? first",
     "lesson": {
@@ -1701,8 +1725,15 @@
   },
   {
     "title": "Move an existing query to a different source",
-    "cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source",
-    "coverage_cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source",
+    "cross_domain": true,
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-data-sources",
+      "asset": "media/desktop-data-sources/data-sources-01.png",
+      "filename": "data-sources-01.png",
+      "caption": "Use Get data to select the connector for the replacement system, then verify that it supplies the columns required by the existing query."
+    },
+    "cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source|change the source|csv.{0,35}(?:instead|but in a) sql",
+    "coverage_cue": "source (?:is )?migrated|source chang(?:ed|es) to|(?:connect|connecting) to (?:the )?sql source|change the source|csv.{0,35}(?:instead|but in a) sql",
     "lesson": {
       "subtopics": ["Copying the M expression or sharing a report carries transformation logic. Exporting only the resulting table carries its values. A new user must supply their own permitted connection."],
       "meaning": "A transformation chain can be reused when the new connection supplies the columns and types that its later steps expect.",
@@ -1769,6 +1800,7 @@
   },
   {
     "title": "Choose a model relationship or a merge",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand", "asset": "media/desktop-relationships-understand/model-diagram-cardinality.png", "filename": "model-diagram-cardinality.png", "caption": "Relationship endpoints indicate cardinality. A model relationship can filter between separate tables without expanding a merge."},
     "cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
     "coverage_cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
     "lesson": {
@@ -1836,6 +1868,7 @@
   },
   {
     "title": "Read an M function call and check query folding",
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/query-folding-basics", "asset": "media/query-folding-basics/m-script-applied-steps.png", "filename": "m-script-applied-steps.png", "caption": "Read the function arguments and inspect the input step. Whether the operation folds depends on the source and connector."},
     "cue": "query folding|lightweight transformations|power query function name|m code generated",
     "coverage_cue": "query folding|lightweight transformations|power query function name|m code generated",
     "lesson": {

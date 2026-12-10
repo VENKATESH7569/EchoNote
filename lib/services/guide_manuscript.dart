@@ -132,14 +132,6 @@ Future<List<GuideBlock>> buildManuscript(
   section('Questions discussed', [for (final q in analysis.qaItems) ...[q.question, q.answer]]);
   section('Recommended practices', analysis.bestPracticesSummary);
   section('Risks and blockers', analysis.risksAndBlockers);
-  section('Decisions', analysis.decisionsMade);
-  if (analysis.actionItemEntries.isEmpty) section('Action items', analysis.actionItems);
-  table(
-    ['Action', 'Owner', 'Deadline'],
-    [
-      for (final a in analysis.actionItemEntries) [a.task, a.owner, a.deadline],
-    ],
-  );
   if (options.includeExercises) {
     section('Practice exercises', analysis.practiceExercises);
   }

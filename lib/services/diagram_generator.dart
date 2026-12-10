@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 import '../models/meeting_models.dart';
-import 'query_study.dart' show loadStudyReferences;
+import 'query_study.dart' show loadStudyReferences, loadPublicImageTopics, publicImageTopic;
 import 'package:crypto/crypto.dart';
 
 class DiagramGenerator {
@@ -938,7 +938,7 @@ ${boxes.toString()}
         try {
           final desc = await ui.ImageDescriptor.encoded(buffer);
           try {
-            if (math.min(desc.width,desc.height)<160 || desc.width*desc.height>16000000) return false;
+            if (math.min(desc.width,desc.height)<80 || math.max(desc.width,desc.height)<200 || desc.width*desc.height>16000000) return false;
             final codec = await desc.instantiateCodec();
             try {
               final img = (await codec.getNextFrame()).image;
@@ -997,17 +997,24 @@ ${boxes.toString()}
 
   static Future<({File file, String relPath, String caption})?> _documentationFigure(
       Map figure, Directory directory) async {
-    final slug = figure['slug'] as String;
     final filename = figure['filename'] as String;
-    final image = Uri.https('learn.microsoft.com', '/en-us/power-query/media/$slug/$filename');
-    final page = Uri.https('learn.microsoft.com', '/en-us/power-query/$slug');
+    final slug = figure['slug'];
+    final page = figure['page'] is String ? Uri.parse(figure['page'] as String)
+        : Uri.https('learn.microsoft.com', '/en-us/power-query/$slug');
+    final image = page.resolve(figure['asset'] as String? ?? 'media/$slug/$filename');
+    const publishers = {'learn.microsoft.com':'Microsoft Learn', 'help.tableau.com':'Tableau Help',
+      'code.visualstudio.com':'Visual Studio Code documentation', 'support.microsoft.com':'Microsoft Support'};
+    if (page.scheme != 'https' || !publishers.containsKey(page.host) ||
+        image.origin != page.origin) {
+      return null;
+    }
     final file = File('${directory.path}/docs_$filename');
     final client = http.Client();
     try {
       if (!await file.exists() && !await _savePng(await _readImageResponse(client, image, 12000000), file)) {
         return null;
       }
-      return (file: file, relPath: 'diagrams/docs_$filename', caption: "${figure['caption']} Source: Microsoft Learn. $page");
+      return (file: file, relPath: 'diagrams/docs_$filename', caption: "${figure['caption']} Source: ${publishers[page.host]}. $page");
     } on Exception {
       return null;
     } finally {
@@ -1093,20 +1100,25 @@ ${boxes.toString()}
     final referenceTime = Stopwatch()..start();
     final figures = {for (final row in await loadStudyReferences())
       if (row['figure'] is Map) row['title'] as String: row['figure'] as Map};
+    final vocabulary = await loadPublicImageTopics();
     final items = topics;
     final out = <({File file, String relPath, String caption})>[];
     for (var i = 0; i < items.length; i++) {
       var te = items[i];
       final idx = i + 1;
+      final hasWorkflow = (te.diagramSpec != null && te.diagramSpec!.diagramType != 'none') ||
+          (illustrateSteps && te.workflowSteps.length >= 2);
       if (used.length < 8 && referenceTime.elapsed < const Duration(seconds: 105)) {
         final matched = terms.where((term) => !used.contains(term) &&
             RegExp('(?:^|[^\\w])${RegExp.escape(term)}(?:\$|[^\\w])',caseSensitive:false).hasMatch(te.topic));
-        if (matched.isNotEmpty) {
-          final term = matched.first;
+        final candidate = matched.isNotEmpty ? matched.first
+            : figures.containsKey(te.topic) ? null : publicImageTopic(te.topic, vocabulary);
+        if (candidate != null && !used.contains(candidate)) {
+          final term = candidate;
           used.add(term);
           final ref = await _commonsImage(term,diagDir,te.simpleMeaning);
           if (ref != null) {
-            if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+            if (supplemental == null || !hasWorkflow) {
               out.add(ref);
               continue;
             }
@@ -1121,7 +1133,7 @@ ${boxes.toString()}
           referenceTime.elapsed < const Duration(seconds: 105)) {
         final ref = await _documentationFigure(figure, diagDir);
         if (ref != null) {
-          if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+          if (supplemental == null || !hasWorkflow) {
             out.add(ref);
             continue;
           }
@@ -1135,7 +1147,7 @@ ${boxes.toString()}
           final file = await _localIllustration(te.illustrationBrief,diagDir);
           if (file != null) {
             final ref = (file:file, relPath:'diagrams/${file.uri.pathSegments.last}', caption:'${te.simpleMeaning} — Locally generated illustration');
-            if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+            if (supplemental == null || !hasWorkflow) {
               out.add(ref);
               continue;
             }

@@ -18,6 +18,28 @@ def _catalog():
     return json.loads(Path(__file__).with_name("query_lessons.json").read_text(encoding="utf8"))
 
 
+@lru_cache(maxsize=1)
+def modeling_catalog():
+    return json.loads(Path(__file__).with_name("modeling_lessons.json").read_text(encoding="utf8"))
+
+
+def modeling_lessons(passage):
+    """Retrieve grounded modeling lessons only for a relevant technical discussion."""
+    if not re.search(r"\b(?:tableau|power\s*bi|verti\s*paq)\b", passage, re.I):
+        return []
+    selected = []
+    migration = [entry for entry in _catalog() if entry.get("cross_domain")]
+    for entry in modeling_catalog() + migration:
+        cue = re.compile(entry["cue"], re.I)
+        turns = [line for line in passage.splitlines() if cue.search(line)]
+        if not turns:
+            continue
+        clock = re.search(r"\[([\d:]+)\]", turns[0])
+        selected.append((Subject(title=entry["title"], sections=[1], source_clock=clock[1] if clock else ""),
+                         Lesson.model_validate(entry["lesson"])))
+    return selected
+
+
 def combination_lessons(passage):
     if not is_combination_class(passage):
         return []

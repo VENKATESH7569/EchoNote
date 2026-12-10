@@ -16,7 +16,7 @@ def test_incomplete_response_preserves_index_and_marks_unfinished_lesson():
     answers = iter([json.dumps(dict(title="Numeric sort", definition="Orders numbers by magnitude.",
                     mechanism="Compare pairs to place smaller values first.", example_input="3, 1, 2",
                     example_result="1, 2, 3", limitation="Text uses a different order.",
-                    subtopics=["Numeric comparison uses magnitude."], workflow=["Compare numeric values","Place in ascending order"])), '{"incomplete"'])
+                    purpose="Find the lowest and highest values.", subtopics=[dict(name="Magnitude", explanation="Compare each pair by its numeric value.")], workflow=["Compare numeric values","Place in ascending order"])), '{"incomplete"'])
     settings = SimpleNamespace(guide_token_limit=400, guide_request_limit=5)
     actual = teach_recording(analysis, DocGenOptions(), settings, "Local test", lambda *args: next(answers),
                              lambda _: None, None, None)
@@ -52,7 +52,7 @@ def test_invalid_draft_retries_within_request_limit():
             return "{}"
         return json.dumps(dict(title="Sorting", definition="Arrange values in order.", mechanism="Compare values.",
                                example_input="9, 2", example_result="2, 9", limitation="Order depends on type.",
-                               workflow=["Compare values", "Order values"], subtopics=["Ascending order."]))
+                               workflow=["Compare values", "Order values"], purpose="Rank values.", subtopics=[dict(name="Ascending order", explanation="Place smaller values before larger values.")]))
 
     actual = teach_recording(analysis, options, settings, "Local test", complete, lambda _: None, None, None)
     assert len(prompts) == 2 and prompts[0] != prompts[1]
@@ -102,6 +102,23 @@ def test_model_indexes_supported_subjects_and_teaches_uncovered_subject():
         return json.dumps(dict(title="Rejected order rate", definition="Share of orders rejected.",
                          mechanism="Divide rejected orders by all submitted orders.", example_input="2 of 8",
                          example_result="25 percent", limitation="Count each order once.",
-                         subtopics=["Use a common denominator."], workflow=["Count orders","Divide counts"]))
+                         purpose="Track error rates.", subtopics=[dict(name="Denominator", explanation="Use all submitted orders as the denominator.")], workflow=["Count orders","Divide counts"]))
     got = teach_recording(analysis(), DocGenOptions(), settings, "local", extra, lambda _:None, None, None)
     assert got.topic_explanations[-1].expected_result == "25 percent"
+
+def test_modeling_reference_scope_and_excel_sumifs():
+    from echonote.query_study import modeling_lessons
+    assert not modeling_lessons("Power BI class. In Excel use the SUM function and SUMIFS.")
+    assert not modeling_lessons("Use a bridge table to track bridge inspections.")
+    references = dict((s.title, lesson) for s, lesson in modeling_lessons(
+        "Power BI reports use a calculated column. Compare the DAX measure under different filters."))
+    lesson = references["DAX measures, calculated columns and SUM"]
+    assert "12 and 15" in lesson.example.result and "27 overall" in lesson.example.result
+    assert "VertiPaq" not in " ".join(references)
+
+
+def test_bare_subtopics_cannot_pass_as_teaching():
+    from pydantic import ValidationError
+    from echonote.long_recording import SubtopicLesson
+    with pytest.raises(ValidationError):
+        SubtopicLesson(name="Grouping", explanation="Grouping")

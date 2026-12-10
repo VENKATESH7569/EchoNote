@@ -394,6 +394,7 @@ class MeetingAnalysis:
     transcript_spellings: dict[str, str] = field(default_factory=dict)
     stt_repairs: list[str] = field(default_factory=list)
     uncertain_interpretations: list[str] = field(default_factory=list)
+    unfinished_lessons: list[str] = field(default_factory=list)
     code_relevant: bool = False
     doc_style: str = DocxStylePreset.VISUAL_GUIDE.value
     explanation_depth: str = ExplanationDepth.BEGINNER.value
@@ -440,6 +441,7 @@ class MeetingAnalysis:
             ],
             transcript_spellings=dict(data.get("transcript_spellings") or {}),
             stt_repairs=[str(x) for x in (data.get("stt_repairs") or [])],
+            unfinished_lessons=[str(x) for x in (data.get("unfinished_lessons") or [])],
             uncertain_interpretations=[str(x) for x in (data.get("uncertain_interpretations") or [])],
             code_relevant=bool(data.get("code_relevant", False)),
             doc_style=str(data.get("doc_style", DocxStylePreset.VISUAL_GUIDE.value)),

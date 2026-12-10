@@ -70,6 +70,8 @@ $CommonArgs = @(
     "--add-data", "$IconPath;.",
     "--add-data", "$(Join-Path $RepoRoot 'src/echonote/update-build.txt');.",
     "--add-data", "$(Join-Path $RepoRoot 'src/echonote/query_lessons.json');echonote",
+    "--add-data", "$(Join-Path $RepoRoot 'src/echonote/modeling_lessons.json');echonote",
+    "--add-data", "$(Join-Path $RepoRoot 'src/echonote/public_image_topics.json');echonote",
     "--collect-all", "sherpa_onnx",
     "--collect-all", "qfluentwidgets",
     "--collect-all", "pyaudiowpatch",

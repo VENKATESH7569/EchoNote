@@ -1,0 +1,998 @@
+[
+  {
+    "cue": "published data sources?|embedded connection",
+    "title": "Published and embedded Tableau data sources",
+    "source": "",
+    "lesson": {
+      "meaning": "A Tableau workbook can define its own connection or refer to a data source published separately on Tableau Server or Cloud.",
+      "importance": "Identify who owns the connection before planning a migration. Several reports can depend on a single shared definition.",
+      "mechanism": "An embedded source travels logically with its workbook. A published source has an independent identity, permissions and lifecycle. A workbook that refers to it may reveal its fields without containing the upstream connection details.",
+      "subtopics": [
+        "Ownership describes where a source is defined. Live versus extract describes how Tableau obtains rows. A published source can use either.",
+        "An inventory should connect every sheet to its source and every source to its upstream system. This reveals shared dependencies and embedded exceptions."
+      ],
+      "steps": [
+        "Inspect each workbook connection and record its name and type.",
+        "Resolve each published reference to its owner and upstream connection.",
+        "Group workbooks that share a source, then test a dependent sheet before switching it over."
+      ],
+      "example": {
+        "scenario": "Three delivery dashboards use the same published Shipments source. A fourth reads a local spreadsheet with the same display name.",
+        "result": "Inventory two distinct dependencies. The three dashboards can reuse one rebuilt model after validation. The spreadsheet needs its own connection check.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Published source ID S1",
+                "Three dependent reports"
+              ],
+              [
+                "Local file connection",
+                "One independent dependency"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Inventory two distinct dependencies. The three dashboards can reuse one rebuilt model after validation. The spreadsheet needs its own connection check.",
+      "mistakes": [
+        "Identical display names do not establish that two sources have the same fields, filters or permissions."
+      ],
+      "diagram": {
+        "title": "Published and embedded Tableau data sources",
+        "kind": "process",
+        "caption": "An embedded source travels logically with its workbook. A published source has an independent identity, permissions and lifecycle. A workbook that refers to it may reveal its fields without containing the upstream connection details.",
+        "edges": [
+          [
+            "Workbook inventory",
+            "then",
+            "Resolve sources"
+          ],
+          [
+            "Resolve sources",
+            "then",
+            "Group dependencies"
+          ],
+          [
+            "Group dependencies",
+            "then",
+            "Test reports"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A Tableau workbook can define its own connection or refer to a data source published separately on Tableau Server or Cloud."
+    },
+    "figure": {
+      "page": "https://help.tableau.com/current/pro/desktop/en-us/publish_datasources.htm",
+      "asset": "Img/publish_datasource_publish.png",
+      "filename": "publish_datasource_publish.png",
+      "caption": "Select the source to publish from the workbook's Server menu. Check which other workbooks depend on it before changing its definition."
+    }
+  },
+  {
+    "cue": "\\btwb[x]?\\b|\\btdsx?\\b|published data source file",
+    "title": "Tableau workbook, data source and extract files",
+    "source": "https://help.tableau.com/current/pro/desktop/en-us/environ_filesandfolders.htm",
+    "lesson": {
+      "meaning": "A Tableau workbook describes sheets and dashboards. Its ability to display a chart depends on the connections, calculations and data it can resolve.",
+      "importance": "Knowing which artifact contains metadata and which contains rows prevents an apparently successful conversion from producing an empty report.",
+      "mechanism": "A .twb stores workbook definitions. A .tds describes a source and its field metadata. A .hyper extract stores rows. Packaged formats collect definitions with eligible local assets, while remote connections still need access to their servers.",
+      "subtopics": [
+        "A .twbx is a packaged workbook. Inspect its contents before assuming it includes a copy of every source.",
+        "A .tdsx packages a data source with associated local files. Changing a filename extension cannot convert a data source into a workbook."
+      ],
+      "steps": [
+        "List the sheets and their data sources in the original workbook.",
+        "Obtain the authorized source definition and identify extracts or remote dependencies.",
+        "Reconnect in a test environment and compare fields, record counts and a filtered result."
+      ],
+      "example": {
+        "scenario": "A warehouse dashboard opens on its author's laptop but fails on a clean test machine. The transfer included a .twb referencing a local parcel extract.",
+        "result": "The workbook opens with data once the extract path is resolved or the appropriate package includes it. A count of 48 parcels on both systems checks the test slice.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                ".twb alone",
+                "Definitions available, extract path unresolved"
+              ],
+              [
+                "Definition plus matching .hyper",
+                "Test slice contains 48 parcels"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The workbook opens with data once the extract path is resolved or the appropriate package includes it. A count of 48 parcels on both systems checks the test slice.",
+      "mistakes": [
+        "Renaming a .tds to .twb does not turn connection metadata into sheets or manufacture missing data."
+      ],
+      "diagram": {
+        "title": "Tableau workbook, data source and extract files",
+        "kind": "process",
+        "caption": "A .twb stores workbook definitions. A .tds describes a source and its field metadata. A .hyper extract stores rows. Packaged formats collect definitions with eligible local assets, while remote connections still need access to their servers.",
+        "edges": [
+          [
+            "Inspect workbook",
+            "then",
+            "Locate dependencies"
+          ],
+          [
+            "Locate dependencies",
+            "then",
+            "Reconnect"
+          ],
+          [
+            "Reconnect",
+            "then",
+            "Reconcile counts"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A Tableau workbook describes sheets and dashboards. Its ability to display a chart depends on the connections, calculations and data it can resolve."
+    },
+    "figure": {
+      "page": "https://help.tableau.com/current/pro/desktop/en-us/save_savework_packagedworkbooks.htm",
+      "asset": "Img/save_packaged3.png",
+      "filename": "save_packaged3.png",
+      "caption": "Choose the packaged workbook file type when distributing eligible local workbook assets together."
+    }
+  },
+  {
+    "cue": "semantic models?|published models?",
+    "title": "Shared Power BI semantic models and thin reports",
+    "source": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-report-lifecycle-datasets",
+    "lesson": {
+      "meaning": "A semantic model defines tables, relationships and reusable measures. A report supplies the visuals that ask questions of that model.",
+      "importance": "Separating them lets several reports use the same business definition and security rules.",
+      "mechanism": "When a report queries a shared model, its visual supplies filters and grouping fields. The model evaluates its measures in that context and returns results for rendering.",
+      "subtopics": [
+        "A thin report connects to an existing model. Its pages can differ from other reports using the same measures.",
+        "Build permission governs whether an author can create a report from the model. Row-level security can also affect the values a viewer sees."
+      ],
+      "steps": [
+        "Publish the validated model to the intended workspace.",
+        "Connect a new report to that Power BI semantic model and choose an existing measure.",
+        "Compare two reports under identical filters and the same user identity."
+      ],
+      "example": {
+        "scenario": "An operations report and a finance report both use a shared Units measure. East has 12 units and West has 8.",
+        "result": "Both reports show 20 with all regions selected and 12 for East. A different result is a reason to inspect report filters and security.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "All regions",
+                "20 units"
+              ],
+              [
+                "East only",
+                "12 units"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Both reports show 20 with all regions selected and 12 for East. A different result is a reason to inspect report filters and security.",
+      "mistakes": [
+        "A blank report canvas says nothing about how many tables or measures the semantic model contains."
+      ],
+      "diagram": {
+        "title": "Shared Power BI semantic models and thin reports",
+        "kind": "process",
+        "caption": "When a report queries a shared model, its visual supplies filters and grouping fields. The model evaluates its measures in that context and returns results for rendering.",
+        "edges": [
+          [
+            "Publish model",
+            "then",
+            "Connect report"
+          ],
+          [
+            "Connect report",
+            "then",
+            "Apply filters"
+          ],
+          [
+            "Apply filters",
+            "then",
+            "Compare values"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A semantic model defines tables, relationships and reusable measures. A report supplies the visuals that ask questions of that model."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-report-lifecycle-datasets",
+      "asset": "media/desktop-report-lifecycle-datasets/report-lifecycle_01.png",
+      "filename": "report-lifecycle_01.png",
+      "caption": "Use the Power BI semantic models connector to reuse a published model."
+    }
+  },
+  {
+    "cue": "skill files?|create (?:a |the )?skills?|instruction statement",
+    "title": "Designing reusable instructions for an AI-assisted task",
+    "source": "",
+    "lesson": {
+      "meaning": "A skill is a reusable set of instructions for a recurring task. It gives the model a repeatable method and a way to check the result.",
+      "importance": "Clear scope prevents an instruction that works on one report family from changing unrelated reports.",
+      "mechanism": "Specify the trigger, required inputs, allowed changes and acceptance checks. At execution time the host must supply the applicable instructions and artifacts to the model. Storage alone does not establish that the instructions were used.",
+      "subtopics": [
+        "Scope defines when a skill applies. Include a counterexample so the model can recognize a similar-looking task outside that scope.",
+        "An acceptance test checks a visible outcome. A precise check such as preserving a key and row count is stronger than asking for a good conversion."
+      ],
+      "steps": [
+        "Find a transformation that repeats across verified files.",
+        "Write a trigger, input contract, operation and explicit constraints.",
+        "Run against one matching fixture and one nonmatching fixture. Record the expected differences before reuse."
+      ],
+      "example": {
+        "scenario": "A team wants to standardize delivery codes in carrier extracts while preserving leading zeros. The rule applies only to the text field CarrierCode.",
+        "result": "Code 0042 stays four characters after trimming spaces. A numeric Weight column is unchanged. A file without CarrierCode is skipped.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "CarrierCode = ' 0042 '",
+                "Text '0042'"
+              ],
+              [
+                "Weight = 42",
+                "Number 42"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Code 0042 stays four characters after trimming spaces. A numeric Weight column is unchanged. A file without CarrierCode is skipped.",
+      "mistakes": [
+        "Broad instructions such as 'fix all IDs' can silently change keys in unrelated tables."
+      ],
+      "diagram": {
+        "title": "Designing reusable instructions for an AI-assisted task",
+        "kind": "process",
+        "caption": "Specify the trigger, required inputs, allowed changes and acceptance checks. At execution time the host must supply the applicable instructions and artifacts to the model. Storage alone does not establish that the instructions were used.",
+        "edges": [
+          [
+            "Identify pattern",
+            "then",
+            "Write contract"
+          ],
+          [
+            "Write contract",
+            "then",
+            "Run fixtures"
+          ],
+          [
+            "Run fixtures",
+            "then",
+            "Review changes"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A skill is a reusable set of instructions for a recurring task. It gives the model a repeatable method and a way to check the result."
+    },
+    "figure": {
+      "page": "https://code.visualstudio.com/docs/agent-customization/agent-skills",
+      "asset": "/assets/docs/agent-customization/customization/create-skill.png",
+      "filename": "create-skill.png",
+      "caption": "One implementation in VS Code exposes the skill editor. Write down the trigger, instructions and checks for a reusable task."
+    }
+  },
+  {
+    "cue": "run (?:the |a )?skill|call (?:up )?(?:the |all the )?skills?|global.{0,25}skill|skills?.{0,30}(?:attach|workspace)",
+    "title": "Selecting, running and verifying a skill",
+    "source": "",
+    "lesson": {
+      "meaning": "Skill execution combines a task-specific instruction with the current input. Which files are available and how a skill is invoked depends on the host application.",
+      "importance": "A saved instruction is useful only when the intended version reaches the model together with the right data.",
+      "mechanism": "Project-scoped instructions can specialize a single report family. A shared instruction may serve several projects. Check which version was loaded and inspect the actual change against expected behavior.",
+      "subtopics": [
+        "Isolation matters when trying alternative instructions. Start with a fresh task context and the same fixture for each comparison.",
+        "A dry run produces a proposed change for review before altering a shared model. Keep a known-good fixture so future changes can be compared."
+      ],
+      "steps": [
+        "Choose the skill matching the artifact and confirm its scope.",
+        "Supply a small fixture with known results and request a proposed change.",
+        "Compare the output against the acceptance checks before applying it elsewhere."
+      ],
+      "example": {
+        "scenario": "A date-cleaning skill is updated to recognize a second date format. A saved fixture contains one date in each format and one invalid value.",
+        "result": "Both valid dates become the expected dates. The invalid entry is reported for review. Passing this fixture establishes what this version did on these inputs.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Two supported formats",
+                "Two expected dates"
+              ],
+              [
+                "Invalid input",
+                "One reported exception"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Both valid dates become the expected dates. The invalid entry is reported for review. Passing this fixture establishes what this version did on these inputs.",
+      "mistakes": [
+        "Attaching all available skills can produce conflicting instructions about the same field."
+      ],
+      "diagram": {
+        "title": "Selecting, running and verifying a skill",
+        "kind": "process",
+        "caption": "Project-scoped instructions can specialize a single report family. A shared instruction may serve several projects. Check which version was loaded and inspect the actual change against expected behavior.",
+        "edges": [
+          [
+            "Select skill",
+            "then",
+            "Run on fixture"
+          ],
+          [
+            "Run on fixture",
+            "then",
+            "Compare result"
+          ],
+          [
+            "Compare result",
+            "then",
+            "Approve version"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing Skill execution combines a task-specific instruction with the current input. Which files are available and how a skill is invoked depends on the host application."
+    },
+    "figure": {
+      "page": "https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions",
+      "asset": "/assets/docs/agents/chat-checkpoints/chat-fork-conversation.png",
+      "filename": "chat-fork-conversation.png",
+      "caption": "A fork copies the current conversation up to a checkpoint. Use it to compare an instruction change on the same initial context."
+    }
+  },
+  {
+    "cue": "\\bm\\s*quer(?:y|ies)\\b|\\bmquery\\b",
+    "title": "Rebuilding source transformations in Power Query",
+    "source": "",
+    "lesson": {
+      "meaning": "Power Query connects to data and applies named transformation steps expressed in M before loading a result into a model.",
+      "importance": "Migration must preserve the meaning of each row, including its type, filters and source. Merely reproducing column names is insufficient.",
+      "mechanism": "An M query commonly binds intermediate results in a let expression. Its in expression returns the chosen result. Later steps depend on the output schema of earlier ones.",
+      "subtopics": [
+        "The Source step chooses a connector and address. Navigation selects the intended object, such as a database view instead of a base table.",
+        "Type conversion, null handling and filtering can change totals. Validate intermediate row counts and sample values as well as the final schema."
+      ],
+      "steps": [
+        "Identify the original connector, object and row grain.",
+        "Rebuild the steps in Power Query Editor, checking the preview after each change.",
+        "Refresh and reconcile a test slice against the original source."
+      ],
+      "example": {
+        "scenario": "A view returns three shipments with weights 2, null and 5. An analyst needs the count of measured shipments and their total weight.",
+        "result": "Filtering out the missing weight yields two measured shipments and total weight 7. Replacing null with zero leaves three rows, which changes a row count or an average.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Filter out null",
+                "2 rows, average 3.5"
+              ],
+              [
+                "Replace null with zero",
+                "3 rows, average about 2.33"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Filtering out the missing weight yields two measured shipments and total weight 7. Replacing null with zero leaves three rows, which changes a row count or an average.",
+      "mistakes": [
+        "A preview is a sample. Compare the refreshed result before accepting a migration."
+      ],
+      "diagram": {
+        "title": "Rebuilding source transformations in Power Query",
+        "kind": "process",
+        "caption": "An M query commonly binds intermediate results in a let expression. Its in expression returns the chosen result. Later steps depend on the output schema of earlier ones.",
+        "edges": [
+          [
+            "Connect to view",
+            "then",
+            "Inspect types"
+          ],
+          [
+            "Inspect types",
+            "then",
+            "Handle missing data"
+          ],
+          [
+            "Handle missing data",
+            "then",
+            "Verify result"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing Power Query connects to data and applies named transformation steps expressed in M before loading a result into a model."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-query/power-query-ui",
+      "asset": "media/power-query-ui/pqui-user-interface.png",
+      "filename": "pqui-user-interface.png",
+      "caption": "Inspect the source query, data preview and applied steps together in Power Query Editor."
+    }
+  },
+  {
+    "cue": "field parameters?|disconnected tables?|slicers?.{0,35}parameter",
+    "title": "Field parameters and disconnected choice tables",
+    "source": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-field-parameters",
+    "lesson": {
+      "meaning": "A Power BI field parameter lets a reader switch which field or measure a visual uses. A disconnected choice table instead supplies a selection for a calculation to interpret.",
+      "importance": "These patterns support interactive reports while solving different problems. Choose the one that matches what should change.",
+      "mechanism": "A field parameter stores references to model fields. Put the parameter on a visual and use a slicer to select its entries. A disconnected table has no filtering relationship to the fact table, so a measure must read the selection and act on it.",
+      "subtopics": [
+        "Use a field parameter when the axis or displayed measure should switch.",
+        "Use a disconnected choice when a measure needs a user input, for example a threshold. Define behavior for no selection or multiple selections."
+      ],
+      "steps": [
+        "In Modeling, choose New parameter and Fields, then choose the fields to offer.",
+        "Put the field parameter on the chart and add its slicer.",
+        "Switch the selection and check the grouping and totals."
+      ],
+      "example": {
+        "scenario": "A shop has four transactions totaling 90. A chart should group the same revenue by Store or by Product.",
+        "result": "Switching to Store yields store subtotals that add to 90. Switching to Product changes the labels and group sizes while preserving the overall 90.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Store selected",
+                "Bars grouped by store"
+              ],
+              [
+                "Product selected",
+                "Bars grouped by product"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Switching to Store yields store subtotals that add to 90. Switching to Product changes the labels and group sizes while preserving the overall 90.",
+      "mistakes": [
+        "A disconnected table by itself cannot filter every fact row through a relationship it does not have."
+      ],
+      "diagram": {
+        "title": "Field parameters and disconnected choice tables",
+        "kind": "process",
+        "caption": "A field parameter stores references to model fields. Put the parameter on a visual and use a slicer to select its entries. A disconnected table has no filtering relationship to the fact table, so a measure must read the selection and act on it.",
+        "edges": [
+          [
+            "Define choices",
+            "then",
+            "Bind to chart"
+          ],
+          [
+            "Bind to chart",
+            "then",
+            "Change slicer"
+          ],
+          [
+            "Change slicer",
+            "then",
+            "Check totals"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A Power BI field parameter lets a reader switch which field or measure a visual uses. A disconnected choice table instead supplies a selection for a calculation to interpret."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-field-parameters",
+      "asset": "media/power-bi-field-parameters/example-parameter-setup.png",
+      "filename": "example-parameter-setup.png",
+      "caption": "This dialog selects which fields the report reader can switch between."
+    }
+  },
+  {
+    "cue": "live connections?|live quer(?:y|ies)|direct\\s*query",
+    "title": "Live connections, extracts and diagnosing missing tables",
+    "source": "",
+    "lesson": {
+      "meaning": "A live connection queries an upstream system when results are needed. An extract is a stored snapshot that is updated by refresh.",
+      "importance": "These choices affect availability, freshness and what a migration tool can inspect offline.",
+      "mechanism": "In Tableau, connecting live to a database differs from querying a local extract. In Power BI, DirectQuery sends queries to an underlying data source, while a live report connection can reuse a separately managed semantic model.",
+      "subtopics": [
+        "Zero tables in a scanner is a diagnostic observation. Check the source definition, referenced artifacts, permissions and supported connector before concluding the source is empty.",
+        "A test extract can make rows inspectable offline. It cannot prove that refresh, security and performance will behave like the live deployment."
+      ],
+      "steps": [
+        "Identify the upstream object and connection mode.",
+        "Verify access under the same identity and inspect source metadata.",
+        "Compare one known slice live and in a timestamped extract, accounting for changes since refresh."
+      ],
+      "example": {
+        "scenario": "A dashboard reads a live shipment table. A snapshot taken at noon contains 80 parcels. Five more parcels arrive at 12:10.",
+        "result": "The live query can return 85 while the unchanged snapshot still returns 80. Refresh the extract and rerun the same filter to compare like with like.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Noon snapshot",
+                "80"
+              ],
+              [
+                "Live after five inserts",
+                "85"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The live query can return 85 while the unchanged snapshot still returns 80. Refresh the extract and rerun the same filter to compare like with like.",
+      "mistakes": [
+        "A zero-table metadata scan is not proof that a database contains zero records."
+      ],
+      "diagram": {
+        "title": "Live connections, extracts and diagnosing missing tables",
+        "kind": "process",
+        "caption": "In Tableau, connecting live to a database differs from querying a local extract. In Power BI, DirectQuery sends queries to an underlying data source, while a live report connection can reuse a separately managed semantic model.",
+        "edges": [
+          [
+            "Identify connection",
+            "then",
+            "Verify access"
+          ],
+          [
+            "Verify access",
+            "then",
+            "Compare time slices"
+          ],
+          [
+            "Compare time slices",
+            "then",
+            "Refresh snapshot"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A live connection queries an upstream system when results are needed. An extract is a stored snapshot that is updated by refresh."
+    },
+    "figure": {
+      "page": "https://help.tableau.com/current/pro/desktop/en-us/save_savework_packagedworkbooks.htm",
+      "asset": "Img/extract1.png",
+      "filename": "extract1.png",
+      "caption": "The Extract Data dialog determines which records enter the snapshot."
+    }
+  },
+  {
+    "cue": "bridge tables?|many.to.many|cardinality",
+    "title": "Bridge tables and relationship validation",
+    "source": "",
+    "lesson": {
+      "meaning": "A bridge records the valid associations between two sets of entities when a single key on either side cannot describe all memberships.",
+      "importance": "An explicit association table helps preserve legitimate many-to-many mappings and makes the intended filter path inspectable.",
+      "mechanism": "Store one row per distinct association. Relate each dimension using its unique key and inspect how filtering reaches the fact table. Test ambiguous paths and totals before enabling bidirectional filtering.",
+      "subtopics": [
+        "Grain identifies what one row represents. Repeating an association can create duplicates in queries that join through the bridge.",
+        "Cardinality and direction are separate concerns. A valid many-to-one key relationship does not guarantee filters flow where the report needs them."
+      ],
+      "steps": [
+        "Identify the unique key of each entity and extract valid pairs.",
+        "Deduplicate pairs, define the model relationships and inspect the filter path.",
+        "Test one shared membership and a grand total against known records."
+      ],
+      "example": {
+        "scenario": "Member A belongs to clubs X and Y, while member B belongs only to X. The membership bridge has rows A-X, A-Y and B-X.",
+        "result": "Club X has two distinct members and Y has one. Across both clubs there are two distinct people, even though the counts by club add to three.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "X",
+                "2 members"
+              ],
+              [
+                "Y",
+                "1 member"
+              ],
+              [
+                "Distinct people overall",
+                "2"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "Club X has two distinct members and Y has one. Across both clubs there are two distinct people, even though the counts by club add to three.",
+      "mistakes": [
+        "Adding group-level distinct counts can double-count people with multiple memberships."
+      ],
+      "diagram": {
+        "title": "Bridge tables and relationship validation",
+        "kind": "process",
+        "caption": "Store one row per distinct association. Relate each dimension using its unique key and inspect how filtering reaches the fact table. Test ambiguous paths and totals before enabling bidirectional filtering.",
+        "edges": [
+          [
+            "Identify grain",
+            "then",
+            "Build unique pairs"
+          ],
+          [
+            "Build unique pairs",
+            "then",
+            "Set relationships"
+          ],
+          [
+            "Set relationships",
+            "then",
+            "Test totals"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A bridge records the valid associations between two sets of entities when a single key on either side cannot describe all memberships."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand",
+      "asset": "media/desktop-relationships-understand/model-diagram-cardinality.png",
+      "filename": "model-diagram-cardinality.png",
+      "caption": "The relationship endpoints show which side may repeat a key. Check the grain before adding a bridge."
+    }
+  },
+  {
+    "cue": "calculated columns?|dax validation|dax.{0,30}(?:measure|sum\\b)",
+    "title": "DAX measures, calculated columns and SUM",
+    "source": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-calculations-options",
+    "lesson": {
+      "meaning": "In an imported model, a calculated column stores one value per row at refresh. A measure evaluates a scalar expression when a report asks for a result.",
+      "importance": "Use a column when a persistent value must group or label individual rows. Use a measure when the result must respond to report filters.",
+      "mechanism": "A calculated column starts with row context. A measure receives filter context from the visual, slicers and relationships. SUM takes one numeric column argument. To sum a row expression, SUMX iterates a table and evaluates that expression for each row.",
+      "subtopics": [
+        "A measure may refer directly to another measure. Wrapping a measure name in SUM is invalid because SUM expects a column.",
+        "Aggregations are not exclusive to measures. An aggregation inside a calculated column has different evaluation and storage behavior, so test the intended context."
+      ],
+      "steps": [
+        "Use New column to define LineValue = Sales[Qty] * Sales[Price].",
+        "Use New measure to define Revenue = SUM(Sales[LineValue]).",
+        "Place Revenue on a card, then filter a category and check its value."
+      ],
+      "example": {
+        "scenario": "A sales table has one East sale of two units at 6 and one West sale of three units at 5.",
+        "result": "The stored line values are 12 and 15. Revenue is 27 overall and 12 under the East filter. The stored West value remains 15.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "East: 2 times 6",
+                "12"
+              ],
+              [
+                "West: 3 times 5",
+                "15"
+              ],
+              [
+                "All regions",
+                "27"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The stored line values are 12 and 15. Revenue is 27 overall and 12 under the East filter. The stored West value remains 15.",
+      "mistakes": [
+        "Context transition is a specific DAX mechanism. It is not a synonym for every measure evaluation."
+      ],
+      "diagram": {
+        "title": "DAX measures, calculated columns and SUM",
+        "kind": "process",
+        "caption": "A calculated column starts with row context. A measure receives filter context from the visual, slicers and relationships. SUM takes one numeric column argument. To sum a row expression, SUMX iterates a table and evaluates that expression for each row.",
+        "edges": [
+          [
+            "Compute line values",
+            "then",
+            "Apply report filter"
+          ],
+          [
+            "Apply report filter",
+            "then",
+            "Sum visible rows"
+          ],
+          [
+            "Sum visible rows",
+            "then",
+            "Display result"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing In an imported model, a calculated column stores one value per row at refresh. A measure evaluates a scalar expression when a report asks for a result."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-tutorial-create-measures",
+      "asset": "media/desktop-tutorial-create-measures/meastut_salesamountavchartbyrcn.png",
+      "filename": "meastut_salesamountavchartbyrcn.png",
+      "caption": "A region on the axis supplies a different filter context for each displayed value."
+    }
+  },
+  {
+    "cue": "\\bverti\\s*paq\\b",
+    "title": "How the VertiPaq storage engine answers an import query",
+    "source": "",
+    "lesson": {
+      "meaning": "VertiPaq is the columnar storage engine used by Power BI Import models. It organizes imported values by column and compresses them for analytical queries.",
+      "importance": "A visual often needs only a few columns. Scanning compact column segments can require much less data movement than reading complete records.",
+      "mechanism": "At refresh, the engine encodes column values and stores compressed segments. For suitable queries, the storage engine filters and aggregates these columns and returns intermediate results to the formula engine, which coordinates the DAX evaluation.",
+      "subtopics": [
+        "Cardinality is the number of distinct values. Repeated category labels are often easier to compress than a unique identifier on every row.",
+        "Import stores a snapshot; refresh brings source changes into the model. DirectQuery normally delegates source retrieval instead of importing the fact table."
+      ],
+      "steps": [
+        "In Power BI Desktop connect to a supported source and select Import.",
+        "Keep required columns, assign suitable types and load the model.",
+        "Create a measure, filter it in a visual, then use Performance Analyzer to compare the same query before and after a model change."
+      ],
+      "example": {
+        "scenario": "A retailer imports amounts 4, 6 and 8 with store labels North, North and South. A visual requests total amount for North.",
+        "result": "The North filter selects the first two rows and the sum is 10. The example shows the logical result; actual encoding and query plans depend on the model.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "North",
+                "4 + 6 = 10"
+              ],
+              [
+                "South",
+                "8"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The North filter selects the first two rows and the sum is 10. The example shows the logical result; actual encoding and query plans depend on the model.",
+      "mistakes": [
+        "VertiPaq is used automatically for Import storage. There is no separate switch that enables column compression."
+      ],
+      "diagram": {
+        "title": "How the VertiPaq storage engine answers an import query",
+        "kind": "process",
+        "caption": "At refresh, the engine encodes column values and stores compressed segments. For suitable queries, the storage engine filters and aggregates these columns and returns intermediate results to the formula engine, which coordinates the DAX evaluation.",
+        "edges": [
+          [
+            "Import columns",
+            "then",
+            "Encode segments"
+          ],
+          [
+            "Encode segments",
+            "then",
+            "Filter by store"
+          ],
+          [
+            "Filter by store",
+            "then",
+            "Aggregate amount"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing VertiPaq is the columnar storage engine used by Power BI Import models. It organizes imported values by column and compresses them for analytical queries."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer",
+      "asset": "media/desktop-performance-analyzer/performance-analyzer-04.png",
+      "filename": "performance-analyzer-04.png",
+      "caption": "Performance Analyzer helps compare visual query timings after changing an Import model. Use the same visual and filters for each comparison."
+    }
+  },
+  {
+    "cue": "custom sql|sql (?:statement|quer(?:y|ies)|view)|joins?.{0,40}(?:table|sql)",
+    "title": "Migrating SQL views and joins without changing row grain",
+    "source": "",
+    "lesson": {
+      "meaning": "A SQL view names a query that consumers can reuse. A join combines rows from two inputs using a condition. Recreating a view requires preserving the logic that determines which rows survive.",
+      "importance": "Reports can match on column names and still disagree on totals if the join or filter changes.",
+      "mechanism": "An inner join keeps matching pairs. A left join also keeps unmatched left rows, with nulls for the missing right fields. Multiple right matches repeat the left row, changing the result grain.",
+      "subtopics": [
+        "Inspect the source query for join keys, filters and grouping before replacing a view with its underlying tables.",
+        "Filtering the right side of a left join after the join can exclude unmatched rows. Check where each predicate is applied."
+      ],
+      "steps": [
+        "Write down what one output row represents.",
+        "Test the join with a matched, unmatched and repeated key.",
+        "Compare record counts and a numeric total before promoting the query."
+      ],
+      "example": {
+        "scenario": "A ticket table contains T1 and T2. Two notes refer to T1 and none to T2. You need a report with one row per ticket.",
+        "result": "A left join to raw notes yields three rows. Group the notes by ticket before joining to retain two ticket rows, with note counts 2 and 0 after handling the missing count.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Raw left join",
+                "3 rows"
+              ],
+              [
+                "Group notes before join",
+                "2 ticket rows"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "A left join to raw notes yields three rows. Group the notes by ticket before joining to retain two ticket rows, with note counts 2 and 0 after handling the missing count.",
+      "mistakes": [
+        "Removing duplicate output rows can conceal an incorrect join and also remove legitimate data."
+      ],
+      "diagram": {
+        "title": "Migrating SQL views and joins without changing row grain",
+        "kind": "process",
+        "caption": "An inner join keeps matching pairs. A left join also keeps unmatched left rows, with nulls for the missing right fields. Multiple right matches repeat the left row, changing the result grain.",
+        "edges": [
+          [
+            "Identify grain",
+            "then",
+            "Test match counts"
+          ],
+          [
+            "Test match counts",
+            "then",
+            "Aggregate if needed"
+          ],
+          [
+            "Aggregate if needed",
+            "then",
+            "Compare totals"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A SQL view names a query that consumers can reuse. A join combines rows from two inputs using a condition. Recreating a view requires preserving the logic that determines which rows survive."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-query/merge-queries-left-outer",
+      "asset": "media/merge-queries-left-outer/left-outer-join-operation.png",
+      "filename": "left-outer-join-operation.png",
+      "caption": "A left outer join keeps the left-hand records, including keys with no right-hand match. Inspect repeated matches before aggregation."
+    }
+  },
+  {
+    "cue": "(?:client|weak|hosted|language) model|model.{0,25}client side|deep ?seek",
+    "title": "Validating an AI-assisted migration",
+    "source": "",
+    "lesson": {
+      "meaning": "A migration assistant proposes transformations. Its output is a candidate implementation that must be checked against the source behavior.",
+      "importance": "A syntactically valid formula or a plausible chart can still encode the wrong relationships or business rule.",
+      "mechanism": "Separate model capability, instructions, available metadata and tool permissions. Change one factor at a time against a small fixture with known answers. This makes an error reproducible and helps locate its cause.",
+      "subtopics": [
+        "A capability problem persists with adequate context and clear instructions. A context problem can disappear when the missing schema or relationship is supplied.",
+        "Regression fixtures should include a normal case and an edge case. Compare intermediate fields and selected visual totals, alongside whether the artifact opens."
+      ],
+      "steps": [
+        "Freeze a small input, expected schema and expected filtered result.",
+        "Run a candidate migration and compare the first point of divergence.",
+        "Change one instruction or model setting, rerun the fixture and record which checks changed."
+      ],
+      "example": {
+        "scenario": "A warehouse model should report three distinct packages with a combined weight of 14 kg. An assistant joins tracking events and returns five rows weighing 23 kg.",
+        "result": "The first discrepancy is at the event join. Restoring package grain recovers three packages and 14 kg. Recheck one package with multiple scans before accepting the change.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "Worked checks",
+            "columns": [
+              "Check",
+              "Expected observation"
+            ],
+            "rows": [
+              [
+                "Expected package result",
+                "3 packages, 14 kg"
+              ],
+              [
+                "Incorrect event-grain result",
+                "5 rows, 23 kg"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The first discrepancy is at the event join. Restoring package grain recovers three packages and 14 kg. Recheck one package with multiple scans before accepting the change.",
+      "mistakes": [
+        "Changing models and prompts together makes it hard to tell which change corrected the error."
+      ],
+      "diagram": {
+        "title": "Validating an AI-assisted migration",
+        "kind": "process",
+        "caption": "Separate model capability, instructions, available metadata and tool permissions. Change one factor at a time against a small fixture with known answers. This makes an error reproducible and helps locate its cause.",
+        "edges": [
+          [
+            "Define fixture",
+            "then",
+            "Run conversion"
+          ],
+          [
+            "Run conversion",
+            "then",
+            "Locate difference"
+          ],
+          [
+            "Locate difference",
+            "then",
+            "Retest fix"
+          ]
+        ]
+      },
+      "illustration_brief": "A focused educational illustration showing A migration assistant proposes transformations. Its output is a candidate implementation that must be checked against the source behavior."
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand",
+      "asset": "media/desktop-relationships-understand/model-diagram-star-schema.png",
+      "filename": "model-diagram-star-schema.png",
+      "caption": "Use Model view to compare the generated tables and relationships against the expected grain. Then check record counts and totals on a known slice."
+    }
+  }
+]

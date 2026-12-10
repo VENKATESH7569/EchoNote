@@ -8,7 +8,6 @@ import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
 import 'educational_pipeline.dart' show correctTranscriptTurns;
 import 'pdf_exporter.dart';
-import 'docx_exporter.dart';
 import 'guide_manuscript.dart';
 
 class MeetingStorageService {
@@ -288,6 +287,7 @@ class MeetingStorageService {
         title: analysis.meetingTitle,
         topics: analysis.topicExplanations,
         supplemental: supplemental,
+        illustrateSteps: true,
         publicImageTerms: opts.publicImageTerms,
         includeDiagrams: opts.includeDiagrams,
         onProgress: onStageProgress,
@@ -300,7 +300,7 @@ class MeetingStorageService {
       final images = [for (final v in topicVisuals) (file: v.file, caption: v.caption)];
       final manuscript = await buildManuscript(analysis.meetingTitle, overview, analysis, opts, images, supplemental: supplemental);
       final staged = await targetDir.createTemp('.guide-');
-      const filenames = [fileExplanationPreviewMd, fileExplanation, 'explanation.docx'];
+      const filenames = [fileExplanationPreviewMd, fileExplanation];
       final published = <String>[];
       try {
         await File('${staged.path}/$fileExplanationPreviewMd').writeAsString(manuscriptMarkdown(manuscript));
@@ -309,13 +309,7 @@ class MeetingStorageService {
           overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
           options: opts, onProgress: onStageProgress,
         );
-        onStageProgress?.call('Formatting editable Word guide');
-        await DocxExporter.writeExplanationDocx(
-          outFile: File('${staged.path}/explanation.docx'), title: analysis.meetingTitle,
-          overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
-          options: opts,
-        );
-        onStageProgress?.call('Saving validated documents');
+        onStageProgress?.call('Saving explanation PDF');
         for (final name in filenames) {
           final previous = File('${targetDir.path}/$name');
           if (await previous.exists()) await previous.copy('${staged.path}/$name.backup');

@@ -182,3 +182,20 @@ def test_product_figure_requests_are_fixed_and_private_text_stays_local(tmp_path
     result = configured_visuals([topic],tmp_path,None)
     assert len(requests) == 2 and all("Private" not in url for url in requests)
     assert result[0][0].read_bytes() == b"image" and "Microsoft Learn" in result[0][2]
+
+def test_open_topic_search_sends_only_public_name_and_falls_back_locally(tmp_path, monkeypatch):
+    from echonote import visual_sources
+    subject = TopicExplanation("Solar cell efficiency for PrivateClient", "", "Meaning", "Mechanism", "Example",
+                               illustration_brief="Draw incoming light striking a solar cell.")
+    calls = []
+    def retrieve(entry, base, path, cancel):
+        calls.append(entry)
+        if entry["kind"] == "commons":
+            assert entry["public_query"] == "Solar cell"
+            raise ValueError("No matching reusable Commons image")
+        path.write_bytes(b"local image")
+        return "Locally generated"
+    monkeypatch.setattr(visual_sources, "_retrieve", retrieve)
+    result = configured_visuals([subject], tmp_path, None)
+    assert [c["kind"] for c in calls] == ["commons", "local_illustration"]
+    assert result[0][0].read_bytes() == b"local image"

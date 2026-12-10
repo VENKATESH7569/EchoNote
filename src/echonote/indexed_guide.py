@@ -128,9 +128,9 @@ def chapter_evidence(source, max_sections=None):
 
 @lru_cache(maxsize=1)
 def reference_material():
-    path = Path(__file__).with_name("query_lessons.json")
+    from .query_study import _catalog, modeling_catalog
     return [(re.compile(entry["cue"], re.I), entry["title"], entry["lesson"])
-            for entry in json.loads(path.read_text(encoding="utf8"))]
+            for entry in _catalog() + modeling_catalog()]
 
 
 def reference_candidates(region):

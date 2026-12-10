@@ -70,6 +70,8 @@ dev_dependencies:
 flutter:
   assets:
     - src/echonote/query_lessons.json
+    - src/echonote/modeling_lessons.json
+    - src/echonote/public_image_topics.json
     - assets/guide_fonts/Roboto-Regular.ttf
     - assets/guide_fonts/Roboto-Medium.ttf
 

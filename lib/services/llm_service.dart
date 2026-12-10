@@ -739,10 +739,15 @@ Return ONLY valid JSON matching:
     final eData = <String,dynamic>{};
     final topics = evidence.keys.toList();
     final referenceTopics = <TopicExplanation>[];
-    if (isCombinationClass(transcript)) {
+    final combination = isCombinationClass(transcript);
+    final modeling = RegExp(r"\b(?:tableau|power\s*bi|verti\s*paq)\b", caseSensitive: false).hasMatch(transcript);
+    if (combination || modeling) {
       final catalog = await loadStudyReferences();
       final covered = <Map<String, dynamic>>[];
       for (final entry in catalog) {
+        final eligible = (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
+            (combination && entry['modeling'] != true);
+        if (!eligible) continue;
         final cue = RegExp(entry['cue'] as String, caseSensitive: false);
         final hits = segments.where((segment) => cue.hasMatch(segment.text));
         if (hits.isEmpty) continue;

@@ -1043,10 +1043,7 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
     text = pdf_text(exp_docx).lower()
     assert all(t in text for t in ("tokenization", "attention", "quantization"))
     assert exp_docx.read_bytes().count(b"/Subtype /Image") >= 3
-    from docx import Document
-    paired = Document(exp_docx.parent / "explanation.docx")
-    assert len(paired.inline_shapes) >= 3
-    assert all(t in " ".join(p.text.lower() for p in paired.paragraphs) for t in ("tokenization", "attention", "quantization"))
+    assert not (exp_docx.parent / "explanation.docx").exists()
 
     content = exp_md.read_text(encoding="utf-8")
     assert "## Topics Covered & Visual Explanations" in content

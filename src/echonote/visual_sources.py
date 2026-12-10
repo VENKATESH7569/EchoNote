@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import time
+from functools import lru_cache
 from tempfile import TemporaryDirectory
 from html import unescape
 from html.parser import HTMLParser
@@ -31,7 +32,7 @@ def _image(raw, path, *, generated=False):
     buf.open(QIODevice.OpenModeFlag.ReadOnly)
     reader = QImageReader(buf)
     size = reader.size()
-    if (min(size.width(), size.height()) < 160 or
+    if (min(size.width(), size.height()) < 80 or max(size.width(), size.height()) < 200 or
             size.width() * size.height() > 16_000_000 or
             bytes(reader.format()).lower() not in (b"png", b"jpeg", b"jpg", b"webp")):
         raise ValueError("Unsupported image dimensions or format")
@@ -107,8 +108,34 @@ def _native_illustration(prompt, path, check_cancel):
 
 # Public documentation pages and figure identifiers. Only these fixed paths leave the device.
 def _product_figures():
-    from .query_study import _catalog
-    return {entry["title"]: entry["figure"] for entry in _catalog() if "figure" in entry}
+    from .query_study import _catalog, modeling_catalog
+    return {entry["title"]: entry["figure"] for entry in _catalog() + modeling_catalog() if "figure" in entry}
+
+
+# Match public documentation locally. Only fixed publisher URLs leave the device.
+_DOCUMENTATION = [
+    (r"field parameter", "create-reports/power-bi-field-parameters", "example-parameter-setup.png",
+     "Choose the fields the reader can switch between in the parameter dialog."),
+    (r"calculated column|dax measure|power bi measure", "transform-model/desktop-tutorial-create-measures",
+     "meastut_salesamountavchartbyrcn.png", "Each region supplies a different filter context for the displayed value."),
+    (r"semantic model|power bi live connection", "connect-data/desktop-report-lifecycle-datasets",
+     "report-lifecycle_01.png", "Select an existing semantic model in Get data to reuse its relationships and measures."),
+    (r"bridge table|model relationship|filter direction|star schema", "transform-model/desktop-relationships-understand",
+     "model-diagram-star-schema.png", "Trace a relationship from a dimension to the fact table in Power BI Model view."),
+    (r"power query|m quer(?:y|ies)", "../power-query/power-query-ui",
+     "pqui-user-interface.png", "Power Query Editor shows the query list, data preview and applied steps."),
+]
+
+
+def _documentation_entry(topic):
+    heading = topic.topic
+    body = " ".join((heading, topic.simple_meaning, topic.how_speaker_explained, *topic.subtopics))
+    for text in (heading, body):
+        for pattern, page, filename, caption in _DOCUMENTATION:
+            if re.search(pattern, text, re.I):
+                return dict(kind="product_figure", page=urljoin("https://learn.microsoft.com/en-us/power-bi/", page),
+                            filename=filename, caption=caption)
+    return None
 
 
 class _FigureParser(HTMLParser):
@@ -124,17 +151,22 @@ class _FigureParser(HTMLParser):
 
 
 def _product_figure(entry, path):
-    page = "https://learn.microsoft.com/en-us/power-query/" + entry["slug"]
+    page = entry.get("page") or "https://learn.microsoft.com/en-us/power-query/" + entry["slug"]
+    publishers = {"learn.microsoft.com": "Microsoft Learn", "help.tableau.com": "Tableau Help",
+                  "code.visualstudio.com": "Visual Studio Code documentation", "support.microsoft.com": "Microsoft Support"}
+    origin = urlparse(page)
+    if origin.scheme != "https" or origin.netloc not in publishers:
+        raise ValueError("Unexpected documentation host")
     html = _body(requests.get(page, stream=True, timeout=(3, 6), allow_redirects=False), 1_000_000)
     parser = _FigureParser(entry["filename"])
     parser.feed(html.decode("utf8"))
     if not parser.src:
         raise ValueError("Figure is unavailable on the documentation page")
     url = urljoin(page, parser.src)
-    if not url.startswith("https://learn.microsoft.com/en-us/power-query/media/"):
+    if urlparse(url).scheme != "https" or urlparse(url).netloc != origin.netloc:
         raise ValueError("Unexpected documentation image location")
     _image(_body(requests.get(url, stream=True, timeout=(3, 6), allow_redirects=False), 12_000_000), path)
-    return f"{entry['caption']} Source: Microsoft Learn. {page}"
+    return f"{entry['caption']} Source: {publishers[origin.netloc]}. {page}"
 
 
 def _retrieve(entry, base, path, check_cancel=None):
@@ -205,10 +237,28 @@ def _retrieve(entry, base, path, check_cancel=None):
     raise ValueError("No matching reusable Commons image")
 
 
-def configured_visuals(topics, directory, progress, config=None, public_terms=""):
+@lru_cache(maxsize=1)
+def _public_vocabulary():
+    data = json.loads(Path(__file__).with_name("public_image_topics.json").read_text(encoding="utf8"))
+    return {name.casefold(): name for name in data["terms"]}
+
+
+def public_image_topic(title):
+    """Select a public dictionary entry locally, sending no transcript or draft title."""
+    vocabulary = _public_vocabulary()
+    words = re.findall(r"[a-z]+(?:-[a-z]+)*", title.casefold())
+    for size in range(min(6, len(words)), 0, -1):
+        for start in range(len(words) - size + 1):
+            phrase = " ".join(words[start:start + size])
+            if phrase in vocabulary and (size >= 2 or size == len(words)):
+                return vocabulary[phrase]
+    return None
+
+
+def configured_visuals(topics, directory, progress, config=None, public_terms="", *, deadline=None):
     product_figures = _product_figures()
     config = config or os.environ.get("ECHONOTE_VISUAL_MANIFEST")
-    if not config and not public_terms and not any(t.illustration_brief or t.topic in product_figures for t in topics):
+    if not config and not public_terms and not any(t.illustration_brief or t.topic in product_figures or _documentation_entry(t) or public_image_topic(t.topic) for t in topics):
         return {}
     manifest = Path(config) if config else None
     entries = {}
@@ -226,7 +276,7 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
     local_available = True
     result = {}
     attempts = 0
-    reference_deadline = time.monotonic() + 150
+    reference_deadline = min(time.monotonic() + 160, deadline) if deadline is not None else time.monotonic() + 150
     cancel = getattr(progress, "check_cancel", None)
 
     def check_reference_budget():
@@ -235,7 +285,11 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
         if time.monotonic() >= reference_deadline:
             raise ValueError("Meeting illustration time budget reached")
 
-    for index, topic in enumerate(topics):
+    # Resolve inexpensive screenshots before diffusion consumes the time budget.
+    ordered = sorted(enumerate(topics), key=lambda item: not (entries.get(item[1].topic) or
+                     item[1].topic in product_figures or _documentation_entry(item[1]) or public_image_topic(item[1].topic)))
+    fallback = []
+    for index, topic in ordered:
         entry = entries.get(topic.topic)
         if not isinstance(entry, dict) or not entry.get("kind"):
             term = next((t for t in terms if t not in used and re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", topic.topic, re.I)), None)
@@ -244,6 +298,11 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
                 entry = {"kind": "commons", "public_query": term, "caption": topic.simple_meaning}
             elif topic.topic in product_figures:
                 entry = dict(kind="product_figure", **product_figures[topic.topic])
+            elif (documentation := _documentation_entry(topic)):
+                entry = documentation
+            elif (public_topic := public_image_topic(topic.topic)) and public_topic not in used:
+                used.add(public_topic)
+                entry = {"kind": "commons", "public_query": public_topic, "caption": "Reference image for " + public_topic}
             elif local_available and topic.illustration_brief.strip():
                 entry = {"kind": "local_illustration", "prompt": topic.illustration_brief, "caption": topic.simple_meaning}
             else:
@@ -263,17 +322,42 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
             if meta.exists() and path.is_file():
                 caption = json.loads(meta.read_text(encoding="utf8"))
             else:
-                if attempts >= 8:
+                if attempts >= max(8, min(48, len(topics) * 2)):
                     raise ValueError("Visual request limit reached")
                 check_reference_budget()
                 attempts += 1
-                caption = _retrieve(entry, manifest.parent if manifest else directory, path, check_reference_budget)
+                try:
+                    caption = _retrieve(entry, manifest.parent if manifest else directory, path, check_reference_budget)
+                except (requests.Timeout, requests.ConnectionError):
+                    if entry["kind"] not in {"product_figure", "commons", "documentation"}:
+                        raise
+                    check_reference_budget()
+                    attempts += 1
+                    caption = _retrieve(entry, manifest.parent if manifest else directory, path, check_reference_budget)
                 meta.write_text(json.dumps(caption), encoding="utf8")
             result[index] = (path, "diagrams/" + path.name, caption)
         except (requests.RequestException, OSError, ValueError, KeyError, IndexError) as exc:
+            if entry["kind"] != "local_illustration":
+                fallback.append((index, topic))
             if entry["kind"] == "local_illustration" and isinstance(exc, requests.ConnectionError):
                 local_available = False
             if progress:
                 reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
                 progress(f"Reference unavailable for {topic.topic} ({reason}); using local diagram if applicable")
+    for index, topic in fallback:
+        if not local_available or time.monotonic() >= reference_deadline:
+            break
+        prompt = topic.illustration_brief or f"Educational illustration of {topic.topic}. {topic.simple_meaning}"
+        path = directory / ("illustration_" + hashlib.sha256(prompt.encode()).hexdigest()[:24] + ".png")
+        try:
+            caption = "Generated illustration of " + topic.topic
+            if not path.is_file():
+                _retrieve(dict(kind="local_illustration", prompt=prompt, caption=caption), directory, path,
+                          check_reference_budget)
+            result[index] = (path, "diagrams/" + path.name, caption)
+        except (requests.RequestException, ValueError, OSError) as exc:
+            if isinstance(exc, requests.ConnectionError):
+                break
+            if progress:
+                progress(f"Local illustration unavailable for {topic.topic}: {exc}")
     return result

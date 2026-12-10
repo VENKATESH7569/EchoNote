@@ -14,7 +14,26 @@ bool isCombinationClass(String passage) => [
 /// Rank worked examples against the source lines of this chapter only.
 Future<List<Map<String, dynamic>>> loadStudyReferences() async {
   final raw = await rootBundle.loadString('src/echonote/query_lessons.json');
-  return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+  final models = await rootBundle.loadString('src/echonote/modeling_lessons.json');
+  return [...(jsonDecode(raw) as List).cast<Map<String, dynamic>>(),
+    for (final row in (jsonDecode(models) as List).cast<Map<String, dynamic>>()) {...row, 'modeling': true}];
+}
+
+Future<Map<String, String>> loadPublicImageTopics() async {
+  final data = jsonDecode(await rootBundle.loadString('src/echonote/public_image_topics.json')) as Map;
+  return {for (final name in (data['terms'] as List).cast<String>()) name.toLowerCase(): name};
+}
+
+String? publicImageTopic(String title, Map<String, String> vocabulary) {
+  final words = RegExp(r'[a-z]+(?:-[a-z]+)*').allMatches(title.toLowerCase()).map((m) => m[0]!).toList();
+  for (var size = words.length.clamp(0, 6); size > 0; size--) {
+    if (size == 1 && words.length > 1) continue;
+    for (var start = 0; start + size <= words.length; start++) {
+      final name = vocabulary[words.sublist(start, start + size).join(' ')];
+      if (name != null) return name;
+    }
+  }
+  return null;
 }
 
 List<Map<String,dynamic>> chapterReferences(List<Map<String,dynamic>> library, List<String> lines) {
@@ -54,6 +73,8 @@ TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestam
         commonMistakes: (lesson['mistakes'] as List? ?? []).cast<String>(),
         simpleMeaning: lesson['meaning'] as String,
         howSpeakerExplained: lesson['mechanism'] as String,
+        whyItMatters: lesson['importance'] as String,
+        illustrationBrief: lesson['illustration_brief'] as String? ?? '',
         realExample: example['scenario'] as String,
         expectedResult: example['result'] as String,
         keyTakeaway: lesson['takeaway'] as String,

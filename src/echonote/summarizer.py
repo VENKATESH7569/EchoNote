@@ -150,8 +150,17 @@ class SummarizerService:
                         local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, planner, system, user, check_cancel=check)
                         local_completion.chapter_engine = LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name
+                # The compact local model resolves chapter-to-reference matches. Keep the
+                # selected model for free-form teaching when no reference covers a subject.
+                if chosen_preset == LocalLlmPreset.NEMOTRON_BOLT_E4B:
+                    planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
+                    if planner:
+                        local_completion.classify_chapter = lambda system, user, check: self._local_llm.complete(
+                            srv, planner, system, user, check_cancel=check)
+                        local_completion.chapter_engine = (
+                            f"{spec_name} (writing), {LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name} (indexing)")
                 models = [Path(gguf)]
-                if hasattr(local_completion, "plan_topics"):
+                if hasattr(local_completion, "plan_topics") or hasattr(local_completion, "classify_chapter"):
                     models.append(Path(planner))
                 local_completion.weights_id = repr([(str(p), p.stat().st_size, p.stat().st_mtime_ns)
                                                     for p in models if p.is_file()])
@@ -241,7 +250,9 @@ class SummarizerService:
                             doc_options=replace(opts, include_source_refs=True), on_stage_progress=emit_stage,
                             max_topics=min(12, max(8, (len(transcript.split()) + 899) // 900)))
                         return teach_recording(indexed, opts, settings, getattr(raw, "chapter_engine", label), raw.timed_chapter,
-                                               emit_stage, check_cancel, getattr(fn, "disk_stages", None))
+                                               emit_stage, check_cancel, getattr(fn, "disk_stages", None), transcript=transcript,
+                                               classify=getattr(raw, "classify_chapter", None),
+                                               review=getattr(raw, "classify_chapter", raw.timed_chapter))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))

@@ -21,7 +21,8 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
                 raise ValueError("Worked table has inconsistent column counts")
             add("table", [headers, *rows])
     add("h1", title)
-    paragraph(overview)
+    if not overview.startswith("Topics covered: " + ", ".join(analysis.topics_discussed) + "."):
+        paragraph(overview)
     add("h2", "Topics Covered & Visual Explanations")
     for number, topic in enumerate(analysis.topic_explanations, 1):
         entry = f"{number}. {topic.topic}"
@@ -82,10 +83,6 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     section("Questions discussed", [line for item in analysis.qa_items for line in (item.question, item.answer)])
     section("Recommended practices", analysis.best_practices_summary)
     section("Risks and blockers", analysis.risks_and_blockers)
-    section("Decisions", analysis.decisions_made)
-    if not analysis.action_item_entries:
-        section("Action items", analysis.action_items)
-    table(["Action","Owner","Deadline","Status"],[[a.task,a.owner,a.deadline,a.status] for a in analysis.action_item_entries])
     if options.include_exercises:
         section("Practice exercises",analysis.practice_exercises)
     if options.include_glossary:
@@ -173,14 +170,7 @@ def render_word(path, blocks):
 
 def inspect_exports(pdf_path, word_path, blocks):
     """Inspect the files on disk before publishing a saved meeting's new exports."""
-    import unicodedata
-    from collections import Counter
     from docx import Document
-    from PySide6.QtPdf import QPdfDocument
-
-    def compact(text):
-        return "".join(unicodedata.normalize("NFKC", text).split()).translate({0x00AD: None, 0x200B: None})
-
     word = Document(word_path)
     paragraphs = {p.text for p in word.paragraphs}
     expected_tables = [value for kind, value in blocks if kind == "table"]
@@ -195,6 +185,17 @@ def inspect_exports(pdf_path, word_path, blocks):
             raise ValueError("Word export lost manuscript text")
     if len(word.inline_shapes) != sum(kind == "image" for kind, _ in blocks):
         raise ValueError("Word illustration count differs from the manuscript")
+
+    inspect_pdf(pdf_path, blocks)
+
+
+def inspect_pdf(pdf_path, blocks):
+    import unicodedata
+    from collections import Counter
+    from PySide6.QtPdf import QPdfDocument
+
+    def compact(text):
+        return "".join(unicodedata.normalize("NFKC", text).split()).translate({0x00AD: None, 0x200B: None})
 
     pdf = QPdfDocument()
     try:

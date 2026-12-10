@@ -452,7 +452,7 @@ class ModelManager:
         preset: LocalLlmPreset,
         on_progress: Callable[[float, str], None] | None = None,
     ) -> str:
-        if preset == LocalLlmPreset.QWEN3_4B and not self.is_llm_ready(LocalLlmPreset.QWEN25_15B):
+        if preset in (LocalLlmPreset.QWEN3_4B, LocalLlmPreset.NEMOTRON_BOLT_E4B) and not self.is_llm_ready(LocalLlmPreset.QWEN25_15B):
             self.download_llm_preset(LocalLlmPreset.QWEN25_15B, on_progress)
         spec = LLM_PRESETS[preset]
         if sys.platform == "win32":

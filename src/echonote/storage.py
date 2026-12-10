@@ -12,7 +12,7 @@ from typing import Callable
 from .diagram_generator import generate_topic_visuals
 from .educational_pipeline import correct_transcript_turns
 from .pdf_exporter import render_pdf
-from .manuscript import build_manuscript, inspect_exports, render_word, write_markdown
+from .manuscript import build_manuscript, inspect_pdf, write_markdown
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -226,13 +226,20 @@ class MeetingStorage:
                 encoding="utf-8",
             )
         if "explanation" in outputs:
+            unfinished = analysis.unfinished_lessons or [topic.topic for topic in analysis.topic_explanations
+                          if topic.simple_meaning.startswith("Source outline. The local model did not finish")]
+            if unfinished:
+                raise ValueError("Explanation still needs lessons on " + ", ".join(unfinished)
+                                 + ". Retry generation to reuse completed local chapters.")
             supplemental = {}
             topic_visuals = generate_topic_visuals(
                 supplemental=supplemental,
+                visual_deadline=getattr(analysis, "_visual_deadline", None),
                 target_dir=target_dir,
                 title=analysis.meeting_title,
                 topics=analysis.topic_explanations,
                 include_diagrams=opts.include_diagrams,
+                illustrate_steps=True,
                 visual_manifest=opts.visual_manifest,
                 public_image_terms=opts.public_image_terms,
                 on_progress=on_stage_progress,
@@ -247,11 +254,10 @@ class MeetingStorage:
                 staging = Path(tmp)
                 write_markdown(staging / explanation_md_file.name, blocks, asset_base=target_dir)
                 render_pdf(staging / explanation_pdf_file.name, analysis.meeting_title, blocks, on_stage_progress)
-                render_word(staging / "explanation.docx", blocks)
                 if on_stage_progress:
-                    on_stage_progress("Inspecting PDF and editable Word guide")
-                inspect_exports(staging / explanation_pdf_file.name, staging / "explanation.docx", blocks)
-                destinations = [explanation_md_file, explanation_pdf_file, target_dir / "explanation.docx"]
+                    on_stage_progress("Inspecting the explanation PDF")
+                inspect_pdf(staging / explanation_pdf_file.name, blocks)
+                destinations = [explanation_md_file, explanation_pdf_file]
                 replaced = []
                 try:
                     for dest in destinations:
