@@ -3,8 +3,8 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from PySide6.QtCore import QMarginsF, QSizeF, QUrl
-from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPdfWriter, QTextCursor, QTextDocument, QTextFormat
+from PySide6.QtCore import QMarginsF, QUrl
+from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 
 def render_pdf(out_path, title, blocks, on_progress=None):
@@ -47,22 +47,6 @@ def render_pdf(out_path, title, blocks, on_progress=None):
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
         writer.setPageMargins(QMarginsF(16,16,16,17),QPageLayout.Unit.Millimeter)
         writer.setTitle(title)
-        # Size the document to the printable area so Qt does not add a second set of margins.
-        doc.setPageSize(QSizeF(writer.pageLayout().paintRectPixels(writer.resolution()).size()))
-        layout = doc.documentLayout()
-        page_height = doc.pageSize().height()
-        block = doc.begin()
-        while block.isValid():
-            following = block.next()
-            if block.blockFormat().headingLevel() and following.isValid():
-                heading_page = layout.blockBoundingRect(block).top() // page_height
-                next_page = layout.blockBoundingRect(following).top() // page_height
-                if next_page > heading_page:
-                    cursor = QTextCursor(block)
-                    fmt = block.blockFormat()
-                    fmt.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
-                    cursor.setBlockFormat(fmt)
-            block = following
         doc.print_(writer)
         del writer
         if temp.stat().st_size < 100:
