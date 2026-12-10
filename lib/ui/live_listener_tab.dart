@@ -137,6 +137,7 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
             if (c.documentPercent >= 0 && c.documentPercent < 100) ...[
               Text('About ${100 - c.documentPercent}% remaining'),
               LinearProgressIndicator(value: c.documentPercent / 100),
+              TextButton(onPressed: c.cancelDocumentGeneration, child: const Text("Cancel document generation")),
             ],
           ])),
         if (c.statusBanner.isNotEmpty)

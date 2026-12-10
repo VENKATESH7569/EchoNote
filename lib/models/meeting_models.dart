@@ -113,6 +113,7 @@ class DocGenOptions {
   const DocGenOptions({
     this.style = DocxStylePreset.visualGuide,
     this.depth = ExplanationDepth.beginner,
+    this.publicImageTerms = '',
     this.includeDiagrams = true,
     this.includeExamples = true,
     this.includeCode = true,
@@ -123,6 +124,7 @@ class DocGenOptions {
 
   final DocxStylePreset style;
   final ExplanationDepth depth;
+  final String publicImageTerms;
   final bool includeDiagrams;
   final bool includeExamples;
   final bool includeCode;
@@ -133,6 +135,7 @@ class DocGenOptions {
   DocGenOptions copyWith({
     DocxStylePreset? style,
     ExplanationDepth? depth,
+    String? publicImageTerms,
     bool? includeDiagrams,
     bool? includeExamples,
     bool? includeCode,
@@ -143,6 +146,7 @@ class DocGenOptions {
       DocGenOptions(
         style: style ?? this.style,
         depth: depth ?? this.depth,
+        publicImageTerms: publicImageTerms ?? this.publicImageTerms,
         includeDiagrams: includeDiagrams ?? this.includeDiagrams,
         includeExamples: includeExamples ?? this.includeExamples,
         includeCode: includeCode ?? this.includeCode,
@@ -179,6 +183,7 @@ class DocGenOptions {
         return DocGenOptions(
           style: style,
           depth: depth,
+          publicImageTerms: publicImageTerms,
           includeDiagrams: includeDiagrams,
           includeExamples: includeExamples,
           includeCode: false,
@@ -659,6 +664,8 @@ class TopicExplanation {
     this.expectedResult = '',
     this.beforeAfterTable,
     this.realWorldUseCases = const [],
+    this.illustrationBrief = '',
+    this.technicalCorrections = const [],
     this.commonMistakes = const [],
     this.bestPractices = const [],
     this.keyTakeaway = '',
@@ -680,6 +687,8 @@ class TopicExplanation {
   final String expectedResult;
   final BeforeAfterTable? beforeAfterTable;
   final List<String> realWorldUseCases;
+  final String illustrationBrief;
+  final List<String> technicalCorrections;
   final List<String> commonMistakes;
   final List<String> bestPractices;
   final String keyTakeaway;
@@ -702,6 +711,8 @@ class TopicExplanation {
         if (beforeAfterTable != null)
           'beforeAfterTable': beforeAfterTable!.toJson(),
         'realWorldUseCases': realWorldUseCases,
+        'illustrationBrief': illustrationBrief,
+        'technicalCorrections': technicalCorrections,
         'commonMistakes': commonMistakes,
         'bestPractices': bestPractices,
         'keyTakeaway': keyTakeaway,
@@ -735,6 +746,8 @@ class TopicExplanation {
         realWorldUseCases: (json['realWorldUseCases'] as List<dynamic>? ?? [])
             .map((e) => e.toString())
             .toList(),
+        illustrationBrief: json['illustrationBrief'] as String? ?? '',
+        technicalCorrections: (json['technicalCorrections'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
         commonMistakes: (json['commonMistakes'] as List<dynamic>? ?? [])
             .map((e) => e.toString())
             .toList(),
@@ -1044,6 +1057,7 @@ class EchoNoteSettings {
     this.docStyle = DocxStylePreset.visualGuide,
     this.explanationDepth = ExplanationDepth.beginner,
     this.outputs = const ['full', 'explanation'],
+    this.publicImageTerms = '',
     this.docIncludeDiagrams = true,
     this.docIncludeExamples = true,
     this.docIncludeCode = true,
@@ -1077,6 +1091,7 @@ class EchoNoteSettings {
   final DocxStylePreset docStyle;
   final ExplanationDepth explanationDepth;
   final List<String> outputs;
+  final String publicImageTerms;
   final bool docIncludeDiagrams;
   final bool docIncludeExamples;
   final bool docIncludeCode;
@@ -1087,6 +1102,7 @@ class EchoNoteSettings {
   DocGenOptions buildDocOptions() => DocGenOptions(
         style: docStyle,
         depth: explanationDepth,
+        publicImageTerms: publicImageTerms,
         includeDiagrams: docIncludeDiagrams,
         includeExamples: docIncludeExamples,
         includeCode: docIncludeCode,
@@ -1145,6 +1161,7 @@ class EchoNoteSettings {
     DocxStylePreset? docStyle,
     ExplanationDepth? explanationDepth,
     List<String>? outputs,
+    String? publicImageTerms,
     bool? docIncludeDiagrams,
     bool? docIncludeExamples,
     bool? docIncludeCode,
@@ -1179,6 +1196,7 @@ class EchoNoteSettings {
       docStyle: docStyle ?? this.docStyle,
       explanationDepth: explanationDepth ?? this.explanationDepth,
       outputs: outputs ?? this.outputs,
+      publicImageTerms: publicImageTerms ?? this.publicImageTerms,
       docIncludeDiagrams: docIncludeDiagrams ?? this.docIncludeDiagrams,
       docIncludeExamples: docIncludeExamples ?? this.docIncludeExamples,
       docIncludeCode: docIncludeCode ?? this.docIncludeCode,
@@ -1214,6 +1232,7 @@ class EchoNoteSettings {
         'docStyle': docStyle.name,
         'explanationDepth': explanationDepth.name,
         'outputs': outputs,
+        'publicImageTerms': publicImageTerms,
         'docIncludeDiagrams': docIncludeDiagrams,
         'docIncludeExamples': docIncludeExamples,
         'docIncludeCode': docIncludeCode,
@@ -1278,6 +1297,7 @@ class EchoNoteSettings {
         orElse: () => ExplanationDepth.beginner,
       ),
       outputs: (json['outputs'] as List?)?.whereType<String>().toList() ?? const ['full', 'explanation'],
+      publicImageTerms: json['publicImageTerms'] as String? ?? '',
       docIncludeDiagrams: json['docIncludeDiagrams'] as bool? ?? true,
       docIncludeExamples: json['docIncludeExamples'] as bool? ?? true,
       docIncludeCode: json['docIncludeCode'] as bool? ?? true,

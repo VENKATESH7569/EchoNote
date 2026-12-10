@@ -315,6 +315,31 @@ class ModelsPage(QWidget):
         self.sw_doc_source_refs = _add_doc_switch(
             "Include Source References", self.ctrl.settings.doc_include_source_refs, "doc_include_source_refs"
         )
+        dc.addWidget(BodyLabel("Public topics to search on Wikimedia Commons", doc_card))
+        terms = LineEdit(doc_card)
+        terms.setPlaceholderText("Comma-separated topics, for example Wheatstone bridge, pulley")
+        terms.setText(self.ctrl.settings.public_image_terms)
+        terms.editingFinished.connect(lambda: self.ctrl.update_settings(public_image_terms=terms.text().strip()))
+        dc.addWidget(terms)
+        references = QHBoxLayout()
+        reference_label = CaptionLabel(self.ctrl.settings.visual_manifest or "Local diagrams", doc_card)
+        reference_label.setWordWrap(True)
+        choose = PushButton("Choose visual references…", doc_card)
+        clear = PushButton("Clear", doc_card)
+        def set_reference(path):
+            self.ctrl.update_settings(visual_manifest=path)
+            reference_label.setText(path or "Local diagrams")
+        def choose_reference():
+            path, _ = QFileDialog.getOpenFileName(self, "Choose approved visual references", "", "Reference manifest (*.json)")
+            if path:
+                set_reference(path)
+        choose.clicked.connect(choose_reference)
+        clear.clicked.connect(lambda: set_reference(""))
+        references.addWidget(choose)
+        references.addWidget(clear)
+        references.addStretch(1)
+        dc.addLayout(references)
+        dc.addWidget(reference_label)
         root.addWidget(doc_card)
 
         # Section 5: Security & Privacy Vault

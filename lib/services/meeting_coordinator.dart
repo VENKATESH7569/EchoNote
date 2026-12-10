@@ -722,8 +722,18 @@ class MeetingCoordinator extends ChangeNotifier {
   Future<void> _documentQueue = Future.value();
   String backgroundMessage = '';
   int documentPercent = -1;
+  bool _documentCancelled = false;
+
+  void cancelDocumentGeneration() {
+    if (documentPercent >= 0 && documentPercent < 100) {
+      _documentCancelled = true;
+      backgroundMessage = 'Cancelling document generation…';
+      notifyListeners();
+    }
+  }
 
   void _documentProgress(String message) {
+    if (_documentCancelled) throw GuideCancelled();
     final match = RegExp(r'(?:section|topics?) (\d+)/(\d+)', caseSensitive: false).firstMatch(message);
     if (match != null) {
       final done = int.parse(match[1]!) - 1, total = int.parse(match[2]!);
@@ -742,6 +752,7 @@ class MeetingCoordinator extends ChangeNotifier {
 
   Future<MeetingRecord> _generateDocuments(Future<MeetingRecord> Function() work) {
     final result = _documentQueue.then((_) async {
+      _documentCancelled = false;
       documentPercent = 0;
       _documentProgress('Generating meeting documents…');
       try {
@@ -750,6 +761,7 @@ class MeetingCoordinator extends ChangeNotifier {
         _documentProgress('Saved "${record.title}" in Meetings.');
         return record;
       } catch (error) {
+        _documentCancelled = false;
         documentPercent = -1;
         _documentProgress('Document generation interrupted. $error');
         rethrow;

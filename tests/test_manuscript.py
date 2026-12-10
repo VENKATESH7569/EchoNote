@@ -1,0 +1,127 @@
+from pathlib import Path
+import json
+
+from echonote.visual_sources import configured_visuals
+from echonote.models import TopicExplanation
+
+
+def test_visual_requests_use_only_explicit_reference_mapping(tmp_path, monkeypatch):
+    import requests
+    from PySide6.QtGui import QImage, QColor
+    subject = TopicExplanation("Private topic", "", "Meaning", "Mechanism", "Example")
+    def offline(*args, **kwargs):
+        raise AssertionError("unexpected remote reference request")
+    monkeypatch.setattr(requests, "get", offline)
+    monkeypatch.delenv("ECHONOTE_VISUAL_MANIFEST", raising=False)
+    assert configured_visuals([subject], tmp_path, None) == {}
+    image = QImage(400, 200, QImage.Format.Format_RGB32)
+    image.fill(QColor("navy"))
+    for n in range(400):
+        image.setPixelColor(n,100,QColor("white"))
+    assert image.save(str(tmp_path / "interface.png"))
+    manifest = tmp_path / "references.json"
+    manifest.write_text(json.dumps({subject.topic: {
+        "kind": "screenshot", "path": "interface.png",
+        "source": "User-supplied reference", "caption": "A specific interaction",
+    }}))
+    monkeypatch.setenv("ECHONOTE_VISUAL_MANIFEST", str(manifest))
+    result = configured_visuals([subject], tmp_path, None)
+    artifact, _, caption = result[0]
+    assert artifact.exists() and "User-supplied reference" in caption
+    assert QImage(str(artifact)).width() == 400
+    assert configured_visuals([subject], tmp_path, None) == result
+
+
+def test_extra_worked_tables_and_code_survive_both_editable_outputs(tmp_path):
+    from docx import Document
+    from echonote.manuscript import build_manuscript, write_markdown, render_word
+    from echonote.models import CodeExampleSpec, DocGenOptions, MeetingAnalysis
+    topic = TopicExplanation("Set union", "", "Combine members", "Keep distinct values", "Two sets")
+    topic.worked_tables = [dict(title=name, columns=["Member"], rows=[[value]])
+                           for name, value in [("Left", "a"), ("Right", "b"), ("Union", "a and b")]]
+    topic.code_examples = [CodeExampleSpec("Union", "Python", "a | b", "Combine two sets")]
+    analysis = MeetingAnalysis("Sets", "sets", "Set operations", [], [], [], [], [], "Test")
+    analysis.topic_explanations = [topic]
+    blocks = build_manuscript("Sets", "", analysis, [], DocGenOptions())
+    write_markdown(tmp_path / "guide.md", blocks)
+    render_word(tmp_path / "guide.docx", blocks)
+    doc = Document(tmp_path / "guide.docx")
+    assert [t.cell(1,0).text for t in doc.tables] == ["a", "b", "a and b"]
+    assert any(p.text == "a | b" for p in doc.paragraphs)
+    md = (tmp_path / "guide.md").read_text("utf8")
+    assert "a | b" in md and "| a and b |" in md
+
+def test_join_checker_catches_missing_duplicate_and_unmatched_rows():
+    import pytest
+    from echonote.learning_guide import JoinCheck, Table
+    left = Table(title="Orders", columns=["id"], rows=[["1"], ["2"]])
+    right = Table(title="Shipments", columns=["id"], rows=[["1"], ["1"], ["3"]])
+    matches = [["1", "1"], ["1", "1"]]
+    for kind, rows in {
+        "inner": matches,
+        "left": matches + [["2", "NULL"]],
+        "right": matches + [["NULL", "3"]],
+        "full": matches + [["2", "NULL"], ["NULL", "3"]],
+        "left_anti": [["2", "NULL"]],
+        "right_anti": [["NULL", "3"]],
+    }.items():
+        check = JoinCheck(kind=kind, left=0, right=1, output=2, keys=[["id","id"]],
+                          projection=["left.id","right.id"])
+        output = Table(title="Result", columns=["Order", "Shipment"], rows=rows)
+        check.verify([left, right, output])
+        with pytest.raises(ValueError, match="disagrees"):
+            check.verify([left, right, output.model_copy(update={"rows": rows + [rows[0]]})])
+def test_encrypted_checkpoints_isolate_model_source_and_expire(tmp_path):
+    import sqlite3
+    import sys
+    import pytest
+    from echonote.guide_checkpoints import GuideCheckpoints
+
+    if sys.platform != "win32":
+        pytest.skip("Windows per-user data protection")
+    current = GuideCheckpoints(tmp_path, b"meeting-a/model-a")
+    current.put(b"lesson", "sample stage text")
+    assert current.get(b"lesson") == "sample stage text"
+    assert current.get(b"other prompt") is None
+    assert GuideCheckpoints(tmp_path, b"meeting-b/model-a").get(b"lesson") is None
+    assert GuideCheckpoints(tmp_path, b"meeting-a/model-b").get(b"lesson") is None
+    with sqlite3.connect(current.file) as db:
+        assert b"sample stage text" not in db.execute("SELECT body FROM stage").fetchone()[0]
+        db.execute("UPDATE stage SET created=0")
+    assert current.get(b"lesson") is None
+
+
+def test_generated_color_noise_is_rejected(tmp_path):
+    import random
+    import pytest
+    from PySide6.QtGui import QImage
+    from echonote.visual_sources import _image
+
+    rng = random.Random(2137)
+    tile = QImage(128, 128, QImage.Format.Format_RGB32)
+    for y in range(128):
+        for x in range(128):
+            tile.setPixel(x, y, 0xff000000 | rng.getrandbits(24))
+    sample = tmp_path / "noise.png"
+    assert tile.scaled(512, 512).save(str(sample))
+    with pytest.raises(ValueError, match="unstructured noise"):
+        _image(sample.read_bytes(), tmp_path / "figure.png", generated=True)
+
+
+def test_pdf_inspector_detects_lost_text_under_intact_headings(tmp_path):
+    import pytest
+    from PySide6.QtWidgets import QApplication
+    from echonote.manuscript import inspect_exports, render_word
+    from echonote.pdf_exporter import render_pdf
+
+    app = QApplication.instance() or QApplication([])
+    blocks = [("h1", "Sandstone"), ("paragraph", "Minerals cement sand grains together.")]
+    word = tmp_path / "guide.docx"
+    pdf = tmp_path / "guide.pdf"
+    render_word(word, blocks)
+    render_pdf(pdf, "Sandstone", blocks[:1])
+    with pytest.raises(ValueError, match="PDF text is incomplete"):
+        inspect_exports(pdf, word, blocks)
+    render_pdf(pdf, "Sandstone", blocks)
+    inspect_exports(pdf, word, blocks)
+

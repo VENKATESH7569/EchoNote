@@ -513,6 +513,14 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   onChanged: (v) =>
                       c.updateSettings(s.copyWith(docIncludeDiagrams: v)),
                 ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: TextFormField(
+                    initialValue: s.publicImageTerms,
+                    decoration: const InputDecoration(labelText: 'Public topics to search on Wikimedia Commons', hintText: 'Comma-separated topics'),
+                    onChanged: (v) => c.updateSettings(c.settings.copyWith(publicImageTerms: v)),
+                  ),
+                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Include Worked Examples'),

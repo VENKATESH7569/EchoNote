@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 import '../models/meeting_models.dart';
-import 'security_service.dart';
+import 'package:crypto/crypto.dart';
 
 class DiagramGenerator {
   static const List<(int border, int tint, int dark)> _palette = [
@@ -894,58 +894,113 @@ ${boxes.toString()}
     await outFile.writeAsString(svg);
   }
 
-  static Future<File?> _tryFetchEducationalImage(
-    String topicName,
-    Directory diagDir,
-    int idx,
-  ) async {
-    if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
-    final clean = topicName.replaceAll(RegExp(r'[^a-zA-Z0-9\s_-]+'), ' ').trim();
-    if (clean.isEmpty) return null;
-    final words = clean.split(RegExp(r'\s+'));
-    final candidates = [
-      words.take(4).join('_'),
-      if (words.length > 2) words.take(2).join('_'),
-    ];
-    for (final cand in candidates) {
-      try {
-        final apiUri = SecurityService.validateHttpsDownloadUrl(
-          'https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encodeComponent(cand)}',
-        );
-        final r = await http
-            .get(apiUri, headers: {'User-Agent': 'EchoNote/1.0.3'})
-            .timeout(const Duration(seconds: 3));
-        if (r.statusCode != 200) continue;
-        final data = jsonDecode(r.body) as Map<String, dynamic>;
-        final thumb =
-            ((data['thumbnail'] as Map<String, dynamic>?)?['source'] as String?) ??
-                '';
-        final low = thumb.toLowerCase();
-        if (!low.endsWith('.png') &&
-            !low.endsWith('.jpg') &&
-            !low.endsWith('.jpeg')) {
-          continue;
-        }
-        final thumbUri = SecurityService.validateHttpsDownloadUrl(thumb);
-        final imgResp = await http.get(thumbUri).timeout(const Duration(seconds: 4));
-        final raw = imgResp.bodyBytes;
-        if (imgResp.statusCode != 200 || raw.length < 1024 || raw.length > 2500000) {
-          continue;
-        }
-        final isPng = raw.length >= 4 &&
-            raw[0] == 0x89 &&
-            raw[1] == 0x50 &&
-            raw[2] == 0x4E &&
-            raw[3] == 0x47;
-        final isJpg = raw.length >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF;
-        if (!isPng && !isJpg) continue;
-        final dest = File(
-          '${diagDir.path}${Platform.pathSeparator}topic_${idx}_ref.${isPng ? 'png' : 'jpg'}',
-        );
-        await dest.writeAsBytes(raw);
-        return dest;
-      } catch (_) {}
+  static Future<bool> _savePng(Uint8List bytes, File file) async {
+    try {
+        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        try {
+          final desc = await ui.ImageDescriptor.encoded(buffer);
+          try {
+            if (math.min(desc.width,desc.height)<160 || desc.width*desc.height>16000000) return false;
+            final codec = await desc.instantiateCodec();
+            try {
+              final img = (await codec.getNextFrame()).image;
+              try {
+                final png = await img.toByteData(format: ui.ImageByteFormat.png);
+                if (png == null) return false;
+                await file.writeAsBytes(png.buffer.asUint8List(png.offsetInBytes,png.lengthInBytes));
+              } finally { img.dispose(); }
+            } finally { codec.dispose(); }
+          } finally { desc.dispose(); }
+        } finally { buffer.dispose(); }
+      return true;
+    } on Exception {
+      return false;
     }
+  }
+
+  static Future<File?> _localIllustration(String prompt, Directory dir) async {
+    final file = File('${dir.path}/local_${sha256.convert(utf8.encode(prompt))}.png');
+    if (await file.exists()) return file;
+    final client = HttpClient()..findProxy = ((_) => 'DIRECT')
+                               ..connectionTimeout = const Duration(seconds: 2);
+    try {
+      final req = await client.postUrl(Uri.parse('http://127.0.0.1:7860/sdapi/v1/txt2img'));
+      req.followRedirects = false;
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({'prompt':prompt,'steps':12,'width':768,'height':512,'batch_size':1,'n_iter':1}));
+      final response = await req.close().timeout(const Duration(seconds: 45));
+      if (response.statusCode != 200) return null;
+      final body = BytesBuilder();
+      await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+        if (body.length + chunk.length > 16000000) return null;
+        body.add(chunk);
+      }
+      final data = jsonDecode(utf8.decode(body.takeBytes()));
+      final images = data['images'];
+      if (images is! List || images.isEmpty || images.first is! String) return null;
+      return await _savePng(base64Decode(images.first),file) ? file : null;
+    } finally {
+      client.close(force:true);
+    }
+  }
+
+  static Future<({File file, String relPath, String caption})?> _commonsImage(
+      String term, Directory dir, String meaning) async {
+    final stem = 'commons_${sha256.convert(utf8.encode(term))}';
+    final file = File('${dir.path}/$stem.png');
+    final meta = File('${dir.path}/$stem.txt');
+    final client = http.Client();
+    Future<Uint8List> read(Uri uri, int limit) async {
+      final req = http.Request('GET', uri)..followRedirects = false;
+      req.headers['User-Agent'] = 'EchoNote/1.0.3 (github.com/VENKATESH7569/EchoNote)';
+      final res = await client.send(req).timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) throw const FormatException('Image provider unavailable');
+      final body = BytesBuilder();
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 5))) {
+        if (body.length + chunk.length > limit) throw const FormatException('Image too large');
+        body.add(chunk);
+      }
+      return body.takeBytes();
+    }
+    try {
+      if (await file.exists() && await meta.exists()) {
+        return (file: file, relPath: 'diagrams/$stem.png', caption: '$meaning — ${await meta.readAsString()}');
+      }
+      final query = Uri.https('commons.wikimedia.org', '/w/api.php', {
+        'action':'query','format':'json','generator':'search','gsrsearch':term,
+        'gsrnamespace':'6','gsrlimit':'4','prop':'imageinfo','iiprop':'url|extmetadata','iiurlwidth':'960',
+      });
+      final data = jsonDecode(utf8.decode(await read(query, 200000)));
+      final pages = (data['query']?['pages'] as Map?)?.values.toList() ?? [];
+      pages.sort((a,b) => ((a['index'] as int?) ?? 999).compareTo((b['index'] as int?) ?? 999));
+      final words = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+      Set<String> tokens(String text) => words.allMatches(text.toLowerCase())
+          .map((match) => match.group(0)!).toSet();
+      final subject = tokens(term)..removeAll({'a','the','of','and','diagram','illustration','photo','image'});
+      for (final page in pages) {
+        final title = tokens(page['title']?.toString() ?? '');
+        if (subject.isNotEmpty && title.intersection(subject).length * 2 < subject.length) continue;
+        final candidates = page['imageinfo'];
+        if (candidates is! List || candidates.isEmpty) continue;
+        final info = candidates.first;
+        final license = info['extmetadata']?['LicenseShortName']?['value'] ?? '';
+        if (!RegExp(r'^(CC0|Public domain|CC BY(-SA)? [1-4]\.0)$').hasMatch(license)) continue;
+        final uri = Uri.tryParse(info['thumburl'] ?? '');
+        if (uri == null || uri.scheme != 'https' || uri.authority != 'upload.wikimedia.org') continue;
+        try {
+          final bytes = await read(uri, 5000000);
+          if (!await _savePng(bytes, file)) continue;
+        } on Exception {
+          continue;
+        }
+        final artist = (info['extmetadata']?['Artist']?['value'] ?? '').toString().replaceAll(RegExp('<[^>]+>'),'');
+        final credit = "${page['title']}, $artist, $license. ${info['descriptionurl']}";
+        await meta.writeAsString(credit);
+        return (file:file, relPath:'diagrams/$stem.png', caption:'$meaning — $credit');
+      }
+    } on Exception {
+      return null;
+    } finally { client.close(); }
     return null;
   }
 
@@ -954,7 +1009,8 @@ ${boxes.toString()}
     required Directory targetDir,
     required String title,
     required List<TopicExplanation> topics,
-    bool fetchWebImages = false,
+    Map<int, ({File file, String relPath, String caption})>? supplemental,
+    String publicImageTerms = '',
     bool includeDiagrams = true,
     bool illustrateSteps = false,
     void Function(String)? onProgress,
@@ -971,11 +1027,52 @@ ${boxes.toString()}
       await diagDir.create(recursive: true);
     }
 
+    final terms = publicImageTerms.split(',').map((s) => s.trim())
+        .where((s) => s.length >= 2 && s.length <= 100).toSet().toList()..sort((a,b) => b.length.compareTo(a.length));
+    final used = <String>{};
+    var localRequests = 0;
+    final referenceTime = Stopwatch()..start();
     final items = topics;
     final out = <({File file, String relPath, String caption})>[];
     for (var i = 0; i < items.length; i++) {
       var te = items[i];
       final idx = i + 1;
+      if (used.length < 8 && referenceTime.elapsed < const Duration(seconds: 105)) {
+        final matched = terms.where((term) => !used.contains(term) &&
+            RegExp('(?:^|[^\\w])${RegExp.escape(term)}(?:\$|[^\\w])',caseSensitive:false).hasMatch(te.topic));
+        if (matched.isNotEmpty) {
+          final term = matched.first;
+          used.add(term);
+          final ref = await _commonsImage(term,diagDir,te.simpleMeaning);
+          if (ref != null) {
+            if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+              out.add(ref);
+              continue;
+            }
+            supplemental[i] = ref;
+          } else {
+            onProgress?.call('No reusable image found for $term. Checking local diagrams.');
+          }
+        }
+      }
+      if (!(supplemental?.containsKey(i) ?? false) && localRequests < 8 &&
+          referenceTime.elapsed < const Duration(seconds: 105) && te.illustrationBrief.trim().isNotEmpty) {
+        localRequests++;
+        try {
+          final file = await _localIllustration(te.illustrationBrief,diagDir);
+          if (file != null) {
+            final ref = (file:file, relPath:'diagrams/${file.uri.pathSegments.last}', caption:'${te.simpleMeaning} — Locally generated illustration');
+            if (supplemental == null || te.diagramSpec == null || te.diagramSpec!.diagramType == 'none') {
+              out.add(ref);
+              continue;
+            }
+            supplemental[i] = ref;
+          }
+        } on Exception {
+          localRequests = 8;
+          onProgress?.call('Local illustration service unavailable. Checking local diagrams.');
+        }
+      }
       var spec = _resolveSpec(te);
       if (illustrateSteps && spec.diagramType == 'none' && te.workflowSteps.length >= 2) {
         spec = DiagramSpec(diagramType:'process',title:te.topic,caption:te.howSpeakerExplained,
@@ -1001,9 +1098,6 @@ ${boxes.toString()}
       final caption = spec.caption.isNotEmpty
           ? spec.caption
           : 'Visual Diagram — ${te.topic}';
-      if (fetchWebImages) {
-        await _tryFetchEducationalImage(te.topic, diagDir, idx);
-      }
       out.add((file: primaryFile, relPath: relPath, caption: caption));
     }
     return out;
@@ -1022,7 +1116,7 @@ ${boxes.toString()}
       targetDir: targetDir,
       title: title,
       topics: topics,
-      fetchWebImages: false,
+
     );
     final valid = list.where((v) => v.relPath.isNotEmpty).toList();
     final first = valid.isNotEmpty ? valid.first.relPath : 'diagrams/topic_1.png';

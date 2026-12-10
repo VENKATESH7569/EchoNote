@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import CancelledError
 import atexit
 import json
 import os
@@ -90,18 +91,26 @@ class LocalLlamaServer:
         model_path: str,
         sys_prompt: str,
         user_prompt: str,
+        *, check_cancel=None,
     ) -> str | None:
         try:
+            if check_cancel:
+                check_cancel()
             port = self._ensure_started(server_exe, model_path)
+            schema = getattr(sys_prompt, "schema", {})
+            response_tokens = {"SourceIndex": 220, "Review": 384, "RevisionVerdict": 32,
+                               "FactVerdict": 48, "OutlineAudit": 512,
+                               "ClassroomBatch": 3072, "SectionGuide": 3072, "Lesson": 3072}
             with requests.post(
                 f"http://127.0.0.1:{port}/v1/chat/completions",
                 json={
                     "model": Path(model_path).stem,
                     "temperature": 0.25,
-                    "max_tokens": 3000 if getattr(sys_prompt, "schema", {}).get("title") in ("ClassroomBatch", "SectionGuide") else 1600,
+                    "max_tokens": min(getattr(sys_prompt, "token_limit", 3072),
+                                      response_tokens.get(schema.get("title"), 1600)),
                     "stream": True,
                     "chat_template_kwargs": {"enable_thinking": False},
-                    "response_format": {"type": "json_object", "schema": sys_prompt.schema}
+                    "response_format": {"type": "json_schema", "json_schema": {"name": schema.get("title", "response"), "strict": True, "schema": schema}}
                     if hasattr(sys_prompt, "schema") else {"type": "json_object"},
                     "messages": [
                         {"role": "system", "content": sys_prompt},
@@ -114,6 +123,8 @@ class LocalLlamaServer:
                 resp.raise_for_status()
                 parts = []
                 for line in resp.iter_lines(chunk_size=512):
+                    if check_cancel:
+                        check_cancel()
                     if not line.startswith(b"data:"):
                         continue
                     payload = line[5:].strip()
@@ -124,6 +135,8 @@ class LocalLlamaServer:
                         if choice.get("finish_reason") == "stop":
                             return "".join(parts) or None
                 return None
+        except CancelledError:
+            raise
         except Exception:
             return None
 

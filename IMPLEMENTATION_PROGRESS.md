@@ -1,0 +1,51 @@
+# EchoNote educational guide upgrade
+
+Development branch: `codex/educational-manuscript`. Rollback point: `2f6a569`. The release job for this parent commit runs independently.
+
+## Phase 1 — baseline and diagnosis
+
+The original 44-minute notes contain 667 captured turns. The build-48 baseline PDF is `build/pdf-release-check-20261209-203343/class/2026-12-09_20-33_Data_Modeling_and_Querying/explanation.pdf`. It has 19 topics, 21 pages, and 19 embedded illustrations. The previous ChatGPT DOCX is unavailable at its supplied Downloads path. Use this PDF and the original notes for the regression comparison.
+
+* Windows long-guide routing in `guide_adapter.reviewed_analysis` calls `indexed_guide.teach_indexed`. For a matching class, a catalog cue can select an entire stored definition and example without a call to the instructor. Flutter repeats this behavior in `llm_service.dart`. More model parameters alone cannot repair a branch that bypasses the model.
+* In the reference-assisted route, the planner sees roughly 520 characters of ranked evidence per chapter. Omitted details can include exceptions and questions discussed briefly. The general multi-pass engine already supports a full-source coverage audit and section review.
+* `diagram_generator.py` and its Dart counterpart can convert any instruction list into a chain of arrows. This can duplicate the numbered list even when no relationships need illustrating.
+* In both storage implementations the independent PDF and Markdown writers read different subsets of the analysis. The PDF is emitted before Markdown. DOCX is available as a separate legacy renderer. This ordering permits missing fields and inconsistent outputs.
+
+## Verification log
+
+Baseline files and repository inventory checked. Subsequent phases are recorded here only when exercised. Release replacement is conditional on the two cold local benchmarks and document quality checks.
+
+## Pending
+
+Cold end-to-end timing, topic coverage against the class, visual inspection of newly authored long guides, and device qualification remain open.
+
+## Development changes and measured results
+
+* Removed the catalog bypass in the Python and Flutter instructor routes. Local planning and lesson writing can use different installed models. The Python planner can retain verbatim evidence by line ID. Actual 44-minute CPU run with the original extraction schema failed in section 2. A subsequent compact-index run reached section 7 of 10 at 277 seconds, before writing any lessons. The five-minute performance gate is open.
+* Python and Flutter now build an ordered manuscript, write its Markdown, and render PDF and editable Word from the same blocks. The Windows storage path stages the three outputs and rolls back a failed replacement. Worked tables, code walkthroughs, meeting evidence, and teaching examples are distinct elements. Removed the automatic conversion of every step list to a flowchart.
+* Local Windows guide jobs expose cancellation in the listener, check for cancellation during streamed model responses, and bound model calls, tokens, and retries via settings. Successful local analysis stages are cached in memory with the source and model as keys. Automatic provider selection no longer forwards notes to a cloud provider after local inference fails.
+* Optional Windows references can be selected via a user-owned JSON file named in ECHONOTE_VISUAL_MANIFEST. Exact topic keys map to screenshot, commons, or local_illustration entries. Only the configured public_query goes to Commons. Local image prompts go to a loopback SD WebUI endpoint. Failed references use an available diagram. Screenshot decoding, cache reuse and default-off networking are covered by tests. A live Commons retrieval and image embedding passed on a worked Wheatstone bridge export. The teacher can also supply a topic-specific local illustration brief. The settings panel accepts approved public search terms.
+* The reference analysis was rendered into build/manuscript-validation/baseline-render/guide.pdf and guide.docx. PDF opened with 21 pages, Word opened with 19 topic headings and 19 embedded images and rendered to 18 pages in Microsoft Word. These are renderer tests using previous analysis. They do not establish instructor quality.
+* Latest completed Python test run: 45 passed, 1 skipped. Flutter: 29 passed on the shared renderer. Windows native PyInstaller portable application built. Local installer packaging requires ISCC. The Flutter Windows build also encountered missing symlink privileges; the distributed Windows app uses Python.
+* Modified areas: Python controller, listener UI, summarizer, local inference, lesson/guide adapters, models, diagram selection, visual sources, manuscript, PDF renderer, storage and regression tests. Flutter meeting models, LLM services, manuscript, both exporters and storage.
+
+Pending acceptance: cold generation on both long sources, four unrelated-domain runs, factual and coverage comparison with the transcript, visual QA of newly authored guides, access to the original ChatGPT reference file, cross-platform runtime verification and all-device educational-upgrade release. The prior tested release uses its own build and tag publication process.
+
+## December 9 acceptance evidence
+
+- Windows and Flutter can embed a topic reference alongside its workflow. The PDF, editable Word and Markdown use the same manuscript. Windows opens both rendered files before committing an export and checks their headings, worked table cells and embedded images.
+- The Python local planner uses encrypted per-user SQLite checkpoints with source, model and stage isolation. A Windows regression verifies encryption, cache isolation and expiration.
+- A real Commons request supplied the credited circuit diagram in `build/image-verification/2026-12-09_21-40_illustrated-bridge/`. Both exported formats were rendered and visually inspected. The example text was supplied to the exporter for this visual integration check.
+- The optional SD-Turbo Windows CPU runtime and model checksums were verified. Inspection of the first generated sandstone image caught colored noise despite a valid PNG. Added an explicit epsilon prediction override and a multi-scale noise rejection check. Final visual acceptance requires inspecting the corrected output.
+- The 44-minute CPU benchmark took 291.3 seconds just to start source section 8/10 and exceeded 300 seconds before writing lessons. An earlier two-hour run failed structured notes validation. Neither input has met release acceptance.
+- A recovered 15-page rendering of the ChatGPT comparison document is available under `build/reference-study-guide/reference-pages/`. Hardware testing and new release downloads for all platforms remain outstanding.
+
+## December 10 verification
+
+- Reviewed the resumed Windows installer and portable ZIP build log. Both intermediate packages built successfully. They predate today's changes.
+- Generated a sandstone illustration from a local SD-Turbo prompt, then rendered a labeled burial and cementation workflow alongside the image. Inspected the final single-page PDF and the single-page Microsoft Word rendering in `build/image-verification/2026-12-10_07-46_sandstone-illustration/`. The sample uses a supplied instructional paragraph and validates the visual and document exporters. The earlier bridge sample covers the independent web retrieval path.
+- Corrected labeled legacy pipelines so that saved guides display relationship verbs. Applied a shared reference-request time budget to Windows visual generation and bounded new Flutter reference requests. Updated both Windows page layouts to size supplemental images alongside their diagrams.
+- Added a rendered PDF body-content check. Verified a 21-page baseline against the Word text and tested that removing a whole paragraph from an otherwise readable PDF fails inspection. Qt may suppress line-breaking hyphens during text extraction.
+- The 44-minute class input contains 667 timestamped turns through 44:31. The two-hour benchmark fixture contains 1,329 turns through 1:59:58. With the revised index, each reached topic identification in 0.3 seconds. The class still exceeded 300 seconds in preliminary outline merging. Removed that redundant merge from the local educational path. The coverage audit reads all original turns, records line-level evidence, and supplies verified subjects for the introduction.
+- Benchmarked the Qwen 1.5B planner on the Ryzen 5 5625U using the official llama.cpp b12939 CPU and Vulkan backends. With 256 prompt tokens and 32 generated tokens, the AMD GPU achieved 115.69 prompt tokens/s and 14.71 generated tokens/s. CPU achieved 74.43 and 15.02 respectively. These are short inference measurements, not end-to-end guide timings. No runtime selection change was made.
+- Flutter analysis passed and all 29 Flutter tests passed. Windows build 48 remains the published release while educational acceptance is outstanding.

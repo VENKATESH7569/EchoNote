@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/meeting_models.dart';
+import 'guide_manuscript.dart';
 
 class PdfExporter {
   static Future<void> writeExplanationPdf({
@@ -16,6 +17,7 @@ class PdfExporter {
     required MeetingAnalysisResult analysis,
     required DocGenOptions options,
     required List<({File file, String caption})> topicImages,
+    List<GuideBlock>? manuscript,
     void Function(String)? onProgress,
   }) async {
     onProgress?.call('Formatting illustrated PDF');
@@ -25,27 +27,18 @@ class PdfExporter {
     final boldData = await rootBundle.load(
       'assets/guide_fonts/Roboto-Medium.ttf',
     );
+    final blocks =
+        manuscript ??
+        await buildManuscript(title, overview, analysis, options, topicImages);
     await Isolate.run(
-      () => _render(
-        outFile,
-        title,
-        overview,
-        analysis,
-        options,
-        topicImages,
-        regularData,
-        boldData,
-      ),
+      () => _render(outFile, title, blocks, regularData, boldData),
     );
   }
 
   static Future<void> _render(
     File outFile,
     String title,
-    String overview,
-    MeetingAnalysisResult analysis,
-    DocGenOptions options,
-    List<({File file, String caption})> topicImages,
+    List<GuideBlock> blocks,
     ByteData regularData,
     ByteData boldData,
   ) async {
@@ -77,15 +70,6 @@ class PdfExporter {
       }
     }
 
-    void section(String label, Iterable<String> values) {
-      final rows = values.where((s) => s.trim().isNotEmpty).toList();
-      if (rows.isEmpty) return;
-      heading(label, 13);
-      for (final row in rows) {
-        para(row);
-      }
-    }
-
     void table(List<String> labels, List<List<String>> rows) {
       if (labels.isEmpty || rows.isEmpty) return;
       chapters.add(
@@ -99,98 +83,36 @@ class PdfExporter {
       );
     }
 
-    heading(title, 26);
-    para(overview);
-    section('Topics covered', analysis.topicExplanations.map((t) => t.topic));
-    for (var i = 0; i < analysis.topicExplanations.length; i++) {
-      final t = analysis.topicExplanations[i];
-      chapters.add(pw.NewPage());
-      heading('${i + 1}. ${t.topic}', 20);
-      para(t.simpleMeaning);
-      section('How it works', [t.howSpeakerExplained, t.whyItMatters]);
-      section('Workflow', [
-        for (var j = 0; j < t.workflowSteps.length; j++)
-          '${j + 1}. ${t.workflowSteps[j]}',
-      ]);
-      if (options.includeDiagrams && i < topicImages.length) {
-        final v = topicImages[i];
-        if (await v.file.exists()) {
-          if (v.file.path.toLowerCase().endsWith('.svg')) {
+    for (final block in blocks) {
+      switch (block.kind) {
+        case 'h1':
+          heading(block.text, 26);
+        case 'h2':
+          heading(block.text, 20);
+        case 'h3':
+          heading(block.text, 13);
+        case 'table':
+          table(block.rows.first, block.rows.skip(1).toList());
+        case 'code':
+          for (final line in block.text.split('\n')) {
             chapters.add(
-              pw.SvgImage(
-                svg: await v.file.readAsString(),
-                height: 170,
-                fit: pw.BoxFit.contain,
-              ),
-            );
-          } else {
-            chapters.add(
-              pw.Image(
-                pw.MemoryImage(await v.file.readAsBytes()),
-                height: 170,
-                fit: pw.BoxFit.contain,
-              ),
+              pw.Text(line, style: const pw.TextStyle(fontSize: 10)),
             );
           }
-          if (v.caption != t.howSpeakerExplained) {
-            para(v.caption);
-          }
-        }
+        case 'image':
+          final file = File(block.text);
+          chapters.add(
+            file.path.endsWith('.svg')
+                ? pw.SvgImage(svg: await file.readAsString(), height: 170)
+                : pw.Image(
+                    pw.MemoryImage(await file.readAsBytes()),
+                    height: 170,
+                    fit: pw.BoxFit.contain,
+                  ),
+          );
+        default:
+          para(block.text);
       }
-      if (options.includeExamples) {
-        section('Worked example', [t.realExample]);
-        final b = t.beforeAfterTable;
-        if (b != null) {
-          if (b.beforeRows.isNotEmpty) {
-            if (b.beforeTitle.toLowerCase() != "worked example") {
-              para(b.beforeTitle);
-            }
-            table(b.beforeHeaders, b.beforeRows);
-          }
-          if (b.afterRows.isNotEmpty) {
-            if (b.afterTitle.toLowerCase() != "worked example") {
-              para(b.afterTitle);
-            }
-            table(b.afterHeaders, b.afterRows);
-          }
-        }
-        para(t.expectedResult);
-      }
-      if (options.includeCode) {
-        for (final c in t.codeExamples) {
-          section(c.language, [c.purpose, c.code, ...c.lineExplanations]);
-        }
-      }
-      section('Common mistakes', t.commonMistakes);
-      if (t.keyTakeaway != t.expectedResult &&
-          t.keyTakeaway != t.howSpeakerExplained) {
-        section('Key takeaway', [t.keyTakeaway]);
-      }
-      if (options.includeSourceRefs) {
-        section('Meeting evidence', [t.timestampRange, ...t.meetingFacts]);
-      }
-      if (options.includeExercises) {
-        section('Review', t.educationalNotes);
-      }
-    }
-    section('Decisions', analysis.decisionsMade);
-    table(
-      ['Action', 'Owner', 'Deadline'],
-      [
-        for (final a in analysis.actionItemEntries)
-          [a.task, a.owner, a.deadline],
-      ],
-    );
-    if (options.includeExercises) {
-      section('Practice exercises', analysis.practiceExercises);
-    }
-    if (options.includeGlossary) {
-      table(
-        ['Term', 'Meaning'],
-        [
-          for (final g in analysis.glossary) [g.term, g.definition],
-        ],
-      );
     }
     pdf.addPage(
       pw.MultiPage(

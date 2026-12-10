@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from concurrent.futures import CancelledError
 from functools import lru_cache
 from hashlib import sha256
+from threading import Lock
+from pathlib import Path
+import sys
 from typing import Callable
 
 import requests
@@ -79,10 +83,14 @@ class SummarizerService:
         is_video = (settings.note_mode == AppMode.VIDEO) if video_mode is None else video_mode
         opts = (doc_options or settings.build_doc_options()).with_preset_defaults()
 
+        check_cancel = getattr(on_stage_progress, "check_cancel", None)
+
         def emit_stage(msg: str) -> None:
             if on_stage_progress is not None:
                 try:
                     on_stage_progress(msg)
+                except CancelledError:
+                    raise
                 except Exception:
                     pass
 
@@ -130,12 +138,17 @@ class SummarizerService:
             if gguf:
                 spec_name = LLM_PRESETS[chosen_preset].display_name
                 def local_completion(system, user):
-                    return self._local_llm.complete(srv, gguf, system, user)
+                    return self._local_llm.complete(srv, gguf, system, user, **({"check_cancel": check_cancel} if check_cancel else {}))
                 if chosen_preset == LocalLlmPreset.QWEN3_4B:
                     planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
                     if planner:
                         local_completion.plan_topics = lambda system, user: self._local_llm.complete(
-                            srv, planner, system, user)
+                            srv, planner, system, user, **({"check_cancel": check_cancel} if check_cancel else {}))
+                models = [Path(gguf)]
+                if hasattr(local_completion, "plan_topics"):
+                    models.append(Path(planner))
+                local_completion.weights_id = repr([(str(p), p.stat().st_size, p.stat().st_mtime_ns)
+                                                    for p in models if p.is_file()])
                 backends.append((f"On-Device {spec_name}", local_completion))
 
         def add_nvidia_nim() -> None:
@@ -165,28 +178,60 @@ class SummarizerService:
                     ))
             if settings.llm_backend == LlmBackendMode.AUTO:
                 add_local_gguf()
-                add_nvidia_nim()
-            if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GEMINI_FREE) and settings.gemini_api_key.strip():
+            if settings.llm_backend == LlmBackendMode.GEMINI_FREE and settings.gemini_api_key.strip():
                 backends.append((
                     f"Gemini ({settings.gemini_model})",
                     lambda sys, usr: self._call_gemini(settings.gemini_api_key.strip(), settings.gemini_model, sys, usr),
                 ))
-            if settings.llm_backend in (LlmBackendMode.AUTO, LlmBackendMode.GROQ_FREE) and settings.groq_api_key.strip():
+            if settings.llm_backend == LlmBackendMode.GROQ_FREE and settings.groq_api_key.strip():
                 backends.append((
                     f"Groq ({settings.groq_model})",
                     lambda sys, usr: self._call_groq(settings.groq_api_key.strip(), settings.groq_model, sys, usr),
                 ))
 
+        calls = 0
+        budget_lock = Lock()
+
+        def budgeted(backend):
+            def invoke(system, user):
+                nonlocal calls
+                if check_cancel:
+                    check_cancel()
+                with budget_lock:
+                    if calls >= settings.guide_request_limit:
+                        raise GuideError("Guide request limit reached. Increase the guide request limit to continue.")
+                    calls += 1
+                system.token_limit = settings.guide_token_limit
+                return backend(system, user)
+            invoke.attempts = settings.guide_retry_limit
+            return invoke
+
         failures = []
         for label, fn in backends:
             try:
                 source = source_markdown or transcript
+                raw = fn
+                fn = budgeted(raw)
+                if hasattr(raw, "plan_topics"):
+                    fn.plan_topics = budgeted(raw.plan_topics)
                 if label.startswith("On-Device "):
-                    fn.checked_responses = self._local_checkpoints(sha256(source.encode()).digest(), label)
+                    weights_id = getattr(raw, "weights_id", "")
+                    fn.checked_responses = self._local_checkpoints(sha256(source.encode()).digest(), (label, weights_id))
+                    if sys.platform == "win32" and getattr(raw, "weights_id", ""):
+                        from .guide_checkpoints import GuideCheckpoints
+                        from .models import default_data_root
+                        namespace = sha256(source.encode() + raw.weights_id.encode()).digest()
+                        fn.disk_stages = GuideCheckpoints(default_data_root() / "cache", namespace)
+                    # A single installed GGUF can perform both logical roles.
+                    if not hasattr(fn, "plan_topics"):
+                        fn.plan_topics = fn
+                    fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
+                    fn.plan_topics.checked_responses = fn.checked_responses
+                    fn.plan_topics.local_planner = True
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))
-        if failures or require_review or settings.llm_backend == LlmBackendMode.ON_DEVICE_LLM:
+        if failures or require_review or settings.llm_backend in (LlmBackendMode.ON_DEVICE_LLM, LlmBackendMode.AUTO):
             raise GuideError(failures[-1] if failures else
                              "Install an on-device language model or select a configured AI provider to generate lessons.")
         return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint,
@@ -201,6 +246,7 @@ class SummarizerService:
                 json={
                     "model": model,
                     "stream": False,
+                    "options": {"num_predict": getattr(sys_p, "token_limit", 3072)},
                     "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
                 },
                 timeout=90,
@@ -217,6 +263,7 @@ class SummarizerService:
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key},
                 json={
+                    "generationConfig": {"maxOutputTokens": getattr(sys_p, "token_limit", 3072)},
                     "systemInstruction": {"parts": [{"text": sys_p}]},
                     "contents": [{"role": "user", "parts": [{"text": usr_p}]}],
                 },
@@ -237,6 +284,7 @@ class SummarizerService:
                 json={
                     "model": model,
                     "temperature": 0.25,
+                    "max_tokens": getattr(sys_p, "token_limit", 3072),
                     "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
                 },
                 timeout=60,
@@ -256,7 +304,7 @@ class SummarizerService:
                 json={
                     "model": model,
                     "temperature": 0.25,
-                    "max_tokens": 2048,
+                    "max_tokens": getattr(sys_p, "token_limit", 2048),
                     "messages": [
                         {"role": "system", "content": sys_p},
                         {"role": "user", "content": usr_p},

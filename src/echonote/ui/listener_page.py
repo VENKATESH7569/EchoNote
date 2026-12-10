@@ -107,6 +107,9 @@ class ListenerPage(QWidget):
         self.job_bar = ProgressBar(self.hero_card)
         self.job_bar.setRange(0, 100)
         status_col.addWidget(self.job_bar)
+        self.cancel_documents = PushButton("Cancel document generation", self.hero_card)
+        self.cancel_documents.clicked.connect(self.ctrl.cancel_document_generation)
+        status_col.addWidget(self.cancel_documents)
         top_row.addLayout(status_col)
         top_row.addStretch(1)
         self.timer_label = TitleLabel("00:00:00", self.hero_card)
@@ -329,6 +332,7 @@ class ListenerPage(QWidget):
         self.background_status.setText(f"{message}  ·  About {100-percent}% remaining" if active else message)
         self.background_status.setVisible(bool(message))
         self.job_bar.setVisible(active)
+        self.cancel_documents.setVisible(active)
         if active:
             self.job_bar.setValue(percent)
 

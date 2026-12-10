@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'guide_manuscript.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -189,18 +190,6 @@ class DocxExporter {
     return '<w:p>$ppr${runs.toString()}</w:p>';
   }
 
-  static String _pPageBreak() => '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-
-  static String _pTocField() =>
-      '<w:p>'
-      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
-      '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r>'
-      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
-      '<w:r><w:rPr><w:i/><w:color w:val="64748B"/></w:rPr>'
-      '<w:t>Right-click and choose "Update Field" in Microsoft Word to refresh dynamic page numbers.</w:t></w:r>'
-      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-      '</w:p>';
-
   static String _tblXml(
     List<String> headers,
     List<List<String>> rows, {
@@ -329,6 +318,7 @@ class DocxExporter {
     required String overview,
     required MeetingAnalysisResult analysis,
     required List<({File file, String caption})> topicImages,
+    List<GuideBlock>? manuscript,
     DocGenOptions? options,
     void Function(String)? onProgress,
   }) async {
@@ -380,367 +370,17 @@ class DocxExporter {
 
     final cleanTitle =
         title.trim().isEmpty ? 'Visual Concept Learning Guide' : title.trim();
-    final styleLabel = opts.style.label;
-    final depthLabel = opts.depth.label;
-
-    // SECTION 1: Cover Page
-    bodyParts.write(
-      _pText('ECHONOTE LEARNING & KNOWLEDGE GUIDE', color: '4F46E5'),
-    );
-    bodyParts.write(_pText(cleanTitle, style: 'Title'));
-    bodyParts.write(
-      _pText(
-        '$styleLabel  •  $depthLabel Depth  •  ${analysis.domain}',
-        style: 'Subtitle',
-      ),
-    );
-    bodyParts.write(
-      _pText(
-        overview.trim().isEmpty ? analysis.executiveSummary : overview.trim(),
-        fill: 'EEF2FF',
-        borderColor: '4F46E5',
-      ),
-    );
-
-    // SECTION 2: Session Overview Table
-    bodyParts.write(_pText('Session & Document Overview', style: 'Heading1'));
-    bodyParts.write(
-      _tblXml(
-        const ['Attribute', 'Details'],
-        [
-          ['Subject Domain', analysis.domain.isNotEmpty ? analysis.domain : 'General Technical Knowledge'],
-          ['Primary Purpose', analysis.meetingPurpose.isNotEmpty ? analysis.meetingPurpose : cleanTitle],
-          ['Target Audience', analysis.targetAudience.isNotEmpty ? analysis.targetAudience : 'Learners and Practitioners'],
-          ['Document Preset', '$styleLabel ($depthLabel Level)'],
-          ['AI Processing Engine', analysis.engineUsed],
-          [
-            'Topics Covered',
-            '${analysis.topicExplanations.isNotEmpty ? analysis.topicExplanations.length : analysis.topicsDiscussed.length}',
-          ],
-        ],
-        colWidthsDxa: const [2800, 6920],
-        headerFill: '1E293B',
-      ),
-    );
-    if (opts.style != DocxStylePreset.executiveSummary &&
-        opts.style != DocxStylePreset.actionsAndDecisions) {
-      bodyParts.write(_pPageBreak());
-    }
-
-    // SECTION 3: Executive Summary
-    bodyParts.write(_pText('Executive Summary', style: 'Heading1'));
-    for (final para in analysis.executiveSummary.split('\n\n')) {
-      if (para.trim().isNotEmpty) {
-        bodyParts.write(_pText(para.trim()));
+    final blocks = manuscript ?? await buildManuscript(title, overview, analysis, opts, topicImages);
+    for (final b in blocks) {
+      switch (b.kind) {
+        case 'h1': case 'h2': case 'h3':
+          bodyParts.write(_pText(b.text, style: 'Heading${b.kind[1]}'));
+        case 'code': bodyParts.write(_pText(b.text, mono: true, fill: 'F1F5F9'));
+        case 'table': bodyParts.write(_tblXml(b.rows.first, b.rows.skip(1).toList()));
+        case 'image': await embedImage(File(b.text), '');
+        default: bodyParts.write(_pText(b.text));
       }
     }
-
-    // SECTION 4: Table of Contents
-    if (opts.style != DocxStylePreset.executiveSummary &&
-        opts.style != DocxStylePreset.actionsAndDecisions) {
-      bodyParts.write(_pText('Table of Contents', style: 'Heading1'));
-      bodyParts.write(_pTocField());
-    }
-
-    // SECTION 5: Topics & Subtopics Overview Table
-    final topics = analysis.topicExplanations;
-    if (topics.isNotEmpty) {
-      bodyParts.write(_pText('Topics & Subtopics Overview', style: 'Heading1'));
-      bodyParts.write(
-        _tblXml(
-          const ['#', 'Concept Title', 'Subtopics', 'Key Takeaway'],
-          [
-            for (var i = 0; i < topics.length; i++)
-              [
-                '${i + 1}',
-                topics[i].topic,
-                topics[i].subtopics.isNotEmpty
-                    ? topics[i].subtopics.join(', ')
-                    : '',
-                topics[i].keyTakeaway.isNotEmpty
-                    ? topics[i].keyTakeaway
-                    : (topics[i].simpleMeaning.length > 95
-                        ? topics[i].simpleMeaning.substring(0, 95)
-                        : topics[i].simpleMeaning),
-              ],
-          ],
-          colWidthsDxa: const [600, 2900, 2600, 3620],
-          headerFill: '312E81',
-        ),
-      );
-    }
-
-    // SECTION 6-11: Detailed Topic Guides
-    final showDeepTopics = opts.style != DocxStylePreset.executiveSummary &&
-        opts.style != DocxStylePreset.actionsAndDecisions;
-    if (showDeepTopics && topics.isNotEmpty) {
-      bodyParts.write(_pText('Topics Covered & Visual Explanations', style: 'Heading1'));
-      for (var i = 0; i < topics.length; i++) {
-        final te = topics[i];
-        bodyParts.write(_pText('${i + 1}. ${te.topic}', style: 'Heading2'));
-        if (opts.includeSourceRefs && te.timestampRange.isNotEmpty) {
-          bodyParts.write(_pText(te.timestampRange, boldPrefix: 'Class notes: '));
-        }
-        if (te.relatedTopics.isNotEmpty) {
-          bodyParts.write(
-            _pText(
-              te.relatedTopics.join(', '),
-              boldPrefix: 'Connected Topics: ',
-              italic: true,
-            ),
-          );
-        }
-
-        bodyParts.write(_pText(te.simpleMeaning, boldPrefix: 'Simple Meaning: '));
-
-        if (te.whyItMatters.isNotEmpty &&
-            opts.style != DocxStylePreset.standardSummary) {
-          bodyParts.write(_pText(te.whyItMatters, boldPrefix: 'Why It Matters: '));
-        }
-
-        if (opts.includeDiagrams && i < topicImages.length) {
-          final imgEntry = topicImages[i];
-          if (imgEntry.file.path.isNotEmpty && !imgEntry.file.path.endsWith('.skip')) {
-            await embedImage(imgEntry.file, imgEntry.caption);
-          }
-
-        }
-
-        if (te.howSpeakerExplained.isNotEmpty) {
-          bodyParts.write(
-            _pText(te.howSpeakerExplained, boldPrefix: 'How It Works: '),
-          );
-        }
-
-        if (te.workflowSteps.isNotEmpty) {
-          bodyParts.write(_pText('Step-by-Step Mechanism', style: 'Heading3'));
-          for (var s = 0; s < te.workflowSteps.length; s++) {
-            bodyParts.write(_pText('  ${s + 1}. ${te.workflowSteps[s]}'));
-          }
-        }
-
-        if (opts.includeExamples && te.realExample.isNotEmpty) {
-          bodyParts.write(
-            _pText(
-              te.realExample,
-              boldPrefix: 'Worked Example: ',
-              fill: 'EEF2FF',
-              borderColor: '4F46E5',
-            ),
-          );
-        }
-        if (opts.includeExamples && te.expectedResult.isNotEmpty) {
-          bodyParts.write(
-            _pText(
-              te.expectedResult,
-              boldPrefix: 'Expected Result: ',
-              fill: 'ECFDF5',
-              borderColor: '059669',
-            ),
-          );
-        }
-
-        if (opts.includeExamples && te.beforeAfterTable != null) {
-          final ba = te.beforeAfterTable!;
-          bodyParts.write(_pText('Before & After: ${ba.operationLabel}', style: 'Heading3'));
-          if (ba.beforeRows.isNotEmpty) {
-            bodyParts.write(_pText(ba.beforeTitle, boldPrefix: 'Input State — '));
-            bodyParts.write(
-              _tblXml(ba.beforeHeaders, ba.beforeRows, headerFill: '334155'),
-            );
-          }
-          if (ba.afterRows.isNotEmpty) {
-            bodyParts.write(_pText(ba.afterTitle, boldPrefix: 'Output State — '));
-            bodyParts.write(
-              _tblXml(ba.afterHeaders, ba.afterRows, headerFill: '0D9488'),
-            );
-          }
-        }
-
-        if (opts.includeCode && analysis.codeRelevant && te.codeExamples.isNotEmpty) {
-          for (final ce in te.codeExamples) {
-            bodyParts.write(_pText('${ce.title} (${ce.language})', style: 'Heading3'));
-            bodyParts.write(_pText(ce.purpose, boldPrefix: 'Purpose: '));
-            bodyParts.write(
-              _pText(ce.code, fill: 'F1F5F9', borderColor: '475569', mono: true),
-            );
-            if (ce.inputsDescription.isNotEmpty || ce.outputsDescription.isNotEmpty) {
-              bodyParts.write(
-                _pText(
-                  "Inputs: ${ce.inputsDescription.isNotEmpty ? ce.inputsDescription : 'N/A'}  |  Outputs: ${ce.outputsDescription.isNotEmpty ? ce.outputsDescription : 'N/A'}",
-                  boldPrefix: 'Data Contract: ',
-                ),
-              );
-            }
-            for (final le in ce.lineExplanations) {
-              bodyParts.write(_pText('• $le'));
-            }
-            for (final err in ce.commonErrors) {
-              bodyParts.write(
-                _pText(
-                  err,
-                  boldPrefix: 'Common Error: ',
-                  fill: 'FEF2F2',
-                  borderColor: 'DC2626',
-                ),
-              );
-            }
-          }
-        }
-
-        if (te.realWorldUseCases.isNotEmpty &&
-            opts.style != DocxStylePreset.standardSummary) {
-          bodyParts.write(_pText('Real-World Use Cases', style: 'Heading3'));
-          for (final uc in te.realWorldUseCases) {
-            bodyParts.write(_pText('• $uc'));
-          }
-        }
-
-        if (te.commonMistakes.isNotEmpty) {
-          bodyParts.write(_pText('Common Mistakes to Avoid', style: 'Heading3'));
-          for (final cm in te.commonMistakes) {
-            bodyParts.write(_pText('• $cm', fill: 'FEF3C7', borderColor: 'D97706'));
-          }
-        }
-        if (te.bestPractices.isNotEmpty) {
-          bodyParts.write(_pText('Recommended Best Practices', style: 'Heading3'));
-          for (final bp in te.bestPractices) {
-            bodyParts.write(_pText('• $bp'));
-          }
-        }
-
-        if (te.keyTakeaway.isNotEmpty) {
-          bodyParts.write(
-            _pText(
-              te.keyTakeaway,
-              boldPrefix: 'Key Takeaway: ',
-              fill: 'F0FDFA',
-              borderColor: '0D9488',
-            ),
-          );
-        }
-
-        if (opts.includeSourceRefs &&
-            (te.meetingFacts.isNotEmpty || te.educationalNotes.isNotEmpty)) {
-          bodyParts.write(
-            _pText('Session Notes vs. Added Educational Guide', style: 'Heading3'),
-          );
-          for (final mf in te.meetingFacts) {
-            bodyParts.write(_pText(mf, boldPrefix: '[From Session] '));
-          }
-          for (final en in te.educationalNotes) {
-            bodyParts.write(
-              _pText(en, boldPrefix: '[Educational Guide] ', italic: true),
-            );
-          }
-        }
-      }
-    }
-
-    // SECTION 12: Core Takeaways, Q&A & Business Rules
-    final outcomes = analysis.decisionsMade
-        .where((d) => !d.toLowerCase().contains('no explicit decisions'))
-        .toList();
-    if (analysis.importantPoints.isNotEmpty || analysis.learningOutcomes.isNotEmpty) {
-      bodyParts.write(_pText('Core Takeaways & Learning Outcomes', style: 'Heading1'));
-      for (final lo in analysis.learningOutcomes) {
-        bodyParts.write(_pText('✓ $lo'));
-      }
-      for (final pt in analysis.importantPoints) {
-        bodyParts.write(_pText('• $pt'));
-      }
-    }
-
-    if (analysis.businessRules.isNotEmpty && showDeepTopics) {
-      bodyParts.write(_pText('Business Rules & Constraints', style: 'Heading1'));
-      for (final rule in analysis.businessRules) {
-        bodyParts.write(_pText('• $rule'));
-      }
-    }
-
-    if (analysis.qaItems.isNotEmpty && showDeepTopics) {
-      bodyParts.write(_pText('Questions & Clarifications', style: 'Heading1'));
-      for (final qa in analysis.qaItems) {
-        bodyParts.write(_pText(qa.question, boldPrefix: 'Q: '));
-        bodyParts.write(_pText(qa.answer, boldPrefix: 'A: ', fill: 'F8FAFC'));
-      }
-    }
-
-    if (analysis.risksAndBlockers.isNotEmpty) {
-      bodyParts.write(_pText('Risks, Pitfalls & Watch-Outs', style: 'Heading1'));
-      for (final r in analysis.risksAndBlockers) {
-        bodyParts.write(_pText('• $r', fill: 'FEF3C7', borderColor: 'D97706'));
-      }
-    }
-
-    // SECTION 13: Decisions & Genuine Action Items Table
-    bodyParts.write(_pText('Decisions & Genuine Action Items', style: 'Heading1'));
-    if (outcomes.isNotEmpty) {
-      bodyParts.write(_pText('Confirmed Decisions', style: 'Heading2'));
-      for (final d in outcomes) {
-        bodyParts.write(_pText('• $d'));
-      }
-    }
-    bodyParts.write(_pText('Verified Action Items', style: 'Heading2'));
-    if (analysis.actionItemEntries.isNotEmpty) {
-      bodyParts.write(
-        _tblXml(
-          const ['Action Item', 'Owner', 'Deadline', 'Status'],
-          [
-            for (final e in analysis.actionItemEntries)
-              [e.task, e.owner, e.deadline, e.status],
-          ],
-          colWidthsDxa: const [4820, 1800, 1800, 1300],
-          headerFill: '0F766E',
-        ),
-      );
-    } else {
-      for (final a in analysis.actionItems) {
-        bodyParts.write(_pText('• $a'));
-      }
-    }
-
-    // SECTION 14: Practice Exercises
-    if (opts.includeExercises && analysis.practiceExercises.isNotEmpty && showDeepTopics) {
-      bodyParts.write(_pText('Practice Exercises', style: 'Heading1'));
-      for (var i = 0; i < analysis.practiceExercises.length; i++) {
-        bodyParts.write(_pText('${i + 1}. ${analysis.practiceExercises[i]}'));
-      }
-    }
-
-    // SECTION 15: Glossary
-    if (opts.includeGlossary && analysis.glossary.isNotEmpty && showDeepTopics) {
-      bodyParts.write(_pText('Glossary of Key Terms', style: 'Heading1'));
-      bodyParts.write(
-        _tblXml(
-          const ['Term', 'Plain-English Definition', 'Context'],
-          [
-            for (final g in analysis.glossary) [g.term, g.definition, g.context],
-          ],
-          colWidthsDxa: const [2200, 5320, 2200],
-          headerFill: '1E293B',
-        ),
-      );
-    }
-
-    // SECTION 16: Source Traceability & STT Repairs
-    if (opts.includeSourceRefs &&
-        (analysis.sttRepairs.isNotEmpty || analysis.uncertainInterpretations.isNotEmpty)) {
-      bodyParts.write(_pText('Transcript Cleaning & Source Traceability', style: 'Heading1'));
-      if (analysis.sttRepairs.isNotEmpty) {
-        bodyParts.write(_pText('Context-Verified Terminology Corrections:'));
-        for (final rep in analysis.sttRepairs) {
-          bodyParts.write(_pText('• $rep'));
-        }
-      }
-      if (analysis.uncertainInterpretations.isNotEmpty) {
-        bodyParts.write(_pText('Ambiguous Phrases Flagged Without Guessing:'));
-        for (final unc in analysis.uncertainInterpretations) {
-          bodyParts.write(_pText('• $unc', fill: 'FEF3C7'));
-        }
-      }
-    }
-
     final documentXml =
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -805,11 +445,9 @@ class DocxExporter {
     final documentPart = decoded.findFile('word/document.xml');
     if (documentPart == null) throw StateError('Missing Word document body.');
     final body = utf8.decode(documentPart.content as List<int>);
-    if (showDeepTopics) {
-      for (var i = 0; i < topics.length; i++) {
-        if (!body.contains(_pText('${i + 1}. ${topics[i].topic}', style: 'Heading2'))) {
-          throw StateError('Missing topic in Word export: ${topics[i].topic}');
-        }
+    for (final b in blocks.where((b) => b.kind == 'h2')) {
+      if (!body.contains(_pText(b.text, style: 'Heading2'))) {
+        throw StateError('Missing heading in Word export: ${b.text}');
       }
     }
     for (final entry in mediaEntries) {

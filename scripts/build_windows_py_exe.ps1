@@ -77,7 +77,6 @@ $CommonArgs = @(
     "--exclude-module", "PySide6.QtWebEngineCore",
     "--exclude-module", "PySide6.QtWebEngineWidgets",
     "--exclude-module", "PySide6.QtWebEngineQuick",
-    "--exclude-module", "PySide6.QtPdf",
     "--exclude-module", "PySide6.QtPdfWidgets",
     "--exclude-module", "PySide6.Qt3DCore",
     "--exclude-module", "PySide6.Qt3DRender",

@@ -8,6 +8,8 @@ import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
 import 'educational_pipeline.dart' show correctTranscriptTurns;
 import 'pdf_exporter.dart';
+import 'docx_exporter.dart';
+import 'guide_manuscript.dart';
 
 class MeetingStorageService {
   static const String fileFullNotes = '01_Full_Meeting_Notes.md';
@@ -280,12 +282,14 @@ class MeetingStorageService {
     final explanationPdfFile =
         File('${targetDir.path}${Platform.pathSeparator}$fileExplanation');
     if (outputs.contains('explanation')) {
+      final supplemental = <int, ({File file, String relPath, String caption})>{};
       final topicVisuals = await DiagramGenerator.generateTopicVisuals(
         targetDir: targetDir,
         title: analysis.meetingTitle,
         topics: analysis.topicExplanations,
+        supplemental: supplemental,
+        publicImageTerms: opts.publicImageTerms,
         includeDiagrams: opts.includeDiagrams,
-        illustrateSteps: true,
         onProgress: onStageProgress,
       );
 
@@ -293,30 +297,45 @@ class MeetingStorageService {
           ? analysis.classOverview.trim()
           : analysis.executiveSummary;
 
-      await PdfExporter.writeExplanationPdf(
-        outFile: explanationPdfFile,
-        title: analysis.meetingTitle,
-        overview: overview,
-        analysis: analysis,
-        topicImages: [
-          for (final v in topicVisuals) (file: v.file, caption: v.caption),
-        ],
-        options: opts,
-        onProgress: onStageProgress,
-      );
-
-      final explanationPreviewFile =
-          File('${targetDir.path}${Platform.pathSeparator}$fileExplanationPreviewMd');
-      await explanationPreviewFile.writeAsString(
-        _buildExplanationMarkdown(
-          title: analysis.meetingTitle,
-          analysis: analysis,
-          topicVisualRels: [
-            for (final v in topicVisuals)
-              (relPath: v.relPath, caption: v.caption),
-          ],
-        ),
-      );
+      final images = [for (final v in topicVisuals) (file: v.file, caption: v.caption)];
+      final manuscript = await buildManuscript(analysis.meetingTitle, overview, analysis, opts, images, supplemental: supplemental);
+      final staged = await targetDir.createTemp('.guide-');
+      const filenames = [fileExplanationPreviewMd, fileExplanation, 'explanation.docx'];
+      final published = <String>[];
+      try {
+        await File('${staged.path}/$fileExplanationPreviewMd').writeAsString(manuscriptMarkdown(manuscript));
+        await PdfExporter.writeExplanationPdf(
+          outFile: File('${staged.path}/$fileExplanation'), title: analysis.meetingTitle,
+          overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
+          options: opts, onProgress: onStageProgress,
+        );
+        onStageProgress?.call('Formatting editable Word guide');
+        await DocxExporter.writeExplanationDocx(
+          outFile: File('${staged.path}/explanation.docx'), title: analysis.meetingTitle,
+          overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
+          options: opts,
+        );
+        onStageProgress?.call('Saving validated documents');
+        for (final name in filenames) {
+          final previous = File('${targetDir.path}/$name');
+          if (await previous.exists()) await previous.copy('${staged.path}/$name.backup');
+          await File('${staged.path}/$name').rename(previous.path);
+          published.add(name);
+        }
+      } catch (_) {
+        for (final name in published.reversed) {
+          final backup = File('${staged.path}/$name.backup');
+          final dest = File('${targetDir.path}/$name');
+          if (await backup.exists()) {
+            await backup.rename(dest.path);
+          } else {
+            await dest.delete();
+          }
+        }
+        rethrow;
+      } finally {
+        await staged.delete(recursive: true);
+      }
 
     }
     final record = MeetingRecord(
@@ -766,183 +785,6 @@ class MeetingStorageService {
     return buf.toString();
   }
 
-  String _buildExplanationMarkdown({
-    required String title,
-    required MeetingAnalysisResult analysis,
-    required List<({String relPath, String caption})> topicVisualRels,
-  }) {
-    final overview = analysis.classOverview.trim().isNotEmpty
-        ? analysis.classOverview.trim()
-        : analysis.executiveSummary;
-
-    final buf = StringBuffer()
-      ..writeln('# $title — Simple Visual Concept Guide')
-      ..writeln()
-      ..writeln(overview)
-      ..writeln()
-      ..writeln('---')
-      ..writeln()
-      ..writeln('## Topics Covered & Visual Explanations')
-      ..writeln();
-
-    final topics = analysis.topicExplanations;
-    if (topics.isEmpty) {
-      for (var i = 0; i < analysis.topicsDiscussed.length; i++) {
-        buf
-          ..writeln('### ${i + 1}. ${analysis.topicsDiscussed[i]}')
-          ..writeln()
-          ..writeln('- **Simple Meaning:** ${analysis.executiveSummary}');
-        if (i < topicVisualRels.length && topicVisualRels[i].relPath.isNotEmpty) {
-          buf
-            ..writeln()
-            ..writeln(
-              '![${topicVisualRels[i].caption}](${topicVisualRels[i].relPath})',
-            );
-        }
-        buf.writeln();
-      }
-    } else {
-      final coveredLower = topics.map((e) => e.topic.toLowerCase()).toList();
-      for (var i = 0; i < topics.length; i++) {
-        final te = topics[i];
-        buf
-          ..writeln('### ${i + 1}. ${te.topic}')
-          ..writeln()
-          ..writeln('- **In Simple Words:** ${te.simpleMeaning}');
-        if (i < topicVisualRels.length && topicVisualRels[i].relPath.isNotEmpty) {
-          buf
-            ..writeln()
-            ..writeln(
-              '![${topicVisualRels[i].caption}](${topicVisualRels[i].relPath})',
-            )
-            ..writeln();
-        }
-        if (te.whyItMatters.isNotEmpty) {
-          buf.writeln('- **Why It Matters:** ${te.whyItMatters}');
-        }
-        if (te.howSpeakerExplained.isNotEmpty) {
-          buf.writeln('- **How It Works:** ${te.howSpeakerExplained}');
-        }
-        if (te.realExample.isNotEmpty) {
-          buf.writeln('- **Worked Example:** ${te.realExample}');
-        }
-        if (te.expectedResult.isNotEmpty) {
-          buf.writeln('- **Expected Result:** ${te.expectedResult}');
-        }
-        if (te.workflowSteps.isNotEmpty) {
-          buf.writeln('- **Step-by-Step Guide:**');
-          for (var s = 0; s < te.workflowSteps.length; s++) {
-            buf.writeln('  ${s + 1}. ${te.workflowSteps[s]}');
-          }
-        }
-        if (te.beforeAfterTable != null && te.beforeAfterTable!.beforeRows.isNotEmpty) {
-          final ba = te.beforeAfterTable!;
-          buf
-            ..writeln()
-            ..writeln('**${ba.beforeTitle} -> ${ba.afterTitle} (${ba.operationLabel})**')
-            ..writeln();
-          if (ba.afterHeaders.isNotEmpty) {
-            buf.writeln('| ${ba.afterHeaders.join(' | ')} |');
-            buf.writeln('| ${ba.afterHeaders.map((_) => '---').join(' | ')} |');
-            for (final row in ba.afterRows) {
-              buf.writeln('| ${row.join(' | ')} |');
-            }
-            buf.writeln();
-          }
-        }
-        if (analysis.codeRelevant && te.codeExamples.isNotEmpty) {
-          for (final ce in te.codeExamples) {
-            final langLow = ce.language.trim().toLowerCase();
-            final codeLow = ce.code.toLowerCase();
-            final String lang;
-            if (langLow.contains('power query') || langLow == 'm') {
-              lang = (codeLow.contains('select ') && codeLow.contains('from '))
-                  ? 'sql'
-                  : 'powerquery';
-            } else if (langLow.contains('sql')) {
-              lang = 'sql';
-            } else if (langLow.contains('python')) {
-              lang = 'python';
-            } else {
-              final first = langLow.split(RegExp(r'\s+')).first;
-              lang = first.isEmpty ? 'text' : first;
-            }
-            buf
-              ..writeln()
-              ..writeln('**${ce.title} (${ce.language}):**')
-              ..writeln('```$lang')
-              ..writeln(ce.code)
-              ..writeln('```');
-          }
-        }
-        if (te.commonMistakes.isNotEmpty) {
-          buf.writeln('- **Common Mistakes:** ${te.commonMistakes.join('; ')}');
-        }
-        if (te.bestPractices.isNotEmpty) {
-          buf.writeln('- **Best Practices:** ${te.bestPractices.join('; ')}');
-        }
-        if (te.keyTakeaway.isNotEmpty) {
-          buf.writeln('- **Key Takeaway:** ${te.keyTakeaway}');
-        }
-        buf.writeln();
-      }
-
-      final extraTopics = analysis.topicsDiscussed
-          .where(
-            (t) => !coveredLower.any(
-              (c) => t.toLowerCase().contains(c) || c.contains(t.toLowerCase()),
-            ),
-          )
-          .toList();
-      if (extraTopics.isNotEmpty) {
-        buf
-          ..writeln('### Additional Topics Covered')
-          ..writeln();
-        for (final t in extraTopics) {
-          buf.writeln('- **$t**');
-        }
-        buf.writeln();
-      }
-    }
-
-    final outcomes = analysis.decisionsMade
-        .where((d) => !d.toLowerCase().contains('no explicit decisions'))
-        .toList();
-    if (outcomes.isNotEmpty || analysis.importantPoints.isNotEmpty) {
-      buf
-        ..writeln('---')
-        ..writeln()
-        ..writeln('## Key Principles & Core Takeaways')
-        ..writeln();
-      for (final item in [...outcomes, ...analysis.importantPoints]) {
-        buf.writeln('- $item');
-      }
-    }
-
-    buf
-      ..writeln()
-      ..writeln('## Practice & Next Steps')
-      ..writeln();
-    if (analysis.actionItems.isEmpty) {
-      buf.writeln('- [ ] Review each visual diagram above and practice the worked examples.');
-    } else {
-      for (final item in analysis.actionItems) {
-        buf.writeln('- [ ] $item');
-      }
-    }
-
-    if (analysis.risksAndBlockers.isNotEmpty) {
-      buf
-        ..writeln()
-        ..writeln('## Common Pitfalls & Watch-Outs')
-        ..writeln();
-      for (final r in analysis.risksAndBlockers) {
-        buf.writeln('- $r');
-      }
-    }
-
-    return buf.toString();
-  }
 
   static String _formatDuration(int seconds) {
     final h = seconds ~/ 3600;

@@ -214,6 +214,9 @@ def _draw_arrow(p, x1: float, y1: float, x2: float, y2: float, color_hex: str) -
 def _resolve_spec(te: TopicExplanation) -> DiagramSpec:
     if te.diagram_spec is not None and te.diagram_spec.diagram_type:
         spec = te.diagram_spec
+        if spec.diagram_type in ("pipeline", "flowchart", "sequence", "data_flow") and any(e.label for e in spec.edges):
+            from dataclasses import replace
+            return replace(spec, diagram_type="process")
         if spec.before_after is None and te.before_after_table is not None:
             spec.before_after = te.before_after_table
         return spec
@@ -625,6 +628,9 @@ def generate_topic_visuals(
     fetch_web_images: bool = False,
     include_diagrams: bool = True,
     illustrate_steps: bool = False,
+    supplemental: dict | None = None,
+    visual_manifest: str = "",
+    public_image_terms: str = "",
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
     """Generates validated DiagramSpec PNG/SVG visuals per topic (respecting 'none' or include_diagrams=False)."""
@@ -668,6 +674,12 @@ def generate_topic_visuals(
         if fetch_web_images:
             _try_fetch_educational_image(te.topic, diag_dir, idx)
         results.append((primary_path, primary_rel, caption))
+    from .visual_sources import configured_visuals
+    for index, reference in configured_visuals(topics, diag_dir, on_progress, visual_manifest, public_image_terms).items():
+        if supplemental is not None and topics[index].diagram_spec and results[index][0].is_file():
+            supplemental[index] = reference
+        else:
+            results[index] = reference
     return results
 
 

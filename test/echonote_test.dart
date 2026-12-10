@@ -1453,7 +1453,7 @@ void main() {
               diagramSpec: DiagramSpec(diagramType: 'decision_tree', title: 'Decision Routing'),
             ),
           ],
-          fetchWebImages: false,
+          publicImageTerms: '',
           includeDiagrams: true,
         );
         expect(visuals.length, 2);

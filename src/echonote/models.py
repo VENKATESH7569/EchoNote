@@ -119,6 +119,9 @@ class DocGenOptions:
     include_glossary: bool = True
     include_source_refs: bool = True
 
+    public_image_terms: str = ""
+    visual_manifest: str = ""
+
     def with_preset_defaults(self) -> DocGenOptions:
         """Returns effective toggles honoring both user choices and preset focus."""
         if self.style == DocxStylePreset.EXECUTIVE_SUMMARY:
@@ -147,6 +150,7 @@ class DocGenOptions:
             return DocGenOptions(
                 style=self.style,
                 depth=self.depth,
+                public_image_terms=self.public_image_terms, visual_manifest=self.visual_manifest,
                 include_diagrams=self.include_diagrams,
                 include_examples=self.include_examples,
                 include_code=False,
@@ -299,6 +303,8 @@ class TopicExplanation:
     diagram_spec: DiagramSpec | None = None
     technical_corrections: list[str] = field(default_factory=list)
     source_lines: dict[str, str] = field(default_factory=dict)
+    illustration_brief: str = ""
+    worked_tables: list[dict] = field(default_factory=list)
 
 
     @classmethod
@@ -352,6 +358,8 @@ class TopicExplanation:
             key_takeaway=str(data.get("key_takeaway", "")),
             code_examples=codes,
             source_lines=dict(data.get("source_lines") or {}),
+            illustration_brief=str(data.get("illustration_brief") or ""),
+            worked_tables=list(data.get("worked_tables") or []),
             technical_corrections=[str(c) for c in data.get("technical_corrections") or []],
             meeting_facts=[str(f) for f in (data.get("meeting_facts") or [])],
             educational_notes=[str(n) for n in (data.get("educational_notes") or [])],
@@ -509,10 +517,17 @@ class EchoNoteSettings:
     doc_include_glossary: bool = True
     doc_include_source_refs: bool = True
 
+    public_image_terms: str = ""
+    visual_manifest: str = ""
+    guide_request_limit: int = 160
+    guide_token_limit: int = 3072
+    guide_retry_limit: int = 2
+
     def build_doc_options(self) -> DocGenOptions:
         return DocGenOptions(
             style=self.doc_style,
             depth=self.explanation_depth,
+            public_image_terms=self.public_image_terms, visual_manifest=self.visual_manifest,
             include_diagrams=self.doc_include_diagrams,
             include_examples=self.doc_include_examples,
             include_code=self.doc_include_code,
@@ -607,6 +622,11 @@ class EchoNoteSettings:
                 gemini_model=str(data.get("gemini_model", "gemini-2.5-flash")),
                 groq_api_key=unprotect_secret(str(data.get("groq_api_key", ""))),
                 groq_model=str(data.get("groq_model", "llama-3.3-70b-versatile")),
+                public_image_terms=str(data.get("public_image_terms", "")),
+                visual_manifest=str(data.get("visual_manifest", "")),
+                guide_request_limit=max(1, min(1000, int(data.get("guide_request_limit", 160)))),
+                guide_token_limit=max(128, min(8192, int(data.get("guide_token_limit", 3072)))),
+                guide_retry_limit=max(1, min(3, int(data.get("guide_retry_limit", 2)))),
                 doc_style=doc_style,
                 explanation_depth=exp_depth,
                 outputs=list(data.get("outputs", ["full", "explanation"])),

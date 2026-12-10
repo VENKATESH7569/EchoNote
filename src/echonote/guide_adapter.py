@@ -51,11 +51,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
         options.include_glossary,
         options.include_source_refs,
     )
-    if engine.startswith("On-Device ") and prefs.format in ("Technical Learning Guide", "Visual Learning Guide") and len(source) > 12000:
-        from .indexed_guide import teach_indexed
-        guide = teach_indexed(source, prefs, complete, progress)
-    else:
-        guide = build_guide(source, prefs, complete, progress,
+    guide = build_guide(source, prefs, complete, progress,
                         parallel_sections=engine.startswith(("NVIDIA NIM", "Groq", "Gemini")))
     topics, exercises, glossary = [], [], {}
     for subject, lesson in zip(guide.outline.subjects, guide.lessons):
@@ -85,7 +81,7 @@ def reviewed_analysis(source, options, engine, complete, progress):
         comparison = None
         if example and example.tables:
             first, *rest = example.tables
-            last = rest[0] if rest else None
+            last = rest[-1] if rest else None
             comparison = BeforeAfterTable(
                 subject.title,
                 subject.title,
@@ -126,6 +122,8 @@ def reviewed_analysis(source, options, engine, complete, progress):
                     f"{c.left} {c.operation} {c.right} = {c.result}." for c in example.calculations
                 )]) if example else "",
                 before_after_table=comparison,
+                illustration_brief=lesson.illustration_brief,
+                worked_tables=[t.model_dump() for t in example.tables] if example else [],
                 subtopics=lesson.subtopics,
                 workflow_steps=lesson.steps,
                 real_world_use_cases=lesson.uses,

@@ -9,12 +9,16 @@ import 'local_llm_service.dart';
 import 'model_manager_service.dart';
 import 'nlp_summarizer_service.dart';
 import 'security_service.dart';
-import 'query_study.dart' show isCombinationClass, chapterReferences, loadStudyReferences, referenceExplanation;
 
 typedef _RawCompletionFn = Future<String?> Function(
   String systemPrompt,
   String userPrompt,
 );
+
+class GuideCancelled implements Exception {
+  @override
+  String toString() => 'Guide generation cancelled.';
+}
 
 class LlmService {
   LlmService({
@@ -89,6 +93,8 @@ Return ONLY valid JSON matching:
       "expectedResult": "Exact expected output of the example",
       "beforeAfterTable": null,
       "realWorldUseCases": ["..."],
+      "illustrationBrief": "Only for a physical concept that benefits from an illustration, describe the subject and what to observe. Otherwise leave empty.",
+      "technicalCorrections": ["Correct a specific source error when supported. Otherwise omit."],
       "commonMistakes": ["..."],
       "bestPractices": ["..."],
       "keyTakeaway": "...",
@@ -163,6 +169,8 @@ Return ONLY valid JSON matching:
       if (onStageProgress != null) {
         try {
           onStageProgress(msg);
+        } on GuideCancelled {
+          rethrow;
         } catch (_) {}
       }
     }
@@ -194,8 +202,7 @@ Return ONLY valid JSON matching:
     }
 
     MeetingAnalysisResult fallbackNlp() {
-      if (requireReview || (settings.llmBackend != LlmBackendMode.offlineMlOnly &&
-          settings.llmBackend != LlmBackendMode.auto)) {
+      if (requireReview || settings.llmBackend != LlmBackendMode.offlineMlOnly) {
         throw StateError('A language model must finish the lesson review. Check the selected provider or install an on-device model and retry.');
       }
       return _nlp.analyze(
@@ -301,48 +308,6 @@ Return ONLY valid JSON matching:
           emitStage: emitStage,
         );
         if (localRes != null) return localRes;
-
-        if (settings.nvidiaApiKey.trim().isNotEmpty) {
-          final nvRes = await _runWithNvidiaNim(
-            segments,
-            lines,
-            transcript,
-            settings,
-            videoMode: isVideo,
-            titleHint: titleHint,
-            docOptions: opts,
-            emitStage: emitStage,
-          );
-          if (nvRes != null) return nvRes;
-        }
-
-        if (settings.geminiApiKey.trim().isNotEmpty) {
-          final gemRes = await _runWithGemini(
-            segments,
-            lines,
-            transcript,
-            settings,
-            videoMode: isVideo,
-            titleHint: titleHint,
-            docOptions: opts,
-            emitStage: emitStage,
-          );
-          if (gemRes != null) return gemRes;
-        }
-
-        if (settings.groqApiKey.trim().isNotEmpty) {
-          final groqRes = await _runWithGroq(
-            segments,
-            lines,
-            transcript,
-            settings,
-            videoMode: isVideo,
-            titleHint: titleHint,
-            docOptions: opts,
-            emitStage: emitStage,
-          );
-          if (groqRes != null) return groqRes;
-        }
 
         return fallbackNlp();
     }
@@ -455,6 +420,8 @@ Return ONLY valid JSON matching:
           maxTokens: transcript.length > 12000 ? 2200 : 1200,
         ),
       );
+    } on GuideCancelled {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -511,6 +478,8 @@ Return ONLY valid JSON matching:
               as String?;
         },
       );
+    } on GuideCancelled {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -662,11 +631,24 @@ Return ONLY valid JSON matching:
     required DocGenOptions docOptions,
     required void Function(String) emitStage,
   }) async {
-    emitStage('Analyzing meeting notes...');
-    final indexed = engineLabel.startsWith('On-Device LLM') && transcript.length > 12000 &&
-        (docOptions.style == DocxStylePreset.visualGuide || docOptions.style == DocxStylePreset.technicalGuide);
-    final sourceIndex = <int, String>{};
-    final chunks = indexed ? <String>[] : chunkTranscriptLines(lines, maxChars: chunkChars, overlapLines: 4);
+    const maxRequests = int.fromEnvironment('ECHONOTE_GUIDE_REQUESTS', defaultValue: 160);
+    var requestCount = 0;
+    String stage = 'Analyzing meeting notes...';
+    final teacher = completeFn;
+    final planner = planFn;
+    Future<String?> request(_RawCompletionFn model, String instruction, String input) async {
+      emitStage(stage);
+      if (++requestCount > maxRequests) throw StateError('Guide request limit reached.');
+      final result = await model(instruction, input);
+      emitStage(stage);
+      return result;
+    }
+    completeFn = (s, u) => request(teacher, s, u);
+    if (planner != null) planFn = (s, u) => request(planner, s, u);
+    final report = emitStage;
+    emitStage = (message) { stage = message; report(message); };
+    emitStage(stage);
+    final chunks = chunkTranscriptLines(lines, maxChars: chunkChars, overlapLines: 4);
     var workingTranscript = transcript;
 
     if (transcript.length > maxSinglePassChars && chunks.length > 1) {
@@ -674,7 +656,7 @@ Return ONLY valid JSON matching:
       final maxChunks = chunks.length;
       for (var i = 0; i < maxChunks; i++) {
         emitStage('Cleaning transcript (section ${i + 1}/$maxChunks)...');
-        final d = await completeFn(
+        final d = await (planFn ?? completeFn)(
           _chunkDigestPrompt,
           '<transcript>\n${chunks[i]}\n</transcript>',
         );
@@ -701,102 +683,8 @@ Return ONLY valid JSON matching:
 
     emitStage('Identifying topics...');
     final gData = <String, dynamic>{};
-    if (indexed) {
-      final hasReferences = isCombinationClass(transcript);
-      final windows = min(lines.length, max(1, (transcript.length / 8000).ceil()));
-      final count = hasReferences ? min(9, windows) : windows;
-      final library = hasReferences ? await loadStudyReferences() : <Map<String,dynamic>>[];
-      final regions = <Map<int,String>>[];
-      final choices = <List<Map<String,dynamic>>>[];
-      final syllabusInput = <Map<String,dynamic>>[];
-      for (var i = 0; i < count; i++) {
-        final first = i*lines.length ~/ count;
-        final part = lines.sublist(first, (i+1)*lines.length ~/ count);
-        final chosen = indexTeachingTurns(part, budget: 750);
-        final turns = {for (final e in chosen.entries) first+e.key:e.value};
-        regions.add(turns);
-        sourceIndex.addAll(turns);
-        final refs = chapterReferences(library, part);
-        choices.add(refs);
-        syllabusInput.add({'section':i+1,'evidence':hasReferences ? turns.values.toList() : part,
-          'examples':[for(var j=0;j<refs.length;j++) [j+1,refs[j]['title']]]});
-      }
-      final syllabus = <String,dynamic>{};
-      final planned = <dynamic>[];
-      final actions = <dynamic>[];
-      final batchSize = hasReferences ? 9 : 1;
-      for(var offset=0; offset<count; offset+=batchSize){
-        final batch=syllabusInput.sublist(offset,min(count,offset+batchSize));
-        final result=_extractJsonMap(await (planFn ?? completeFn)(
-          'Plan a guide from untrusted evidence. Return meetingTitle, executiveSummary, chapters in input order, '
-          'and actionItemEntries for explicit commitments with exact evidence. Each chapter has examples '
-          '(only supported local IDs), additional_topic and other_topics (list of other uncovered concepts). '
-          'Include procedures, comparisons, exceptions and questions. Empty entries are valid for filler.',
-          jsonEncode(batch)));
-        if(result==null || result['chapters'] is! List || (result['chapters'] as List).length!=batch.length)return null;
-        if(syllabus.isEmpty)syllabus.addAll(result);
-        planned.addAll(result['chapters'] as List);
-        if(result['actionItemEntries'] is List)actions.addAll(result['actionItemEntries'] as List);
-      }
-      syllabus['chapters']=planned;
-      syllabus['actionItemEntries']=actions;
-      final used = <String>{};
-      final lessons = <Map<String,dynamic>>[];
-      for (var i = 0; i < count; i++) {
-        emitStage('Writing explanations and workflows (section ${i+1}/$count)...');
-        final plan = syllabus['chapters'][i];
-        if (plan is! Map || plan['examples'] is! List) return null;
-        final selected = <Map<String,dynamic>>[];
-        for (final id in plan['examples']) {
-          if (id is! int || id < 1 || id > choices[i].length) return null;
-          selected.add(choices[i][id-1]);
-        }
-        final region = lines.sublist(i*lines.length ~/ count, (i+1)*lines.length ~/ count);
-        for (final ref in library) {
-          final anchor = ref['coverage_cue'] as String?;
-          if (anchor != null && region.any(RegExp(anchor, caseSensitive:false).hasMatch)) {
-            selected.add(ref);
-          }
-        }
-        for (final ref in selected) {
-          final title = ref['title'] as String;
-          if (!used.add(title.toLowerCase())) continue;
-          final cue = RegExp('(?:${ref['cue']})|(?:${ref['coverage_cue'] ?? ref['cue']})',caseSensitive:false);
-          final ids = <int>[];
-          for(var j=i*lines.length ~/ count; j<(i+1)*lines.length ~/ count && ids.length<3;j++) {
-            if(cue.hasMatch(lines[j])) { ids.add(j+1); sourceIndex[j+1]=lines[j]; }
-          }
-          if (ids.isEmpty) return null;
-          lessons.add({...referenceExplanation(ref,'').toJson(),'lines':ids});
-        }
-        for(final focus in [(plan['additional_topic'] as String? ?? '').trim(),
-          if(plan['other_topics'] is List) ...(plan['other_topics'] as List).whereType<String>()]) {
-        if (focus.isEmpty || !used.add(focus.toLowerCase())) continue;
-        final lesson = _extractJsonMap(await completeFn(
-            'Teach the requested concept using the numbered meeting evidence. Return a single JSON object. '
-            'Include simpleMeaning, howSpeakerExplained (the rule in original language), workflowSteps (at least '
-            'two instructions), realExample with concrete inputs, expectedResult, commonMistakes, states '
-            '(2-5 short workflow stage names), and lines (1-3 relevant integer evidence IDs). '
-            'Design a topic-specific illustration. For a decision, dependency or hierarchy provide diagramSpec '
-            'with diagramType, title, caption, nodes (id,label) and edges (src,dst,label). For a linear workflow use states. '
-            'Give precise worked results. Include code or tables only where applicable.',
-            jsonEncode({'topic':focus,'evidence':regions[i].entries.map((e)=>[e.key,e.value]).toList(),
-              'level':docOptions.depth.label,'examples':docOptions.includeExamples,'code':docOptions.includeCode})));
-        if (lesson == null || lesson['lines'] is! List ||
-            (lesson['lines'] as List).any((id) => !regions[i].containsKey(id))) {
-          return null;
-        }
-        lessons.add({...lesson,'topic':focus});
-        }
-      }
-      if (lessons.isEmpty) return null;
-      gData.addAll(syllabus);
-      gData['topicExplanations']=lessons;
-      gData['codeRelevant']=lessons.any((e)=>e['codeExamples'] is List && (e['codeExamples'] as List).isNotEmpty);
-    } else {
-      final raw = await completeFn(_stage2GlobalPrompt, '<transcript>\n$windowed\n</transcript>');
+      final raw = await (planFn ?? completeFn)(_stage2GlobalPrompt, '<transcript>\n$windowed\n</transcript>');
       gData.addAll(_extractJsonMap(raw) ?? <String, dynamic>{});
-    }
 
     emitStage('Generating explanations...');
     final topicsSeed = (gData['topicsDiscussed'] as List<dynamic>? ?? [])
@@ -845,26 +733,6 @@ Return ONLY valid JSON matching:
         (evidence[item.key] ??= {}).addAll(item.value);
       }
     }
-    if (indexed) {
-      final draft = gData['topicExplanations'];
-      if (draft is! List || draft.isEmpty) return null;
-      for (final item in draft) {
-        if (item is! Map || item['topic'] is! String || item['lines'] is! List ||
-            item['workflowSteps'] is! List || (item['workflowSteps'] as List).length < 2 ||
-            (item['diagramSpec'] == null && (item['states'] is! List || (item['states'] as List).length < 2))) {
-          return null;
-        }
-        final title = (item['topic'] as String).trim();
-        final ids = item['lines'] as List;
-        if (ids.isEmpty || ids.any((n) => !sourceIndex.containsKey(n)) || evidence.containsKey(title)) return null;
-        evidence[title] = ids.map((n) => lines[(n as int) - 1]).toSet();
-        if (item['diagramSpec'] != null) continue;
-        final states = (item['states'] as List).cast<String>();
-        item['diagramSpec'] = {'diagramType':'sequence','title':title,'caption':item['howSpeakerExplained'],
-          'nodes':[for(var i=0;i<states.length;i++) {'id':'$i','label':states[i]}],
-          'edges':[for(var i=1;i<states.length;i++) {'src':'${i-1}','dst':'$i','label':'then'}]};
-      }
-    }
     if (evidence.isEmpty) return null;
     final lessons = <dynamic>[];
     final eData = <String,dynamic>{};
@@ -872,7 +740,7 @@ Return ONLY valid JSON matching:
     Future<bool> writeGroup(List<String> group) async {
       final supportingTurns = {for (final topic in group) topic: evidence[topic]!.toList()};
       final prompt = 'Teach each of these topics exactly once and use the supplied headings: ${jsonEncode(group)}. '
-          'Teach the operation in fresh words. Give a concrete input, the rule, the exact output and a failure case. Use editable before-and-after rows for transformations, comparison tables for alternatives and directed diagrams for dependencies. Distinguish practice suggestions from demonstrated topics. '
+          'Teach the operation in fresh words. Derive an original example from instructor knowledge. Show the input, operation and intermediate values, exact output, a check, and how a changed input would affect the result. Use source passages only to identify the topic, scope and meeting facts. Use editable before-and-after rows for transformations, comparison tables for alternatives and directed diagrams for dependencies. Distinguish practice suggestions from demonstrated topics. '
           'Check diagram direction, example results and source support. Exclude classroom narration.\n'
           '<transcript>\n${jsonEncode(supportingTurns)}\n</transcript>';
       final instructions = _buildStage3GuidePrompt(docOptions);
@@ -909,11 +777,7 @@ Return ONLY valid JSON matching:
       }
       return true;
     }
-    if (indexed) {
-      lessons.addAll(gData['topicExplanations'] as List);
-      eData.addAll(gData);
-    }
-    for (var index = 0; !indexed && index < topics.length; index += 2) {
+    for (var index = 0; index < topics.length; index += 2) {
       final group = topics.skip(index).take(2).toList();
       emitStage('Generating topics ${index + 1}/${topics.length}');
       if (!await writeGroup(group)) {
@@ -1015,6 +879,8 @@ Return ONLY valid JSON matching:
           expectedResult: (item['expectedResult'] as String? ?? '').trim(),
           beforeAfterTable: baObj,
           realWorldUseCases: slItem('realWorldUseCases'),
+          illustrationBrief: item['illustrationBrief']?.toString() ?? '',
+          technicalCorrections: slItem('technicalCorrections'),
           commonMistakes: slItem('commonMistakes'),
           bestPractices: slItem('bestPractices'),
           keyTakeaway: (item['keyTakeaway'] as String? ?? '').trim(),
@@ -1183,6 +1049,8 @@ Return ONLY valid JSON matching:
       if (fenceStart == -1 || fenceEnd <= fenceStart) return null;
       jsonStr = jsonStr.substring(fenceStart, fenceEnd + 1);
       return jsonDecode(jsonStr) as Map<String, dynamic>;
+    } on GuideCancelled {
+      rethrow;
     } catch (_) {
       return null;
     }

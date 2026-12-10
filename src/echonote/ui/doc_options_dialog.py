@@ -28,6 +28,7 @@ class DocOptionsDialog(QDialog):
     def __init__(self, initial: DocGenOptions | None = None, parent=None) -> None:
         super().__init__(parent=parent)
         opts = initial or DocGenOptions()
+        self.initial = opts
         self.setWindowTitle("Customize Learning Guide & DOCX")
         self.resize(520, 470)
         self.setMinimumWidth(450)
@@ -139,6 +140,8 @@ class DocOptionsDialog(QDialog):
 
     def selected_options(self) -> DocGenOptions:
         return DocGenOptions(
+            public_image_terms=self.initial.public_image_terms,
+            visual_manifest=self.initial.visual_manifest,
             style=self._styles[max(0, self.cmb_style.currentIndex())],
             depth=self._depths[max(0, self.cmb_depth.currentIndex())],
             include_diagrams=self.sw_diagrams.isChecked(),

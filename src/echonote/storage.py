@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from tempfile import TemporaryDirectory
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import Callable
 
 from .diagram_generator import generate_topic_visuals
 from .educational_pipeline import correct_transcript_turns
-from .pdf_exporter import write_explanation_pdf
+from .pdf_exporter import render_pdf
+from .manuscript import build_manuscript, inspect_exports, render_word, write_markdown
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -209,41 +211,6 @@ class MeetingStorage:
             )
         ).with_preset_defaults()
 
-        if "explanation" in outputs:
-            topic_visuals = generate_topic_visuals(
-                target_dir=target_dir,
-                title=analysis.meeting_title,
-                topics=analysis.topic_explanations,
-                include_diagrams=opts.include_diagrams,
-                illustrate_steps=True,
-                on_progress=on_stage_progress,
-            )
-            overview = analysis.class_overview.strip() or analysis.executive_summary
-
-            write_explanation_pdf(
-                out_path=explanation_pdf_file,
-                title=analysis.meeting_title,
-                overview=overview,
-                analysis=analysis,
-                topic_images=[(p, cap) for p, _rel, cap in topic_visuals],
-                options=opts,
-                on_progress=on_stage_progress,
-            )
-            if on_stage_progress is not None:
-                try:
-                    on_stage_progress("Document ready")
-                except Exception:
-                    pass
-
-            explanation_md_file.write_text(
-                self._build_explanation_md(
-                    title=analysis.meeting_title,
-                    analysis=analysis,
-                    topic_visuals=[(rel, cap) for _p, rel, cap in topic_visuals],
-                ),
-                encoding="utf-8",
-            )
-
         if "full" in outputs:
             full_file.write_text(
                 self._build_full_md(
@@ -258,6 +225,51 @@ class MeetingStorage:
                 ),
                 encoding="utf-8",
             )
+        if "explanation" in outputs:
+            supplemental = {}
+            topic_visuals = generate_topic_visuals(
+                supplemental=supplemental,
+                target_dir=target_dir,
+                title=analysis.meeting_title,
+                topics=analysis.topic_explanations,
+                include_diagrams=opts.include_diagrams,
+                visual_manifest=opts.visual_manifest,
+                public_image_terms=opts.public_image_terms,
+                on_progress=on_stage_progress,
+            )
+            overview = analysis.class_overview.strip() or analysis.executive_summary
+
+            blocks = build_manuscript(
+                analysis.meeting_title, overview, analysis,
+                [(path, caption) for path, _, caption in topic_visuals], opts, supplemental=supplemental,
+            )
+            with TemporaryDirectory(dir=target_dir) as tmp:
+                staging = Path(tmp)
+                write_markdown(staging / explanation_md_file.name, blocks, asset_base=target_dir)
+                render_pdf(staging / explanation_pdf_file.name, analysis.meeting_title, blocks, on_stage_progress)
+                render_word(staging / "explanation.docx", blocks)
+                if on_stage_progress:
+                    on_stage_progress("Inspecting PDF and editable Word guide")
+                inspect_exports(staging / explanation_pdf_file.name, staging / "explanation.docx", blocks)
+                destinations = [explanation_md_file, explanation_pdf_file, target_dir / "explanation.docx"]
+                replaced = []
+                try:
+                    for dest in destinations:
+                        if dest.exists():
+                            shutil.copy2(dest, staging / (dest.name + ".backup"))
+                        (staging / dest.name).replace(dest)
+                        replaced.append(dest)
+                except OSError:
+                    for dest in reversed(replaced):
+                        backup = staging / (dest.name + ".backup")
+                        if backup.exists():
+                            backup.replace(dest)
+                        else:
+                            dest.unlink(missing_ok=True)
+                    raise
+            if on_stage_progress:
+                on_stage_progress("Documents ready")
+
         if "summary" in outputs:
             summary_file.write_text(
                 self._build_summary_md(

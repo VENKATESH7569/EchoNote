@@ -1043,7 +1043,10 @@ def test_explaination_md_all_topics_workflows_and_speaker_rename(tmp_path: Path,
     text = pdf_text(exp_docx).lower()
     assert all(t in text for t in ("tokenization", "attention", "quantization"))
     assert exp_docx.read_bytes().count(b"/Subtype /Image") >= 3
-    assert not (exp_docx.parent / "explaination.docx").exists()
+    from docx import Document
+    paired = Document(exp_docx.parent / "explanation.docx")
+    assert len(paired.inline_shapes) >= 3
+    assert all(t in " ".join(p.text.lower() for p in paired.paragraphs) for t in ("tokenization", "attention", "quantization"))
 
     content = exp_md.read_text(encoding="utf-8")
     assert "## Topics Covered & Visual Explanations" in content
@@ -1215,7 +1218,7 @@ def test_messy_power_query_pipeline_stt_repair_actions_and_docx_tables(tmp_path:
     docx_path = Path(rec.explanation_path)
     assert docx_path.exists()
     text = pdf_text(docx_path)
-    assert all(term in text for term in ["Topics covered", "Fruit", "30", "45"])
+    assert all(term in text.lower() for term in ["topics covered", "fruit", "30", "45"])
     assert docx_path.read_bytes().count(b"/Subtype /Image") >= 2
     ctrl.shutdown()
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from copy import deepcopy
 import re
 import queue
@@ -74,6 +74,7 @@ class EchoNoteController(QObject):
         self._generation_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="EchoNote-Documents")
         self._generation_lock = threading.Lock()
         self._generation_count = 0
+        self._active_document_cancel = None
         self.background_message = ""
         self.document_percent = -1
         self._open_explanation_id = None
@@ -393,6 +394,11 @@ class EchoNoteController(QObject):
             self._set_banner("Resumed listening to meeting.")
         self.state_changed.emit()
 
+    def cancel_document_generation(self):
+        with self._generation_lock:
+            if self._active_document_cancel is not None:
+                self._active_document_cancel.set()
+
     def _enqueue_documents(self, label, work, *, open_document=False):
         with self._generation_lock:
             self._generation_count += 1
@@ -400,7 +406,14 @@ class EchoNoteController(QObject):
                 self.background_message = label
         self.state_changed.emit()
 
+        cancelled = threading.Event()
+
+        def check_cancel():
+            if cancelled.is_set():
+                raise CancelledError()
+
         def progress(message):
+            check_cancel()
             safe = redact_sensitive_text(message)
             percent = self.document_percent
             section = re.search(r"section (\d+)/(\d+)", safe, re.I)
@@ -427,7 +440,11 @@ class EchoNoteController(QObject):
                 self.background_message, self.document_percent = safe, percent
                 self.document_progress.emit(safe, percent)
 
+        progress.check_cancel = check_cancel
+
         def run():
+            with self._generation_lock:
+                self._active_document_cancel = cancelled
             self.document_percent = 0
             result = label
             finished = False
@@ -443,11 +460,14 @@ class EchoNoteController(QObject):
                     self.speakers_review_requested.emit(record)
                 finished = True
                 result = f'Saved "{record.title}" in Meetings.'
+            except CancelledError:
+                result = "Document generation cancelled."
             except Exception as exc:
                 result = redact_sensitive_text(f"{label}: {exc}")
                 self.error_occurred.emit(result)
             finally:
                 with self._generation_lock:
+                    self._active_document_cancel = None
                     self._generation_count -= 1
                     self.background_message = result
                     self.document_percent = 100 if finished else -1

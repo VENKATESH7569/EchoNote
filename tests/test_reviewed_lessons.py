@@ -403,6 +403,30 @@ def test_coverage_audit_recovers_an_omitted_discussion(headings, turns):
     assert outline.subjects[1].source_lines == {2: lines[1]}
     assert [(s.title, s.evidence) for s in outline.subjects] == [(first, [lines[0]]), (omitted, [lines[1]])]
 
+def test_local_coverage_pass_reads_unsampled_turns_and_preserves_commitments():
+    from echonote.learning_guide import covered_subjects, initial_outline_evidence
+
+    lines = [f"Speaker: A sample measurement was taken at station {i}." for i in range(20)]
+    lines[11] = "Leena: I will calibrate the sensor tomorrow."
+    section = "\n".join(lines)
+    note = initial_outline_evidence(section)
+    assert len(note.concepts) < len(lines)
+
+    def complete(prompt, payload):
+        current = json.loads(payload)["current"]
+        assert list(current.values()) == lines
+        return json.dumps({
+            "entries": [{"topic": "Sensor calibration", "source_lines": [12]}],
+            "actions": [{"task": "Calibrate the sensor", "owner": "Leena", "evidence": lines[11]}],
+            "decisions": [{"decision": "Buy another sensor", "evidence": "The team approved the purchase."}],
+        })
+
+    subjects = covered_subjects([], [section], [note], complete, lambda _: None, extract_details=True)
+    assert subjects[0].source_lines == {12: lines[11]}
+    assert note.actions[0].owner == "Leena"
+    assert note.decisions == []
+
+
 def test_exact_worked_arithmetic_rejects_impossible_results():
     from pydantic import ValidationError
     from echonote.learning_guide import Calculation
