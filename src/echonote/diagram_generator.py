@@ -512,11 +512,6 @@ def _render_topic_png_with_retry(out_path: Path, te: TopicExplanation, idx: int)
     if spec.diagram_type.lower() == "none":
         return False
 
-    if te.worked_tables and spec.diagram_type not in {"decision", "dependency", "hierarchy"}:
-        from .concept_figure import draw_example_tables
-        if _ensure_qt_font_ready() and draw_example_tables(out_path, te.worked_tables):
-            return True
-
     if spec.diagram_type in {"process", "decision", "dependency", "hierarchy"} and spec.edges:
         from .concept_figure import draw_relationships
         if _ensure_qt_font_ready():
@@ -524,6 +519,11 @@ def _render_topic_png_with_retry(out_path: Path, te: TopicExplanation, idx: int)
                 if draw_relationships(out_path, spec, rows=rows) and validate_png_file(out_path):
                     return True
         return False
+
+    if te.worked_tables and spec.diagram_type in {"table", "before_after"}:
+        from .concept_figure import draw_example_tables
+        if _ensure_qt_font_ready() and draw_example_tables(out_path, te.worked_tables):
+            return True
 
     if _render_spec_png(out_path, te, spec, idx) and validate_png_file(out_path):
         return True

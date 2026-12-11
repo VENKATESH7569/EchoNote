@@ -101,12 +101,6 @@ class DiagramGenerator {
   }
 
   static DiagramSpec _resolveSpec(TopicExplanation te) {
-    final data = te.beforeAfterTable;
-    if (data != null && data.beforeRows.isNotEmpty && data.afterRows.isNotEmpty &&
-        !{'decision', 'dependency', 'hierarchy'}.contains(te.diagramSpec?.diagramType)) {
-      return DiagramSpec(diagramType: 'before_after', title: te.topic,
-          caption: data.operationLabel, beforeAfter: data);
-    }
     if (te.diagramSpec != null && te.diagramSpec!.diagramType.isNotEmpty) {
       final spec = te.diagramSpec!;
       if (spec.beforeAfter == null && te.beforeAfterTable != null) {
