@@ -41,7 +41,7 @@
   {
     "cue": "applied steps?",
     "title": "How Applied Steps execute",
-    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/applied-steps", "asset": "media/applied-steps/applied-steps-view.png", "filename": "applied-steps-view.png", "caption": "Select a step to inspect the query result at that point in the transformation."},
+    "figure": {"page": "https://learn.microsoft.com/en-us/power-query/applied-steps", "asset": "media/applied-steps/applied-steps-delete-x.png", "filename": "applied-steps-delete-x.png", "required_alt": "applied steps list", "caption": "The Applied Steps list shows the transformations in execution order. The X beside the selected step removes that transformation."},
     "lesson": {
       "meaning": "A query is a recipe for turning a source into a table. Each Applied Step gives a name to an intermediate result.",
       "importance": "The filter keeps the 125 sale. An edit to the conversion step changes what the filter receives.",

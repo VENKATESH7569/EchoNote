@@ -143,11 +143,13 @@ class _FigureParser(HTMLParser):
         super().__init__()
         self.filename = filename
         self.src = None
+        self.alt = ""
 
     def handle_starttag(self, tag, attrs):
         src = dict(attrs).get("src") or ""
         if tag == "img" and urlparse(src).path.rsplit("/", 1)[-1] == self.filename:
             self.src = src
+            self.alt = dict(attrs).get("alt") or ""
 
 
 def _product_figure(entry, path):
@@ -162,6 +164,8 @@ def _product_figure(entry, path):
     parser.feed(html.decode("utf8"))
     if not parser.src:
         raise ValueError("Figure is unavailable on the documentation page")
+    if entry.get("required_alt", "").casefold() not in parser.alt.casefold():
+        raise ValueError("Publisher description does not identify the required interface")
     url = urljoin(page, parser.src)
     if urlparse(url).scheme != "https" or urlparse(url).netloc != origin.netloc:
         raise ValueError("Unexpected documentation image location")
