@@ -53,7 +53,7 @@ def _image(raw, path, *, generated=False):
             pixels = [thumb.pixel(x, y) for x in range(size) for y in range(size)]
             return sum(pstdev((p >> shift) & 255 for p in pixels) for shift in (0, 8, 16)) / 3
         fine = contrast(128)
-        if fine > 60 and contrast(8) < fine * 0.23:
+        if fine > 10 and contrast(8) < fine * 0.23:
             raise ValueError("Generated illustration contains unstructured noise")
     if not image.save(str(path), "PNG"):
         raise ValueError("Could not decode the educational image")
@@ -313,7 +313,7 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
         try:
             key = json.dumps(entry, sort_keys=True)
             if entry["kind"] == "local_illustration":
-                key += ":eps-four-step-v3"
+                key += ":eps-four-step-v4"
             if entry["kind"] == "screenshot":
                 key += str((manifest.parent / entry["path"]).stat().st_mtime_ns)
             stem = hashlib.sha256(key.encode()).hexdigest()[:24]
