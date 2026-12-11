@@ -7,7 +7,7 @@ import time
 from pydantic import Field, ValidationError, model_validator
 
 from .indexed_guide import index_turns, reference_candidates
-from .learning_guide import Record, Review, StructuredPrompt, Text
+from .learning_guide import Calculation, Diagram, JoinCheck, Record, Review, StructuredPrompt, Table, TableOperation, Text
 from .local_llm import IncompleteStructuredResponse
 from .models import DiagramEdge, DiagramNode, DiagramSpec, TopicExplanation
 
@@ -30,7 +30,8 @@ def teaching_cues(lines):
 
 
 class ChapterCoverage(Record):
-    primary_lesson: int = Field(ge=1)
+    primary_lesson: int = Field(ge=0)
+    other_lessons: list[int] = Field(default_factory=list, max_length=3)
     additional_subject: str = Field(max_length=100)
 
 
@@ -54,9 +55,18 @@ class ChapterDraft(Record):
     workflow: list[Text] = Field(min_length=2, max_length=4)
     subtopics: list[SubtopicLesson] = Field(min_length=1, max_length=6)
     practice: str = ""
+    example_tables: list[Table] = Field(default_factory=list, max_length=4)
+    calculations: list[Calculation] = Field(default_factory=list, max_length=4)
+    relationships: Diagram | None = None
+    join_check: JoinCheck | None = None
+    operation_check: TableOperation | None = None
 
     @model_validator(mode="after")
     def distinct_example(self):
+        if self.join_check:
+            self.join_check.verify(self.example_tables)
+        if self.operation_check:
+            self.operation_check.verify(self.example_tables)
         if self.example_input.casefold() == self.example_result.casefold():
             raise ValueError("The worked result must explain what happens to the input.")
         return self
@@ -115,6 +125,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
     count = len(analysis.topic_explanations)
     taught = 0
     reference_chapters = 0
+    confirmed_references = set()
     requests = 0
     topics = []
     practices = []
@@ -157,14 +168,17 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
         if reference_topics and matches and requests < settings.guide_request_limit:
             names = [title for _, title, _, _ in matches]
             selector_schema = ChapterCoverage.model_json_schema()
-            selector_schema["properties"]["primary_lesson"]["enum"] = list(range(1, len(names) + 1))
+            selector_schema["properties"]["primary_lesson"]["enum"] = list(range(len(names) + 1))
             selector = StructuredPrompt(
-                "Index these class passages. Choose the best matching numbered lesson. If the material "
+                "Index these class passages. Choose the best matching numbered lesson, or zero if none "
+                "explains the operation being taught. A shared word alone is insufficient. In other_lessons list "
+                "other numbered choices that the passage actually teaches. Omit incidental mentions. If the material "
                 "also teaches a substantive topic absent from the full list of covered subjects, give its "
                 "short name in additional_subject. Otherwise use an empty string. Ignore filler and "
                 "unintelligible fragments.", selector_schema)
             selector.token_limit = min(settings.guide_token_limit, 90)
-            selection_input = json.dumps({"passages": samples, "teaching_cues": teaching_cues(lines),
+            survey = [text for _, text in index_turns("\n".join(lines), budget=10000)]
+            selection_input = json.dumps({"passages": survey, "teaching_cues": teaching_cues(lines),
                 "choices": dict(enumerate(names, 1)), "covered_subjects": [t.topic for t in reference_topics]})
             def check_selection():
                 if cancel:
@@ -176,8 +190,11 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                 check_selection()
                 requests += 1
                 selection = reviewed_index(classify or complete, selector, selection_input, check_selection, ChapterCoverage, cache)
-                if selection.primary_lesson <= len(names):
+                if 1 <= selection.primary_lesson <= len(names):
+                    confirmed_references.add(names[selection.primary_lesson - 1])
+                    confirmed_references.update(names[n-1] for n in selection.other_lessons if 1 <= n <= len(names))
                     extra = selection.additional_subject.strip()
+                    confirmed_references.update(t.topic for t in reference_topics if t.topic.casefold() == extra.casefold())
                     if extra.casefold() in {"", "none", "n/a", "not applicable"} or extra.casefold() in {t.topic.casefold() for t in reference_topics}:
                         reference_chapters += 1
                         continue
@@ -192,6 +209,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         check_selection()
                         which = reviewed_index(classify or complete, matcher, match_input, check_selection, SubjectMatch, cache).lesson
                         if 1 <= which <= len(options_list):
+                            confirmed_references.add(options_list[which - 1])
                             reference_chapters += 1
                             continue
                     progress(f"Writing additional lesson · {extra}")
@@ -202,6 +220,13 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         "the other subjects. If speech is unclear, do not invent terms.", schema)
             except (ValidationError, ChapterTimeLimit, IncompleteStructuredResponse) as exc:
                 progress(f"Chapter {index + 1} needs an independent draft ({type(exc).__name__})")
+        prompt = StructuredPrompt(str(prompt) + " Build one small independent example shared by all sections. "
+            "Use example_tables for actual records or observed states before and after the operation. "
+            "Use calculations for numeric steps, using exact decimal operands and results. Keep names and values "
+            "identical in prose and figures. For dependencies, hierarchy or decisions use relationships to show "
+            "what depends on what, what contains what, or which condition selects each outcome. "
+            "For a replayable row operation include operation_check; for a join include join_check. "
+            "Table indices begin at zero. Do not use workflow sentences as node labels. Omit inapplicable fields.", schema)
         pending.append((original, evidence, prompt, json.dumps(payload, ensure_ascii=False)))
 
     # Budget writing against chapters that actually need inference. Indexing windows
@@ -210,7 +235,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
         if cancel:
             cancel()
         progress(f"Writing and checking lesson {position + 1}/{len(pending)} - {original.topic}")
-        prompt.token_limit = min(settings.guide_token_limit, 900)
+        prompt.token_limit = min(settings.guide_token_limit, 1350)
         key = sha256((("audited-v3:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
         now = time.monotonic()
         fair_share = (deadline - now) / (len(pending) - position)
@@ -304,17 +329,28 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
             practices.append(draft.practice)
         steps = draft.workflow
         diagram = DiagramSpec(diagram_type="none")
-        if options.include_diagrams and len(steps) >= 2:
-            diagram = DiagramSpec("process", draft.title, "Read the steps in order.",
-                [DiagramNode(str(i), step) for i, step in enumerate(steps)],
-                [DiagramEdge(str(i), str(i+1), "then") for i in range(len(steps)-1)])
+        tables = [t.model_dump() for t in draft.example_tables]
+        if draft.calculations:
+            tables.append({"title": "Calculation", "columns": ["Input", "Operation", "Operand", "Result"],
+                           "rows": [[c.left, c.operation, c.right, c.result] for c in draft.calculations]})
+        if options.include_diagrams and draft.relationships:
+            rel = draft.relationships
+            labels = dict.fromkeys(label for left, _, right in rel.edges for label in (left, right))
+            diagram = DiagramSpec(rel.kind, rel.title, rel.caption,
+                [DiagramNode(label, label) for label in labels],
+                [DiagramEdge(left, right, verb) for left, verb, right in rel.edges])
+        elif options.include_diagrams:
+            diagram = DiagramSpec("process", draft.title, "Worked example",
+                [DiagramNode("input", draft.example_input), DiagramNode("output", draft.example_result)],
+                [DiagramEdge("input", "output", draft.title)])
         topics.append(TopicExplanation(draft.title, original.timestamp_range, draft.definition,
             draft.mechanism, draft.example_input if options.include_examples else "",
             expected_result=draft.example_result if options.include_examples else "",
             workflow_steps=steps, subtopics=[f"{item.name}. {item.explanation}" for item in draft.subtopics],
-            why_it_matters=draft.purpose, common_mistakes=[draft.limitation], diagram_spec=diagram,
+            why_it_matters=draft.purpose, common_mistakes=[draft.limitation], diagram_spec=diagram, worked_tables=tables,
             illustration_brief=f"Educational illustration of {draft.title}: {draft.mechanism}. No text or labels.",
             meeting_facts=evidence if options.include_source_refs else [], source_lines=original.source_lines if options.include_source_refs else {}))
+    reference_topics = [t for t in reference_topics if t.topic in confirmed_references]
     if reference_topics:
         existing = {t.topic.casefold() for t in reference_topics}
         topics = reference_topics + [t for t in topics if t.topic.casefold() not in existing]

@@ -77,6 +77,7 @@ TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestam
         illustrationBrief: lesson['illustration_brief'] as String? ?? '',
         realExample: example['scenario'] as String,
         expectedResult: example['result'] as String,
+        workedTables: tables.cast<Map<String, dynamic>>(),
         keyTakeaway: lesson['takeaway'] as String,
         beforeAfterTable: BeforeAfterTable.fromJson({
           'title': title,

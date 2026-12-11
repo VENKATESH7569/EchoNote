@@ -66,7 +66,10 @@ Future<List<GuideBlock>> buildManuscript(
     heading('${i + 1}. ${t.topic}', 20);
     section("In Simple Words:", [t.simpleMeaning]);
     section("Subtopics", t.subtopics);
-    section('How It Works:', [t.howSpeakerExplained, t.whyItMatters]);
+    if (t.whyItMatters != t.simpleMeaning && t.whyItMatters != t.howSpeakerExplained) {
+      section('Why it matters', [t.whyItMatters]);
+    }
+    section('How It Works:', [t.howSpeakerExplained]);
     section('Step-by-Step Guide:', [
       for (var j = 0; j < t.workflowSteps.length; j++)
         '${j + 1}. ${t.workflowSteps[j]}',
@@ -88,7 +91,14 @@ Future<List<GuideBlock>> buildManuscript(
     if (options.includeExamples) {
       section('Worked Example:', [t.realExample]);
       final b = t.beforeAfterTable;
-      if (b != null) {
+      if (t.workedTables.isNotEmpty) {
+        for (final example in t.workedTables) {
+          para(example['title'] as String);
+          table((example['columns'] as List).cast<String>(), [
+            for (final row in example['rows'] as List) (row as List).cast<String>(),
+          ]);
+        }
+      } else if (b != null) {
         if (b.beforeRows.isNotEmpty) {
           if (b.beforeTitle.toLowerCase() != "worked example") {
             para(b.beforeTitle);

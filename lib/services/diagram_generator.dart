@@ -101,6 +101,12 @@ class DiagramGenerator {
   }
 
   static DiagramSpec _resolveSpec(TopicExplanation te) {
+    final data = te.beforeAfterTable;
+    if (data != null && data.beforeRows.isNotEmpty && data.afterRows.isNotEmpty &&
+        !{'decision', 'dependency', 'hierarchy'}.contains(te.diagramSpec?.diagramType)) {
+      return DiagramSpec(diagramType: 'before_after', title: te.topic,
+          caption: data.operationLabel, beforeAfter: data);
+    }
     if (te.diagramSpec != null && te.diagramSpec!.diagramType.isNotEmpty) {
       final spec = te.diagramSpec!;
       if (spec.beforeAfter == null && te.beforeAfterTable != null) {
@@ -1014,7 +1020,7 @@ ${boxes.toString()}
       if (!await file.exists() && !await _savePng(await _readImageResponse(client, image, 12000000), file)) {
         return null;
       }
-      return (file: file, relPath: 'diagrams/docs_$filename', caption: "${figure['caption']} Source: ${publishers[page.host]}. $page");
+      return (file: file, relPath: 'diagrams/docs_$filename', caption: "${figure['caption']} Publisher screenshot with its own sample data. Source: ${publishers[page.host]}. $page");
     } on Exception {
       return null;
     } finally {
@@ -1023,8 +1029,8 @@ ${boxes.toString()}
   }
 
   static Future<({File file, String relPath, String caption})?> _commonsImage(
-      String term, Directory dir, String meaning) async {
-    final stem = 'commons_${sha256.convert(utf8.encode(term))}';
+      String term, Directory dir, String meaning, String brief) async {
+    final stem = 'commons_${sha256.convert(utf8.encode('$term\n$brief'))}';
     final file = File('${dir.path}/$stem.png');
     final meta = File('${dir.path}/$stem.txt');
     final client = http.Client();
@@ -1049,6 +1055,12 @@ ${boxes.toString()}
         final candidates = page['imageinfo'];
         if (candidates is! List || candidates.isEmpty) continue;
         final info = candidates.first;
+        if (brief.isNotEmpty) {
+          final cues = tokens(brief).difference(subject)..removeAll(
+              {'educational','illustration','conceptual','image','diagram','showing','shows','draw','the','and','with','for','from','its','into','how','text','labels'});
+          final description = (info['extmetadata']?['ImageDescription']?['value'] ?? '').toString().replaceAll(RegExp('<[^>]+>'),' ');
+          if (!cues.any({...title, ...tokens(description)}.contains)) continue;
+        }
         final license = info['extmetadata']?['LicenseShortName']?['value'] ?? '';
         if (!RegExp(r'^(CC0|Public domain|CC BY(-SA)? [1-4]\.0)$').hasMatch(license)) continue;
         final uri = Uri.tryParse(info['thumburl'] ?? '');
@@ -1111,12 +1123,12 @@ ${boxes.toString()}
       if (used.length < 8 && referenceTime.elapsed < const Duration(seconds: 105)) {
         final matched = terms.where((term) => !used.contains(term) &&
             RegExp('(?:^|[^\\w])${RegExp.escape(term)}(?:\$|[^\\w])',caseSensitive:false).hasMatch(te.topic));
-        final candidate = matched.isNotEmpty ? matched.first
-            : figures.containsKey(te.topic) ? null : publicImageTopic(te.topic, vocabulary);
+        final candidate = figures.containsKey(te.topic) ? null : matched.isNotEmpty ? matched.first
+            : te.illustrationBrief.isEmpty ? null : publicImageTopic(te.topic, vocabulary);
         if (candidate != null && !used.contains(candidate)) {
           final term = candidate;
           used.add(term);
-          final ref = await _commonsImage(term,diagDir,te.simpleMeaning);
+          final ref = await _commonsImage(term,diagDir,te.simpleMeaning,te.illustrationBrief);
           if (ref != null) {
             if (supplemental == null || !hasWorkflow) {
               out.add(ref);
@@ -1159,10 +1171,10 @@ ${boxes.toString()}
         }
       }
       var spec = _resolveSpec(te);
-      if (illustrateSteps && spec.diagramType == 'none' && te.workflowSteps.length >= 2) {
-        spec = DiagramSpec(diagramType:'process',title:te.topic,caption:te.howSpeakerExplained,
-          nodes:[for(var j=0;j<te.workflowSteps.length;j++) DiagramNode(id:'$j',label:te.workflowSteps[j])],
-          edges:[for(var j=1;j<te.workflowSteps.length;j++) DiagramEdge(src:'${j-1}',dst:'$j',label:'then')]);
+      if (illustrateSteps && spec.diagramType == 'none' && te.realExample.isNotEmpty && te.expectedResult.isNotEmpty) {
+        spec = DiagramSpec(diagramType:'process',title:te.topic,caption:'Worked example',
+          nodes:[DiagramNode(id:'input',label:te.realExample), DiagramNode(id:'output',label:te.expectedResult)],
+          edges:[DiagramEdge(src:'input',dst:'output',label:te.topic)]);
         te = TopicExplanation.fromJson({...te.toJson(),'diagramSpec':spec.toJson()});
       }
       if (spec.diagramType.toLowerCase() == 'none') {

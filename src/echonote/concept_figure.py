@@ -123,3 +123,48 @@ def draw_relationships(path, spec, *, rows=False):
     finally:
         p.end()
     return image.save(str(path), "PNG")
+
+
+def draw_example_tables(path, tables):
+    """Lay out the exact worked records with Qt's text measurement and wrapping."""
+    from html import escape
+    from math import ceil
+    from PySide6.QtGui import QImage, QPainter, QTextDocument
+
+    parts = []
+    previous = None
+    for table in tables:
+        headers, rows = table["columns"], table["rows"]
+        if not headers or not rows or any(len(row) != len(headers) for row in rows):
+            return False
+        parts.append("<h3>" + escape(table["title"]) + "</h3>")
+        parts.append('<table cellspacing="2" cellpadding="8" width="100%">')
+        for index, row in enumerate([headers, *rows]):
+            background = "#d0e9e6" if index == 0 else "#edf3f5"
+            cells = []
+            for column, value in enumerate(row):
+                color = background
+                if (index and previous and previous["columns"] == headers and
+                    len(previous["rows"]) == len(rows) and previous["rows"][index-1][column] != value):
+                    color = "#ffe4a8"
+                cells.append(f'<td bgcolor="{color}">{escape(str(value))}</td>')
+            cells = "".join(cells)
+            parts.append("<tr>" + cells + "</tr>")
+        parts.append("</table>")
+        previous = table
+    doc = QTextDocument()
+    doc.setDefaultStyleSheet("body {font-family:'Segoe UI'; font-size:15pt;color:#153941} h3 {color:#0e625c}")
+    doc.setDocumentMargin(16)
+    doc.setHtml("<body>" + "".join(parts) + "</body>")
+    doc.setTextWidth(880)
+    height = ceil(doc.size().height())
+    if height > 1000:
+        return False
+    image = QImage(880, height, QImage.Format.Format_RGB32)
+    image.fill(0xffffffff)
+    painter = QPainter(image)
+    try:
+        doc.drawContents(painter)
+    finally:
+        painter.end()
+    return image.save(str(path), "PNG")

@@ -166,7 +166,7 @@ def _product_figure(entry, path):
     if urlparse(url).scheme != "https" or urlparse(url).netloc != origin.netloc:
         raise ValueError("Unexpected documentation image location")
     _image(_body(requests.get(url, stream=True, timeout=(3, 6), allow_redirects=False), 12_000_000), path)
-    return f"{entry['caption']} Source: {publishers[origin.netloc]}. {page}"
+    return f"{entry['caption']} Publisher screenshot with its own sample data. Source: {publishers[origin.netloc]}. {page}"
 
 
 def _retrieve(entry, base, path, check_cancel=None):
@@ -220,6 +220,10 @@ def _retrieve(entry, base, path, check_cancel=None):
             continue
         info = next(iter(page.get("imageinfo") or []), {})
         meta = info.get("extmetadata", {})
+        requirement = entry.get("visual_requirement")
+        if requirement and not _matches_visual_requirement(requirement, entry["public_query"], page["title"],
+                                                            meta.get("ImageDescription", {}).get("value", "")):
+            continue
         license_name = meta.get("LicenseShortName", {}).get("value", "")
         if not (license_name in ("CC0", "Public domain") or re.fullmatch(r"CC BY(?:-SA)? [1-4]\.0", license_name)):
             continue
@@ -235,6 +239,14 @@ def _retrieve(entry, base, path, check_cancel=None):
         artist = unescape(re.sub("<[^>]+>", "", meta.get("Artist", {}).get("value", ""))).strip()
         return f"{caption} — {page['title']}, {artist}, {license_name}. {info['descriptionurl']}"
     raise ValueError("No matching reusable Commons image")
+
+
+def _matches_visual_requirement(brief, subject, title, description):
+    """Look for the depicted operation in publisher metadata, independently of the search noun."""
+    def words(text):
+        return set(re.findall(r"[a-z]{3,}", unescape(re.sub("<[^>]*>", " ", text)).casefold()))
+    cues = words(brief) - words(subject) - set("educational illustration conceptual image diagram showing shows draw the and with for from its into how text labels".split())
+    return bool(cues.intersection(words(title + " " + description)))
 
 
 @lru_cache(maxsize=1)
@@ -293,16 +305,18 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
         entry = entries.get(topic.topic)
         if not isinstance(entry, dict) or not entry.get("kind"):
             term = next((t for t in terms if t not in used and re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", topic.topic, re.I)), None)
-            if term:
+            if topic.topic in product_figures:
+                entry = dict(kind="product_figure", **product_figures[topic.topic])
+            elif term:
                 used.add(term)
                 entry = {"kind": "commons", "public_query": term, "caption": topic.simple_meaning}
-            elif topic.topic in product_figures:
-                entry = dict(kind="product_figure", **product_figures[topic.topic])
             elif (documentation := _documentation_entry(topic)):
                 entry = documentation
-            elif (public_topic := public_image_topic(topic.topic)) and public_topic not in used:
+            elif (topic.illustration_brief and (public_topic := public_image_topic(topic.topic))
+                  and public_topic not in used):
                 used.add(public_topic)
-                entry = {"kind": "commons", "public_query": public_topic, "caption": "Reference image for " + public_topic}
+                entry = {"kind": "commons", "public_query": public_topic,
+                         "visual_requirement": topic.illustration_brief, "caption": "Reference image for " + public_topic}
             elif local_available and topic.illustration_brief.strip():
                 entry = {"kind": "local_illustration", "prompt": topic.illustration_brief, "caption": topic.simple_meaning}
             else:

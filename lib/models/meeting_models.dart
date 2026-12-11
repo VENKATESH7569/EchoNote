@@ -663,6 +663,7 @@ class TopicExplanation {
     this.whyItMatters = '',
     this.expectedResult = '',
     this.beforeAfterTable,
+    this.workedTables = const [],
     this.realWorldUseCases = const [],
     this.illustrationBrief = '',
     this.technicalCorrections = const [],
@@ -686,6 +687,7 @@ class TopicExplanation {
   final String whyItMatters;
   final String expectedResult;
   final BeforeAfterTable? beforeAfterTable;
+  final List<Map<String, dynamic>> workedTables;
   final List<String> realWorldUseCases;
   final String illustrationBrief;
   final List<String> technicalCorrections;
@@ -708,6 +710,7 @@ class TopicExplanation {
         'subtopics': subtopics,
         'whyItMatters': whyItMatters,
         'expectedResult': expectedResult,
+        'workedTables': workedTables,
         if (beforeAfterTable != null)
           'beforeAfterTable': beforeAfterTable!.toJson(),
         'realWorldUseCases': realWorldUseCases,
@@ -738,6 +741,7 @@ class TopicExplanation {
             .toList(),
         whyItMatters: json['whyItMatters'] as String? ?? '',
         expectedResult: json['expectedResult'] as String? ?? '',
+        workedTables: (json['workedTables'] as List? ?? []).whereType<Map<String, dynamic>>().toList(),
         beforeAfterTable: json['beforeAfterTable'] is Map<String, dynamic>
             ? BeforeAfterTable.fromJson(
                 json['beforeAfterTable'] as Map<String, dynamic>,

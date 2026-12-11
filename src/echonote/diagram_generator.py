@@ -512,6 +512,11 @@ def _render_topic_png_with_retry(out_path: Path, te: TopicExplanation, idx: int)
     if spec.diagram_type.lower() == "none":
         return False
 
+    if te.worked_tables and spec.diagram_type not in {"decision", "dependency", "hierarchy"}:
+        from .concept_figure import draw_example_tables
+        if _ensure_qt_font_ready() and draw_example_tables(out_path, te.worked_tables):
+            return True
+
     if spec.diagram_type in {"process", "decision", "dependency", "hierarchy"} and spec.edges:
         from .concept_figure import draw_relationships
         if _ensure_qt_font_ready():
@@ -601,11 +606,11 @@ def generate_topic_visuals(
     results: list[tuple[Path, str, str]] = []
     for idx, te in enumerate(items, 1):
         spec = _resolve_spec(te)
-        if illustrate_steps and spec.diagram_type.lower() == "none" and len(te.workflow_steps) >= 2:
+        if illustrate_steps and spec.diagram_type.lower() == "none" and te.real_example and te.expected_result:
             from dataclasses import replace
-            spec = DiagramSpec(diagram_type="process", title=te.topic, caption=te.how_speaker_explained,
-                nodes=[DiagramNode(str(j), step) for j, step in enumerate(te.workflow_steps)],
-                edges=[DiagramEdge(str(j-1), str(j), "then") for j in range(1,len(te.workflow_steps))])
+            spec = DiagramSpec(diagram_type="process", title=te.topic, caption="Worked example",
+                nodes=[DiagramNode("input", te.real_example), DiagramNode("output", te.expected_result)],
+                edges=[DiagramEdge("input", "output", te.topic)])
             te = replace(te, diagram_spec=spec)
         if spec.diagram_type.lower() == "none":
             results.append((diag_dir / f"__none_{idx}.skip", "", ""))

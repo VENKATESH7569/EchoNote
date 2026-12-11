@@ -10,16 +10,18 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
         if value:
             add("paragraph", value)
     def section(label, values):
-        values = [value for value in values if value]
+        values = list(dict.fromkeys(value for value in values if value and value.strip().casefold() not in seen))
         if values:
             add("h3", label)
             for value in values:
                 paragraph(value)
+                seen.add(value.strip().casefold())
     def table(headers, rows):
         if headers and rows:
             if any(len(row) != len(headers) for row in rows):
                 raise ValueError("Worked table has inconsistent column counts")
             add("table", [headers, *rows])
+    seen = set()
     add("h1", title)
     if not overview.startswith("Topics covered: " + ", ".join(analysis.topics_discussed) + "."):
         paragraph(overview)
@@ -28,10 +30,12 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
         entry = f"{number}. {topic.topic}"
         paragraph(entry)
     for index, topic in enumerate(analysis.topic_explanations):
+        seen = {topic.simple_meaning.strip().casefold()}
         add("h2", f"{index+1}. {topic.topic}")
         paragraph(topic.simple_meaning)
         section("Subtopics", topic.subtopics)
-        section("How it works", [topic.how_speaker_explained, topic.why_it_matters])
+        section("Why it matters", [topic.why_it_matters])
+        section("How it works", [topic.how_speaker_explained])
         if options.include_diagrams and topic.workflow_steps and (index >= len(topic_images) or not topic_images[index][0].is_file()):
             add("h3", "Workflow")
             table(["Stage", "Operation"], [[str(j), text] for j, text in enumerate(topic.workflow_steps, 1)])
@@ -78,6 +82,7 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
             section("Key takeaway",[topic.key_takeaway])
         if options.include_exercises:
             section("Review",topic.educational_notes)
+    seen.clear()
     section("Learning outcomes", list(dict.fromkeys(analysis.learning_outcomes + analysis.important_points)))
     section("Rules and constraints", analysis.business_rules)
     section("Questions discussed", [line for item in analysis.qa_items for line in (item.question, item.answer)])
@@ -156,10 +161,13 @@ def render_word(path, blocks):
             table.style = "Light Shading Accent 1"
             for index, row in enumerate(value):
                 output = table.add_row()
+                output._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
                 if index == 0:
                     output._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
                 for cell, data in zip(output.cells, row):
                     cell.text = str(data)
+                    if len(value) <= 5 and index < len(value) - 1:
+                        cell.paragraphs[0].paragraph_format.keep_with_next = True
         elif kind == "code":
             run = doc.add_paragraph().add_run(value[1])
             run.font.name = "Consolas"
@@ -193,6 +201,7 @@ def inspect_pdf(pdf_path, blocks):
     import unicodedata
     from collections import Counter
     from PySide6.QtPdf import QPdfDocument
+    from PySide6.QtCore import QSize
 
     def compact(text):
         return "".join(unicodedata.normalize("NFKC", text).split()).translate({0x00AD: None, 0x200B: None})
@@ -201,15 +210,24 @@ def inspect_pdf(pdf_path, blocks):
     try:
         if pdf.load(str(pdf_path)) != QPdfDocument.Error.None_ or not pdf.pageCount():
             raise ValueError("Generated PDF could not be opened")
+        for page in range(pdf.pageCount()):
+            raster = pdf.render(page, QSize(300, 424))
+            if raster.isNull() or not pdf.getAllText(page).text().strip():
+                raise ValueError(f"Page {page + 1} could not be rendered or has no text")
         content = compact("".join(pdf.getAllText(p).text() for p in range(pdf.pageCount())))
         if any(compact(v) not in content for k, v in blocks if k in ("h1", "h2")):
             raise ValueError("PDF export lost a manuscript heading")
         # Cell and page boundaries can reorder extracted text. Check for missing
         # characters across the manuscript without relying on PDF reading order.
         expected = Counter()
-        for kind, value in blocks:
+        for index, (kind, value) in enumerate(blocks):
             if kind == "image":
                 continue
+            if kind == "paragraph" and index and blocks[index-1][0] == "image":
+                from .pdf_exporter import caption_source
+                caption, url = caption_source(value)
+                if url:
+                    value = caption + " View source"
             if kind == "table":
                 for row in value:
                     for cell in row:

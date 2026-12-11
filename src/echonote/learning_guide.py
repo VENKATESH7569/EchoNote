@@ -271,6 +271,42 @@ class JoinCheck(Record):
             raise ValueError("The displayed join result disagrees with its input keys, duplicates or unmatched rows.")
 
 
+class TableOperation(Record):
+    """Replay a row operation on displayed records in their displayed order."""
+    operation: Literal["append", "fill_down", "fill_up", "filter_equals"]
+    inputs: list[int] = Field(min_length=1)
+    output: int = Field(ge=0)
+    column: str = ""
+    value: str = ""
+    null_label: str = "NULL"
+
+    def verify(self, tables):
+        if self.output >= len(tables) or self.output in self.inputs or any(i < 0 or i >= len(tables) for i in self.inputs):
+            raise ValueError("Identify separate input and result tables.")
+        result = tables[self.output]
+        rows = []
+        for index in self.inputs:
+            table = tables[index]
+            if table.columns != result.columns:
+                raise ValueError("Use matching column names and order for this row operation.")
+            rows.extend(list(row) for row in table.rows)
+        if self.operation != "append":
+            if len(self.inputs) != 1:
+                raise ValueError("This operation needs a single input.")
+            col = result.columns.index(self.column)
+            if self.operation == "filter_equals":
+                rows = [row for row in rows if row[col] == self.value]
+            else:
+                current = self.null_label
+                for row in (rows if self.operation == "fill_down" else reversed(rows)):
+                    if row[col] == self.null_label:
+                        row[col] = current
+                    else:
+                        current = row[col]
+        if rows != result.rows:
+            raise ValueError("The displayed result differs from replaying the row operation.")
+
+
 class Example(Record):
     calculations: list[Calculation] = []
     scenario: Text
@@ -278,11 +314,14 @@ class Example(Record):
     result: Text
     tables: list[Table] = Field(default_factory=list, max_length=8)
     join_check: JoinCheck | None = None
+    operation_check: TableOperation | None = None
 
     @model_validator(mode="after")
     def verify_join(self):
         if self.join_check:
             self.join_check.verify(self.tables)
+        if self.operation_check:
+            self.operation_check.verify(self.tables)
         return self
 
 

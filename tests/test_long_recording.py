@@ -93,6 +93,7 @@ def test_model_indexes_supported_subjects_and_teaches_uncovered_subject():
         return '{"primary_lesson":1,"additional_subject":""}'
     got = teach_recording(analysis(), DocGenOptions(), settings, "local", select_only, lambda _:None, None, None)
     assert "1/1 chapters completed" in got.engine_used
+    assert len(got.topic_explanations) == 1
     def extra(prompt, payload, check):
         if prompt.schema["title"] == "ChapterCoverage":
             return '{"primary_lesson":1,"additional_subject":"Rejected order rate"}'
@@ -154,3 +155,17 @@ def test_review_checkpoint_resumes_at_the_required_stage(rejected):
     assert len(calls) == (2 if rejected else 1)
     if rejected:
         assert "Specify the time unit" in calls[-1]
+
+
+@pytest.mark.parametrize("operation,expected", [
+    ("fill_down", [["A"],["A"],["B"]]), ("fill_up", [["A"],["B"],["B"]]),
+    ("filter_equals", [["B"]]), ("append", [["A"],["NULL"],["B"],["A"],["NULL"],["B"]])])
+def test_example_record_operations_replay(operation, expected):
+    from echonote.learning_guide import Table, TableOperation
+    source = Table(title="Events", columns=["Group"], rows=[["A"],["NULL"],["B"]])
+    output = Table(title="Result", columns=["Group"], rows=expected)
+    op = TableOperation(operation=operation, inputs=[0,0] if operation=="append" else [0], output=1,
+                        column="Group", value="B")
+    op.verify([source, output])
+    with pytest.raises(ValueError, match="displayed result"):
+        op.verify([source, output.model_copy(update={"rows":[["wrong"]]})])

@@ -199,3 +199,34 @@ def test_open_topic_search_sends_only_public_name_and_falls_back_locally(tmp_pat
     result = configured_visuals([subject], tmp_path, None)
     assert [c["kind"] for c in calls] == ["commons", "local_illustration"]
     assert result[0][0].read_bytes() == b"local image"
+
+
+def test_worked_record_figure_uses_literal_data_and_highlights_changes(tmp_path):
+    from echonote.concept_figure import draw_example_tables
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QImage
+    app = QApplication.instance() or QApplication([])
+    tables = [{"title": "Before", "columns": ["State"], "rows": [["open"]]},
+              {"title": "After", "columns": ["State"], "rows": [["closed"]]}]
+    path = tmp_path / "transition.png"
+    assert draw_example_tables(path, tables)
+    image = QImage(str(path))
+    assert any(image.pixelColor(x,y).name() == "#ffe4a8" for x in range(10,image.width(),10)
+               for y in range(10,image.height(),5))
+    tables[-1]["rows"] = [["too", "many"]]
+    assert not draw_example_tables(path, tables)
+    assert app is not None
+
+
+def test_unconfigured_keyword_cannot_choose_a_reference_image(tmp_path, monkeypatch):
+    import echonote.visual_sources as visuals
+    monkeypatch.setattr(visuals, "_retrieve", lambda *a: (_ for _ in ()).throw(AssertionError("unexpected request")))
+    topic = TopicExplanation("Photosynthesis", "", "Light reactions", "Plants capture light", "")
+    assert visuals.configured_visuals([topic], tmp_path, None) == {}
+
+
+def test_visual_metadata_requires_more_than_the_subject_name():
+    from echonote.visual_sources import _matches_visual_requirement
+    brief = "Show incoming light striking the cell surface"
+    assert not _matches_visual_requirement(brief, "solar cell", "Solar cell", "A company logo")
+    assert _matches_visual_requirement(brief, "solar cell", "Solar cell", "Incoming light at the cell surface")
