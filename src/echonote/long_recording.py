@@ -78,6 +78,9 @@ class ChapterDraft(Record):
         table_names = {table.title.strip().casefold() for table in self.example_tables}
         for field in ("example_input", "example_result"):
             value = getattr(self, field).strip()
+            if value.casefold().strip("`[] ") == "example_tables":
+                raise PydanticCustomError("table_reference",
+                    "Describe the actual state and concrete values instead of a field name.", {"field": field})
             if value.startswith("{"):
                 try:
                     table = json.loads(value)
@@ -340,7 +343,10 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         candidate = checkpoint.draft
                 except ValidationError:
                     pass
-        for attempt in range(getattr(settings, "guide_retry_limit", 1)):
+        attempt_limit = getattr(settings, "guide_retry_limit", 1)
+        structure_failures = 0
+        review_failures = 0
+        for attempt in range(2 * attempt_limit - 1):
             if draft or requests >= settings.guide_request_limit:
                 break
             raw = None
@@ -381,15 +387,14 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                     requests += 1
                     review_schema = Review.model_json_schema()
                     review_schema["properties"]["issues"]["maxItems"] = 3
-                    review_schema["properties"]["issues"]["items"]["maxLength"] = 140
                     audit = StructuredPrompt(
                         "Independently solve the example using every relevant input. Recompute sums, units, "
                         "denominators and final quantities. Compare your solution to the draft. Check the "
                         "source passages for contradictions. Flag garbled speech or an example with no "
                         "concrete outcome. Verify the initial state, operations and final state. Check that "
                         "the draft teaches the substantive variations discussed in the passages. When wrong "
-                        "give up to three concise actionable corrections. Otherwise return empty issues. "
-                        "Do not write a review essay or quote the transcript.",
+                        "state the corrected value or missing action directly. Give up to three short "
+                        "complete corrections. Do not quote the draft or transcript. If it is correct return empty issues.",
                         review_schema)
                     audit.token_limit = min(360, settings.guide_token_limit)
                     inputs = json.dumps({"passages": json.loads(payload)["passages"], "draft": candidate.model_dump()})
@@ -400,6 +405,9 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         if cache:
                             cache.put(candidate_key, checkpoint.model_dump_json())
                         candidate = None
+                        review_failures += 1
+                        if review_failures >= attempt_limit:
+                            break
                         continue
                 draft = candidate
                 if cache:
@@ -421,10 +429,16 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                 fields = ", ".join(".".join(map(str, issue["loc"])) or "lesson"
                                    for issue in exc.errors()[:4])
                 progress(f"Checking lesson {position+1}: correcting {fields}")
+                structure_failures += 1
+                if structure_failures >= attempt_limit:
+                    break
                 continue
             except IncompleteStructuredResponse:
                 corrections = "Use a shorter example and concise complete sentences. Close the entire JSON object."
                 progress(f"Checking lesson {position+1}: retrying an incomplete response")
+                structure_failures += 1
+                if structure_failures >= attempt_limit:
+                    break
                 continue
         if draft is None:
             analysis.unfinished_lessons.append(original.topic)
