@@ -14,7 +14,7 @@ def test_incomplete_response_preserves_index_and_marks_unfinished_lesson():
                                  ("Filtering", "[02:00] Keep only the positive numbers.")]]
     analysis = MeetingAnalysis("Numbers", "numbers", "", [], [], [], [], [], "local", topic_explanations=topics)
     answers = iter([json.dumps(dict(title="Numeric sort", definition="Orders numbers by magnitude.",
-                    mechanism="Compare pairs to place smaller values first.", example_input="3, 1, 2",
+                    mechanism="Compare pairs to place smaller values first.", example_tables=[dict(title="Worked values", columns=["Input", "Output"], rows=[["3, 1, 2", "1, 2, 3"]])], example_input="3, 1, 2",
                     example_result="1, 2, 3", limitation="Text uses a different order.",
                     purpose="Find the lowest and highest values.", subtopics=[dict(name="Magnitude", explanation="Compare each pair by its numeric value.")], workflow=["Compare numeric values","Place in ascending order"])), '{"incomplete"'])
     settings = SimpleNamespace(guide_token_limit=400, guide_request_limit=5)
@@ -51,7 +51,7 @@ def test_invalid_draft_retries_within_request_limit():
         if len(prompts) == 1:
             return "{}"
         return json.dumps(dict(title="Sorting", definition="Arrange values in order.", mechanism="Compare values.",
-                               example_input="9, 2", example_result="2, 9", limitation="Order depends on type.",
+                               example_tables=[dict(title="Worked values", columns=["Input", "Output"], rows=[["9, 2", "2, 9"]])], example_input="9, 2", example_result="2, 9", limitation="Order depends on type.",
                                workflow=["Compare values", "Order values"], purpose="Rank values.", subtopics=[dict(name="Ascending order", explanation="Place smaller values before larger values.")]))
 
     actual = teach_recording(analysis, options, settings, "Local test", complete, lambda _: None, None, None)
@@ -101,7 +101,7 @@ def test_model_indexes_supported_subjects_and_teaches_uncovered_subject():
             return '{"lesson":0}'
         assert json.loads(payload)["focus"] == "Rejected order rate"
         return json.dumps(dict(title="Rejected order rate", definition="Share of orders rejected.",
-                         mechanism="Divide rejected orders by all submitted orders.", example_input="2 of 8",
+                         mechanism="Divide rejected orders by all submitted orders.", example_tables=[dict(title="Worked values", columns=["Input", "Output"], rows=[["2 of 8", "25 percent"]])], example_input="2 of 8",
                          example_result="25 percent", limitation="Count each order once.",
                          purpose="Track error rates.", subtopics=[dict(name="Denominator", explanation="Use all submitted orders as the denominator.")], workflow=["Count orders","Divide counts"]))
     got = teach_recording(analysis(), DocGenOptions(), settings, "local", extra, lambda _:None, None, None)
@@ -140,7 +140,7 @@ def test_review_checkpoint_resumes_at_the_required_stage(rejected):
         calls.append(str(prompt))
         return json.dumps(dict(title="Parcel arrival rate", definition="Count arrivals per hour.",
             mechanism="Divide arrivals by elapsed hours.", purpose="Plan counter staffing.",
-            example_input="12 parcels in two hours", example_result="6 parcels per hour",
+            example_tables=[dict(title="Worked values", columns=["Input", "Output"], rows=[["12 parcels in two hours", "6 parcels per hour"]])], example_input="12 parcels in two hours", example_result="6 parcels per hour",
             limitation="An average hides peaks.", workflow=["Count arrivals", "Divide by hours"],
             subtopics=[dict(name="Observation window", explanation="Use the same observation period for both counts.")]))
 

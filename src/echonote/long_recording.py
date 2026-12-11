@@ -55,7 +55,7 @@ class ChapterDraft(Record):
     workflow: list[Text] = Field(min_length=2, max_length=4)
     subtopics: list[SubtopicLesson] = Field(min_length=1, max_length=6)
     practice: str = ""
-    example_tables: list[Table] = Field(default_factory=list, max_length=4)
+    example_tables: list[Table] = Field(min_length=1, max_length=4)
     calculations: list[Calculation] = Field(default_factory=list, max_length=4)
     relationships: Diagram | None = None
     join_check: JoinCheck | None = None
@@ -63,6 +63,8 @@ class ChapterDraft(Record):
 
     @model_validator(mode="after")
     def distinct_example(self):
+        if "example_tables:" in self.example_input.casefold() or "example_tables:" in self.example_result.casefold():
+            raise ValueError("Write the worked example as prose and put the records in example_tables.")
         if self.join_check:
             self.join_check.verify(self.example_tables)
         if self.operation_check:
