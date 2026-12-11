@@ -518,3 +518,28 @@ def test_indexed_guide_keeps_late_evidence_and_original_line_numbers():
     guide = teach_indexed(text, GuideOptions(), complete, lambda _: None)
     assert set(guide.outline.subjects[0].source_lines) == {47}
     assert len(guide.lessons[0].diagram.edges) == 2
+def test_local_index_splits_truncated_request_and_keeps_original_turn_numbers():
+    from echonote.learning_guide import index_local_turns
+    from echonote.local_llm import IncompleteStructuredResponse
+    import json
+
+    calls = []
+    def complete(prompt, data):
+        payload = json.loads(data)
+        numbers = list(map(int, payload["current"]))
+        calls.append(numbers)
+        if len(numbers) > 2:
+            raise IncompleteStructuredResponse("model reached its output token limit")
+        topic = "Labels" if numbers[0] == 10 else "Lookup"
+        if topic == "Lookup":
+            assert "Labels" in payload["headings"]
+        return json.dumps({"entries": [{"topic": topic, "source_lines": numbers}],
+                           "decision_lines": [numbers[-1]]})
+
+    evidence = {"headings": [], "required_lines": [],
+                "current": {n: "Recorded turn" for n in range(10, 14)}}
+    result = index_local_turns(complete, "Index all turns.", evidence, lambda _: None)
+    assert calls == [[10, 11, 12, 13], [10, 11], [12, 13]]
+    assert [entry.source_lines for entry in result.entries] == [[10, 11], [12, 13]]
+    assert result.decision_lines == [11, 13]
+    assert evidence["headings"] == []

@@ -83,13 +83,15 @@ class ChapterDraft(Record):
             return data
         resolved = dict(data)
         for field, table in (("example_input", tables[0]), ("example_result", tables[-1])):
-            if str(data.get(field, "")).strip().casefold() != "example_tables":
-                continue
             if not isinstance(table, dict):
+                continue
+            title = str(table.get("title", "")).strip()
+            pointer = str(data.get(field, "")).strip().casefold().strip("`[] ")
+            if not pointer or pointer not in {"example_tables", title.casefold()}:
                 continue
             role = (r"\b(?:initial|before|starting|waiting|input)\b" if field == "example_input"
                     else r"\b(?:after|final|result|output)\b")
-            if not re.search(role, str(table.get("title", "")), re.I) or data.get("join_check"):
+            if not re.search(role, title.replace("_", " "), re.I) or data.get("join_check"):
                 continue
             headers, rows = table.get("columns"), table.get("rows")
             if not isinstance(headers, list) or not headers or not isinstance(rows, list) or not rows:
@@ -338,7 +340,10 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
         key = sha256((("audited-v4:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
         now = time.monotonic()
         fair_share = (deadline - now) / (len(pending) - position)
-        chapter_deadline = min(deadline, now + max(1, fair_share))
+        # A cold writer and reviewer can take longer than a short equal share.
+        # Give each attempt time to produce a reusable checkpoint while retaining
+        # the overall guide deadline and cancellation checks.
+        chapter_deadline = min(deadline, now + max(150, fair_share))
 
         def check():
             if cancel:
@@ -456,7 +461,8 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                                           loc and loc[0] in schema["properties"] for loc in locations) else {})
                 corrections = "Repair these invalid fields: " + "; ".join(
                     ".".join(map(str, issue["loc"])) + " " + issue["msg"] for issue in exc.errors()[:4])
-                fields = ", ".join(".".join(map(str, issue["loc"])) or "lesson"
+                fields = ", ".join(".".join(map(str, issue["loc"])) or
+                                   issue.get("ctx", {}).get("field") or issue["type"]
                                    for issue in exc.errors()[:4])
                 progress(f"Checking lesson {position+1}: correcting {fields}")
                 structure_failures += 1

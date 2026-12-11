@@ -101,6 +101,7 @@ class SummarizerService:
             title = title_hint or ("Video Notes" if is_video else "Meeting Notes")
             return MeetingAnalysis(title, "Transcript", "", [], [], [], [], [], "Transcript only")
 
+        explanation_only_import = bool(source_markdown) and set(settings.outputs) == {"explanation"}
         corrected = correct_transcript_turns(segments)
         if any(before is not after for before, after in zip(segments, corrected)):
             source_markdown = None
@@ -249,7 +250,6 @@ class SummarizerService:
                     fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
                     fn.plan_topics.checked_responses = fn.checked_responses
                     fn.plan_topics.local_planner = True
-                    explanation_only_import = source_markdown and set(settings.outputs) == {"explanation"}
                     if ((len(transcript) >= 24000 or explanation_only_import) and opts.style in
                             (DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
                         from .long_recording import teach_recording

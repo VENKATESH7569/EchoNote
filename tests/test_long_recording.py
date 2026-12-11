@@ -235,3 +235,27 @@ def test_resolve_example_pointer_uses_displayed_values_without_changing_source()
     assert resolved["example_input"] == "Waiting. Job = A. Job = B."
     assert resolved["example_result"] == raw["example_result"]
     assert raw["example_input"] == "example_tables"
+def test_corrected_saved_transcript_keeps_explanation_only_route(monkeypatch, tmp_path):
+    from dataclasses import replace
+    from echonote import summarizer
+    from echonote.models import EchoNoteSettings, LlmBackendMode, LocalLlmPreset, TranscriptSegment
+
+    model = tmp_path / "local.gguf"
+    model.touch()
+    manager = SimpleNamespace(resolve_llama_server=lambda: "llama-server",
+                              resolve_llm_model=lambda _: str(model))
+    service = summarizer.SummarizerService(manager)
+    settings = EchoNoteSettings()
+    settings.outputs = ["explanation"]
+    settings.llm_backend = LlmBackendMode.ON_DEVICE_LLM
+    settings.local_llm_preset = LocalLlmPreset.NEMOTRON_BOLT_E4B
+    segment = TranscriptSegment("00:00", "mic", "uncorrected term", offset_seconds=0)
+    monkeypatch.setattr(summarizer, "correct_transcript_turns",
+                        lambda segments: [replace(segments[0], text="corrected term")])
+    monkeypatch.setattr(summarizer, "run_offline_5stage_pipeline", lambda *a, **kw: None)
+    monkeypatch.setattr("echonote.long_recording.teach_recording", lambda *a, **kw: kw["transcript"])
+    try:
+        result = service.analyze([segment], settings, source_markdown="saved transcript")
+        assert "corrected term" in result and "uncorrected term" not in result
+    finally:
+        service.shutdown()

@@ -744,6 +744,7 @@ Return ONLY valid JSON matching:
     if (combination || modeling) {
       final catalog = await loadStudyReferences();
       final covered = <Map<String, dynamic>>[];
+      final confirmed = <String>{};
       for (final entry in catalog) {
         final eligible = (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
             (combination && entry['modeling'] != true);
@@ -752,6 +753,12 @@ Return ONLY valid JSON matching:
         final hits = segments.where((segment) => cue.hasMatch(segment.text));
         if (hits.isEmpty) continue;
         covered.add(entry);
+        final coverageCue = entry['coverage_cue'];
+        if (coverageCue is String) {
+          final explicit = RegExp(coverageCue, caseSensitive: false);
+          final turns = segments.map((s) => s.text.trim()).where(explicit.hasMatch).toSet();
+          if (turns.length >= 2) confirmed.add(entry['title'] as String);
+        }
         referenceTopics.add(referenceExplanation(entry, hits.first.clockLabel));
       }
       if (covered.isNotEmpty) {
@@ -770,10 +777,14 @@ Return ONLY valid JSON matching:
             final id = ids[j];
             if (id is! int || id < 1 || id > covered.length) continue;
             final cue = RegExp(covered[id - 1]['cue'] as String, caseSensitive: false);
-            if (evidence[group[j]]!.any(cue.hasMatch)) matches.add(group[j]);
+            if (evidence[group[j]]!.any(cue.hasMatch)) {
+              matches.add(group[j]);
+              confirmed.add(names[id - 1]);
+            }
           }
         }
         topics.removeWhere(matches.contains);
+        referenceTopics.removeWhere((topic) => !confirmed.contains(topic.topic));
       }
     }
     Future<bool> writeGroup(List<String> group) async {
@@ -794,6 +805,7 @@ Return ONLY valid JSON matching:
         final review = _extractJsonMap(await completeFn(
             'Audit these lessons against the cited turns. Check definitions, negation, '
             'implementation steps, factual attribution, diagrams, code and example arithmetic. '
+            'Accept independent examples when the mechanism and results are correct. Check missing subtopics separately. '
             'Return JSON {"issues":[]} when correct or list specific corrections.',
             jsonEncode({'evidence': supportingTurns, 'lessons': candidate})));
         final issues = review?['issues'];
