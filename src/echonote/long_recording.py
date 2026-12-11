@@ -302,6 +302,8 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
             except ValidationError:
                 pass
         corrections = ""
+        invalid_fields = {}
+        previous_fields = {}
         # Persist a complete candidate separately from a validated lesson. A timeout
         # during review should resume review, without repeating expensive drafting.
         candidate_key = sha256(b"pending-review:" + key).digest()
@@ -320,6 +322,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
         for attempt in range(getattr(settings, "guide_retry_limit", 1)):
             if draft or requests >= settings.guide_request_limit:
                 break
+            raw = None
             try:
                 check()
                 if candidate is None:
@@ -328,8 +331,26 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                     if attempt or corrections:
                         instruction = StructuredPrompt(str(prompt) + " Explain each named subtopic in a complete sentence. " + corrections, schema)
                         instruction.token_limit = prompt.token_limit
-                    raw = complete(instruction, payload, check)
+                    if invalid_fields:
+                        partial_schema = {**schema, "properties": invalid_fields,
+                                          "required": list(invalid_fields)}
+                        instruction = StructuredPrompt("Repair only the requested fields in this lesson. "
+                            "Keep the example consistent with the supplied draft. " + corrections, partial_schema)
+                        instruction.token_limit = prompt.token_limit
+                        repair_input = json.dumps({"source": json.loads(payload), "draft": previous_fields})
+                        response = complete(instruction, repair_input, check)
+                        try:
+                            patch = json.loads(response or "")
+                        except ValueError:
+                            patch = None
+                        if isinstance(patch, dict) and set(patch) == set(invalid_fields):
+                            raw = json.dumps({**previous_fields, **patch})
+                        else:
+                            raise IncompleteStructuredResponse("Incomplete lesson repair")
+                    else:
+                        raw = complete(instruction, payload, check)
                     candidate = ChapterDraft.model_validate_json(raw or "")
+                    invalid_fields = {}
                     if review and cache:
                         cache.put(candidate_key, PendingReview(draft=candidate).model_dump_json())
                 if review:
@@ -365,6 +386,15 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
             except ChapterTimeLimit:
                 break
             except ValidationError as exc:
+                if candidate is None:
+                    try:
+                        previous_fields = json.loads(raw or "")
+                    except ValueError:
+                        previous_fields = {}
+                    locations = [issue["loc"] for issue in exc.errors()]
+                    invalid_fields = ({loc[0]: schema["properties"][loc[0]] for loc in locations}
+                                      if isinstance(previous_fields, dict) and all(
+                                          loc and loc[0] in schema["properties"] for loc in locations) else {})
                 corrections = "Repair these invalid fields: " + "; ".join(
                     ".".join(map(str, issue["loc"])) + " " + issue["msg"] for issue in exc.errors()[:4])
                 fields = ", ".join(".".join(map(str, issue["loc"])) or "lesson"

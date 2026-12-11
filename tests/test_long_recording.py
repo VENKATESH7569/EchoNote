@@ -195,3 +195,21 @@ def test_result_must_explain_more_than_the_output_table_name():
                      limitation="Transposing also changes the row count.",
                      workflow=["Select the table.", "Transpose the values."],
                      subtopics=[dict(name="Shape", explanation="Two columns become two separate rows.")])
+
+
+def test_retry_repairs_invalid_field_without_rewriting_valid_example():
+    topic = TopicExplanation("Queue", "", "", "", "", source_lines={"1": "Remove the front job."})
+    analysis = MeetingAnalysis("Queue", "", "", [], [], [], [], [], "local", topic_explanations=[topic])
+    settings = SimpleNamespace(guide_token_limit=500, guide_request_limit=3, guide_retry_limit=2)
+    def complete(prompt, data, check):
+        if set(prompt.schema["properties"]) == {"subtopics"}:
+            assert json.loads(data)["draft"]["example_input"] == "X then Y"
+            return json.dumps({"subtopics": [{"name": "Front", "explanation": "The first waiting job leaves before later arrivals."}]})
+        return json.dumps(dict(title="Queue", definition="Jobs wait in order.", purpose="Schedule work.",
+            mechanism="Remove the oldest job.", limitation="Priorities can change the order.",
+            workflow=["Enqueue jobs", "Dequeue the front"], example_input="X then Y", example_result="Y remains.",
+            example_tables=[dict(title="Pending", columns=["Job"], rows=[["Y"]])],
+            subtopics=[dict(name="Front", explanation="First.")]))
+    got = teach_recording(analysis, DocGenOptions(), settings, "local", complete, lambda _: None, None, None)
+    assert not got.unfinished_lessons
+    assert got.topic_explanations[0].expected_result == "Y remains."
