@@ -76,6 +76,17 @@ class ChapterDraft(Record):
     @model_validator(mode="after")
     def distinct_example(self):
         table_names = {table.title.strip().casefold() for table in self.example_tables}
+        for field in ("example_input", "example_result"):
+            value = getattr(self, field).strip()
+            if value.startswith("{"):
+                try:
+                    table = json.loads(value)
+                except ValueError:
+                    continue
+                if isinstance(table, dict) and {"title", "columns", "rows"} <= table.keys():
+                    raise PydanticCustomError("table_in_prose",
+                        "Describe the values in a sentence. Use example_tables for the table itself.",
+                        {"field": field})
         if self.example_result.strip().casefold() in table_names:
             raise PydanticCustomError("example_outcome",
                 "Explain the actual result with its values. A table title alone gives no outcome.",

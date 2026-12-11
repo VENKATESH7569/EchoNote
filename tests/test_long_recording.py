@@ -213,3 +213,14 @@ def test_retry_repairs_invalid_field_without_rewriting_valid_example():
     got = teach_recording(analysis, DocGenOptions(), settings, "local", complete, lambda _: None, None, None)
     assert not got.unfinished_lessons
     assert got.topic_explanations[0].expected_result == "Y remains."
+
+
+def test_column_concatenation_does_not_select_table_join_lesson():
+    from echonote.indexed_guide import explicit_reference_matches
+
+    def matches(text):
+        return {title for _, title, _, _ in explicit_reference_matches([(1, text)])}
+
+    title = "Merge orders with a product lookup"
+    assert title not in matches("On this table merge the columns with a comma delimiter.")
+    assert title in matches("Merge the second table on its product ID.")

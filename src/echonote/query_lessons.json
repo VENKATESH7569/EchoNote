@@ -846,7 +846,7 @@
     "coverage_cue": "\\bv\\s*lookup\\b|exact match.{0,20}excel"
   },
   {
-    "cue": "\\bmerg(?:e|ing|ed)\\b",
+    "cue": "\\bmerg(?:e|ing|ed)\\s+(?:on\\b|quer(?:y|ies)\\b|(?:the |two |both |second |multiple |lookup |product ){0,3}tables?\\b)|\\bmerg(?:e|ing|ed)\\b.{0,60}\\b(?:common colou?r|common columns?|matching keys?|lookup tables?|join kind|append)\\b|\\b(?:tables?|append)\\b.{0,90}\\bmerg(?:e|ing|ed)\\b(?!\\s+(?:the )?columns?\\b)",
     "figure": {"slug": "merge-queries-overview", "filename": "merge-window-one-column-sample.png", "caption": "Select the corresponding key in each table before choosing the join kind."},
     "title": "Merge orders with a product lookup",
     "lesson": {
@@ -904,7 +904,7 @@
         "Expand the lookup fields and check whether duplicate matches multiplied records."
       ]
     },
-    "coverage_cue": "\\bmerg(?:e|ing|ed)\\b"
+    "coverage_cue": "\\bmerg(?:e|ing|ed)\\s+(?:on\\b|quer(?:y|ies)\\b|(?:the |two |both |second |multiple |lookup |product ){0,3}tables?\\b)|\\bmerg(?:e|ing|ed)\\b.{0,60}\\b(?:common colou?r|common columns?|matching keys?|lookup tables?|join kind|append)\\b|\\b(?:tables?|append)\\b.{0,90}\\bmerg(?:e|ing|ed)\\b(?!\\s+(?:the )?columns?\\b)"
   },
   {
     "cue": "common column|index column",
