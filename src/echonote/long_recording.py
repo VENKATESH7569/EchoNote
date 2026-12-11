@@ -167,7 +167,7 @@ class PendingReview(Record):
 
 def reviewed_index(complete, prompt, payload, check, schema, cache):
     """Reuse only previously decoded decisions for identical choices and evidence."""
-    key = sha256((str(prompt) + json.dumps(prompt.schema, sort_keys=True) + payload).encode()).digest()
+    key = sha256(("greedy-index-v1:" + str(prompt) + json.dumps(prompt.schema, sort_keys=True) + payload).encode()).digest()
     check()
     saved = cache.get(key) if cache else None
     if saved:
@@ -335,7 +335,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
         progress(f"Writing and checking lesson {position + 1}/{len(pending)} - {original.topic}")
         schema = prompt.schema
         prompt.token_limit = min(settings.guide_token_limit, 1350)
-        key = sha256((("audited-v3:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
+        key = sha256((("audited-v4:" if review else "") + str(prompt) + json.dumps(schema, sort_keys=True) + payload).encode()).digest()
         now = time.monotonic()
         fair_share = (deadline - now) / (len(pending) - position)
         chapter_deadline = min(deadline, now + max(1, fair_share))
@@ -420,7 +420,9 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         "denominators and final quantities. Compare your solution to the draft. Check the "
                         "source passages for contradictions. Flag garbled speech or an example with no "
                         "concrete outcome. Verify the initial state, operations and final state. Check that "
-                        "the draft teaches the substantive variations discussed in the passages. When wrong "
+                        "the draft teaches the substantive variations discussed in the passages. "
+                        "The worked example must be independent: accept different names, numbers and scenarios "
+                        "when the mechanism and results are correct. Evaluate missing subtopics separately. When wrong "
                         "state the corrected value or missing action directly. Give up to three short "
                         "complete corrections. Do not quote the draft or transcript. If it is correct return empty issues.",
                         review_schema)

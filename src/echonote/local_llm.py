@@ -142,7 +142,7 @@ class LocalLlamaServer:
                 f"http://127.0.0.1:{port}/v1/chat/completions",
                 json={
                     "model": Path(model_path).stem,
-                    "temperature": 0.25,
+                    "temperature": 0.0 if schema.get("title") in {"ChapterCoverage", "SubjectMatch"} else 0.25,
                     "max_tokens": min(getattr(sys_prompt, "token_limit", 3072),
                                       response_tokens.get(schema.get("title"), 1600)),
                     "stream": True,
