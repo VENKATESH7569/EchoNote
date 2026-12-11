@@ -169,3 +169,29 @@ def test_example_record_operations_replay(operation, expected):
     op.verify([source, output])
     with pytest.raises(ValueError, match="displayed result"):
         op.verify([source, output.model_copy(update={"rows":[["wrong"]]})])
+
+
+def test_chapter_decoder_bounds_and_topic_transition_context():
+    from echonote.long_recording import teaching_cues, writing_schema
+
+    schema = writing_schema("Print jobs arrive in order.")
+    assert "join_check" not in schema["properties"]
+    assert "join_check" in writing_schema("Merge on the product key.")["properties"]
+    rows = schema["$defs"]["Table"]["properties"]["rows"]
+    assert rows["maxItems"] == 4 and rows["items"]["maxItems"] == 6
+    cues = teaching_cues(["The next option is priority.", "Urgent jobs move ahead."])
+    assert any("priority" in cue and "Urgent jobs" in cue for cue in cues)
+
+
+def test_result_must_explain_more_than_the_output_table_name():
+    from pydantic import ValidationError
+    from echonote.long_recording import ChapterDraft
+
+    with pytest.raises(ValidationError, match="table title alone"):
+        ChapterDraft(title="Transpose", definition="Exchange rows and columns.",
+                     purpose="Change the orientation.", mechanism="Swap the axes.",
+                     example_input="One row containing A and B.", example_result="Table B",
+                     example_tables=[dict(title="Table B", columns=["Value"], rows=[["A"], ["B"]])],
+                     limitation="Transposing also changes the row count.",
+                     workflow=["Select the table.", "Transpose the values."],
+                     subtopics=[dict(name="Shape", explanation="Two columns become two separate rows.")])

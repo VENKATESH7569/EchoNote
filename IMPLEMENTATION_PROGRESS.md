@@ -111,3 +111,11 @@ The final Windows regression run passed 65 tests with one skip. The original fai
 Updated long_recording.py, learning_guide.py, concept_figure.py, diagram_generator.py and visual_sources.py on Windows. The chapter index can reject a library lesson or confirm multiple lessons. Only confirmed references enter the guide. Open-topic drafts can describe tables, calculations and relationships. Typed operations check declared arithmetic, joins, append, fills and equality filters before export. Table diagrams use the displayed records and highlight changed cells where comparable. These checks cover declared operations rather than arbitrary software behavior.
 
 Updated manuscript.py and pdf_exporter.py for repeatable table headers, source and contents links, Word row grouping and per-page rendering checks. Updated the Flutter meeting model, reference adapter, diagram generator and manuscript so multi-table examples survive export. Official figures take precedence and open-topic image selection checks the visual brief against provider metadata locally. Metadata matching does not certify the meaning of every pixel. Automated regressions cover reference selection, worked records, arithmetic, figure generation and image relevance.
+
+## Build 63 acceptance and local recovery
+
+GitHub Actions run 48703964852 built Windows, macOS, Android and unsigned iOS from 41cca29. The five downloaded packages passed the bundled catalog comparison. Both Android packages passed signer and application-entry checks.
+
+The original class failed generation on the region labeled “New Column & Data Growing.” Its checkpoint contained a transpose example with identical input and output and only a table name as the result. The earlier unseen-note run stopped during the undo lesson. Neither run established acceptance. Build 59 remains public.
+
+Local changes in long_recording.py retain topic introductions and their adjacent turns, surface repeated explicit lesson matches, narrow the model response schema, bound worked tables and review responses, and pass field-level validation feedback into retries. A table title alone is rejected as an example result. The 15 chapter regression tests passed, including new coverage in test_long_recording.py. The recovery changes still require end-to-end acceptance and fresh platform builds.
