@@ -1842,8 +1842,8 @@
   {
     "title": "Choose a model relationship or a merge",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand", "asset": "media/desktop-relationships-understand/model-diagram-cardinality.png", "filename": "model-diagram-cardinality.png", "caption": "Relationship endpoints indicate cardinality. A model relationship can filter between separate tables without expanding a merge."},
-    "cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
-    "coverage_cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship",
+    "cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship|(?:compar[a-z]*|when to).{0,45}data combin[a-z]*.{0,55}data model",
+    "coverage_cue": "create relationships?|relationship.{0,38}(?:table|data model)|data model.{0,50}relationship|(?:compar[a-z]*|when to).{0,45}data combin[a-z]*.{0,55}data model",
     "lesson": {
       "meaning": "A relationship lets filters propagate between model tables. A Power Query merge produces a nested column of matching rows during transformation.",
       "mechanism": "Select compatible key columns on the two sides of a merge; their names may differ. Select a join kind, then expand the fields you need. A relationship instead keeps the tables separate and uses their configured cardinality and filter direction.",
