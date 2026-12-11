@@ -175,7 +175,11 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
     count = len(analysis.topic_explanations)
     taught = 0
     reference_chapters = 0
-    confirmed_references = set()
+    # Two discussions can land in different chapters. Audit the complete
+    # transcript before reducing each region to a sample for inference.
+    full_region = list(enumerate(dict.fromkeys(passage.splitlines()), 1))
+    confirmed_references = {title for _, title, _, hits in explicit_reference_matches(full_region)
+                            if len(set(hits)) >= 2} if reference_topics else set()
     requests = 0
     topics = []
     practices = []
@@ -233,7 +237,9 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                 "short name in additional_subject. Otherwise use an empty string. Ignore filler and "
                 "unintelligible fragments.", selector_schema)
             selector.token_limit = min(settings.guide_token_limit, 90)
-            survey = [text for _, text in index_turns("\n".join(lines), budget=10000)]
+            # The classifier only chooses lessons. Reserve the fuller passages for
+            # teaching and review so a long meeting doesn't exhaust the index timeout.
+            survey = [text for _, text in index_turns("\n".join(lines), budget=3600)]
             selection_input = json.dumps({"passages": survey, "teaching_cues": teaching_cues(lines),
                 "choices": dict(enumerate(names, 1)), "covered_subjects": [t.topic for t in reference_topics]})
             def check_selection():

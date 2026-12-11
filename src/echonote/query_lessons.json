@@ -106,6 +106,7 @@
   },
   {
     "cue": "pivot tables?|excel v\\s*loo|vlookup",
+    "coverage_cue": "\\bpivot tables?\\b|\\bexcel v\\s*lookup\\b",
     "title": "Excel skills that support this work",
     "figure": {"page": "https://support.microsoft.com/en-us/excel/functions/vlookup-function", "asset": "../media/excel-3-vlookup.png", "filename": "excel-3-vlookup.png", "caption": "This worksheet combines a lookup with IF. Check the returned value before applying the condition."},
     "lesson": {
@@ -467,6 +468,7 @@
   },
   {
     "cue": "metadata",
+    "coverage_cue": "\\bmetadata\\b.{0,60}\\b(?:match|chang\\w*|column\\w*)\\b|\\bsame metadata\\b",
     "title": "How schema affects a combination",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/append-queries", "asset": "media/append-queries/append-queries-sample-two-tables-output.png", "filename": "append-queries-sample-two-tables-output.png", "caption": "Inspect the appended columns. A field missing from one input produces nulls for those rows."},
     "lesson": {
