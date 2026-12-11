@@ -73,6 +73,34 @@ class ChapterDraft(Record):
     join_check: JoinCheck | None = None
     operation_check: TableOperation | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_table_pointer(cls, data):
+        if not isinstance(data, dict):
+            return data
+        tables = data.get("example_tables")
+        if not isinstance(tables, list) or len(tables) < 2:
+            return data
+        resolved = dict(data)
+        for field, table in (("example_input", tables[0]), ("example_result", tables[-1])):
+            if str(data.get(field, "")).strip().casefold() != "example_tables":
+                continue
+            if not isinstance(table, dict):
+                continue
+            role = (r"\b(?:initial|before|starting|waiting|input)\b" if field == "example_input"
+                    else r"\b(?:after|final|result|output)\b")
+            if not re.search(role, str(table.get("title", "")), re.I) or data.get("join_check"):
+                continue
+            headers, rows = table.get("columns"), table.get("rows")
+            if not isinstance(headers, list) or not headers or not isinstance(rows, list) or not rows:
+                continue
+            if not all(isinstance(row, list) and len(row) == len(headers) for row in rows):
+                continue
+            records = [" and ".join(f"{column} = {value}" for column, value in zip(headers, row))
+                       for row in rows]
+            resolved[field] = f"{table.get('title', 'Example')}. " + ". ".join(records) + "."
+        return resolved
+
     @model_validator(mode="after")
     def distinct_example(self):
         table_names = {table.title.strip().casefold() for table in self.example_tables}

@@ -224,3 +224,14 @@ def test_column_concatenation_does_not_select_table_join_lesson():
     title = "Merge orders with a product lookup"
     assert title not in matches("On this table merge the columns with a comma delimiter.")
     assert title in matches("Merge the second table on its product ID.")
+
+
+def test_resolve_example_pointer_uses_displayed_values_without_changing_source():
+    from echonote.long_recording import ChapterDraft
+    raw = {"example_input": "example_tables", "example_result": "Only B remains.",
+           "example_tables": [dict(title="Waiting", columns=["Job"], rows=[["A"], ["B"]]),
+                              dict(title="After dispatch", columns=["Job"], rows=[["B"]])]}
+    resolved = ChapterDraft.resolve_table_pointer(raw)
+    assert resolved["example_input"] == "Waiting. Job = A. Job = B."
+    assert resolved["example_result"] == raw["example_result"]
+    assert raw["example_input"] == "example_tables"
