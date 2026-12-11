@@ -150,7 +150,7 @@ class SummarizerService:
                         local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, planner, system, user, check_cancel=check)
                         local_completion.chapter_engine = LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name
-                # Share a compact local model across indexing, batch writing and review.
+                # Keep fast topic indexing separate from educational writing and review.
                 if chosen_preset == LocalLlmPreset.NEMOTRON_BOLT_E4B:
                     planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
                     if planner:
@@ -158,11 +158,16 @@ class SummarizerService:
                             srv, planner, system, user, check_cancel=check)
                         local_completion.plan_topics = lambda system, user: local_completion.classify_chapter(
                             system, user, check_cancel)
+                        reviewer = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN3_4B) or gguf
+                        local_completion.review_chapter = lambda system, user, check: self._local_llm.complete(
+                            srv, reviewer, system, user, check_cancel=check)
                         local_completion.chapter_engine = (
-                            f"{spec_name} / {LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name} local teaching pipeline")
+                            f"{spec_name} writing / {Path(reviewer).stem} review")
                 models = [Path(gguf)]
                 if hasattr(local_completion, "plan_topics") or hasattr(local_completion, "classify_chapter"):
                     models.append(Path(planner))
+                if hasattr(local_completion, "review_chapter"):
+                    models.append(Path(reviewer))
                 local_completion.weights_id = repr([(str(p), p.stat().st_size, p.stat().st_mtime_ns)
                                                     for p in models if p.is_file()])
                 backends.append((f"On-Device {spec_name}", local_completion))
@@ -256,7 +261,7 @@ class SummarizerService:
                         return teach_recording(indexed, opts, settings, getattr(raw, "chapter_engine", label), raw.timed_chapter,
                                                emit_stage, check_cancel, getattr(fn, "disk_stages", None), transcript=transcript,
                                                classify=getattr(raw, "classify_chapter", None),
-                                               review=getattr(raw, "classify_chapter", raw.timed_chapter))
+                                               review=getattr(raw, "review_chapter", raw.timed_chapter))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))
