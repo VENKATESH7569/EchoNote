@@ -5,6 +5,7 @@ import re
 import time
 
 from pydantic import Field, ValidationError, model_validator
+from pydantic_core import PydanticCustomError
 
 from .indexed_guide import explicit_reference_matches, index_turns, reference_candidates
 from .learning_guide import Calculation, Diagram, JoinCheck, Record, Review, StructuredPrompt, Table, TableOperation, Text
@@ -76,7 +77,9 @@ class ChapterDraft(Record):
     def distinct_example(self):
         table_names = {table.title.strip().casefold() for table in self.example_tables}
         if self.example_result.strip().casefold() in table_names:
-            raise ValueError("Explain the actual result with its values. A table title alone gives no outcome.")
+            raise PydanticCustomError("example_outcome",
+                "Explain the actual result with its values. A table title alone gives no outcome.",
+                {"field": "example_result"})
         if "example_tables:" in self.example_input.casefold() or "example_tables:" in self.example_result.casefold():
             raise ValueError("Write the worked example as prose and put the records in example_tables.")
         if self.join_check:
@@ -84,7 +87,8 @@ class ChapterDraft(Record):
         if self.operation_check:
             self.operation_check.verify(self.example_tables)
         if self.example_input.casefold() == self.example_result.casefold():
-            raise ValueError("The worked result must explain what happens to the input.")
+            raise PydanticCustomError("example_outcome",
+                "The worked result must explain what happens to the input.", {"field": "example_result"})
         return self
 
 
@@ -391,7 +395,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         previous_fields = json.loads(raw or "")
                     except ValueError:
                         previous_fields = {}
-                    locations = [issue["loc"] for issue in exc.errors()]
+                    locations = [issue["loc"] or (issue.get("ctx", {}).get("field"),) for issue in exc.errors()]
                     invalid_fields = ({loc[0]: schema["properties"][loc[0]] for loc in locations}
                                       if isinstance(previous_fields, dict) and all(
                                           loc and loc[0] in schema["properties"] for loc in locations) else {})
