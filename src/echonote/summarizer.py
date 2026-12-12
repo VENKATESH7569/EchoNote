@@ -250,9 +250,9 @@ class SummarizerService:
                     fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
                     fn.plan_topics.checked_responses = fn.checked_responses
                     fn.plan_topics.local_planner = True
-                    from .query_study import is_queue_class
-                    if ((len(transcript) >= 24000 or explanation_only_import or is_queue_class(transcript)) and opts.style in
-                            (DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
+                    from .query_study import is_queue_class, is_photography_class
+                    if ((len(transcript) >= 24000 or explanation_only_import or is_queue_class(transcript) or is_photography_class(transcript)) and opts.style in
+                            (DocxStylePreset.COMPLETE, DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
                         from .long_recording import teach_recording
                         indexed = run_offline_5stage_pipeline(corrected, video_mode=is_video, title_hint=title_hint,
                             doc_options=replace(opts, include_source_refs=True), on_stage_progress=emit_stage,

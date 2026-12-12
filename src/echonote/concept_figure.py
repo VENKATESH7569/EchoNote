@@ -168,3 +168,55 @@ def draw_example_tables(path, tables):
     finally:
         painter.end()
     return image.save(str(path), "PNG")
+
+def draw_row_trace(path, tables):
+    """Trace only unambiguous identities between small tables with equal schemas."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
+
+    first, last = tables[0], tables[-1]
+    cols = first["columns"]
+    if not 1 < len(cols) <= 4 or last["columns"] != cols:
+        return False
+    inputs = [t for t in tables[:-1] if t["columns"] == cols]
+    left = [r for t in inputs for r in t["rows"]]
+    right = last["rows"]
+    if not 1 <= len(left) <= 7 or not 1 <= len(right) <= 7:
+        return False
+    key = next((i for i in range(len(cols))
+                if len({r[i] for r in left}) == len(left)
+                and len({r[i] for r in right}) == len(right)
+                and {r[i] for r in left} == {r[i] for r in right}), None)
+    if key is None:
+        return False
+    font = QFont("Segoe UI")
+    font.setPixelSize(25)
+    width = 505 // len(cols)
+    if any(QFontMetrics(font).horizontalAdvance(str(x)) > width - 12 for row in [cols,*left,*right] for x in row):
+        return False
+    image = QImage(1240, 132 + len(left)*58, QImage.Format.Format_RGB32)
+    image.fill(QColor("#f4f8fb"))
+    painter = QPainter(image)
+    try:
+        painter.setFont(font)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        align = Qt.AlignmentFlag.AlignCenter
+        for i, row in enumerate(left):
+            j = next(j for j, target in enumerate(right) if target[key] == row[key])
+            painter.setPen(QPen(QColor(["#08776b","#315989","#b2551c","#815599"][i%4]), 4))
+            painter.drawLine(528,137+i*58,712,137+j*58)
+            painter.drawEllipse(705,130+j*58,14,14)
+        for x, rows, title in [(20,left,"Source rows"), (715,right,"Result")]:
+            painter.setPen(QColor("#183b50"))
+            painter.drawText(QRect(x,4,505,44),align,title)
+            for i,row in enumerate([cols,*rows]):
+                for k,value in enumerate(row):
+                    rect = QRect(x+k*width,52+i*58,width-2,54)
+                    changed = i and rows is right and next(r for r in left if r[key]==row[key])[k] != value
+                    color = "#184859" if not i else "#fce2a6" if changed else "#dcf1ed" if k==key else "#ffffff"
+                    painter.fillRect(rect,QColor(color))
+                    painter.setPen(QColor("#ffffff" if not i else "#17364b"))
+                    painter.drawText(rect,align,str(value))
+    finally:
+        painter.end()
+    return image.save(str(path),"PNG")

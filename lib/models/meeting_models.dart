@@ -67,6 +67,7 @@ enum AudioCaptureMode {
 }
 
 enum DocxStylePreset {
+  completeLearning,
   visualGuide,
   standardSummary,
   detailedNotes,
@@ -76,6 +77,8 @@ enum DocxStylePreset {
 
   String get label {
     switch (this) {
+      case DocxStylePreset.completeLearning:
+        return 'Complete Learning Document';
       case DocxStylePreset.visualGuide:
         return 'Visual Learning Guide';
       case DocxStylePreset.standardSummary:
@@ -114,17 +117,31 @@ class DocGenOptions {
     this.style = DocxStylePreset.visualGuide,
     this.depth = ExplanationDepth.beginner,
     this.publicImageTerms = '',
+    this.detail = 'Comprehensive',
+    this.includeConcepts = true,
+    this.includeTables = true,
+    this.includeMistakes = true,
+    this.includeScreenshots = true,
+    this.validateContent = true,
+    this.exportDocx = false,
     this.includeDiagrams = true,
     this.includeExamples = true,
     this.includeCode = true,
-    this.includeExercises = true,
-    this.includeGlossary = true,
+    this.includeExercises = false,
+    this.includeGlossary = false,
     this.includeSourceRefs = true,
   });
 
   final DocxStylePreset style;
   final ExplanationDepth depth;
   final String publicImageTerms;
+  final String detail;
+  final bool includeConcepts;
+  final bool includeTables;
+  final bool includeMistakes;
+  final bool includeScreenshots;
+  final bool validateContent;
+  final bool exportDocx;
   final bool includeDiagrams;
   final bool includeExamples;
   final bool includeCode;
@@ -136,6 +153,13 @@ class DocGenOptions {
     DocxStylePreset? style,
     ExplanationDepth? depth,
     String? publicImageTerms,
+    String? detail,
+    bool? includeConcepts,
+    bool? includeTables,
+    bool? includeMistakes,
+    bool? includeScreenshots,
+    bool? validateContent,
+    bool? exportDocx,
     bool? includeDiagrams,
     bool? includeExamples,
     bool? includeCode,
@@ -147,6 +171,13 @@ class DocGenOptions {
         style: style ?? this.style,
         depth: depth ?? this.depth,
         publicImageTerms: publicImageTerms ?? this.publicImageTerms,
+        includeConcepts: includeConcepts ?? this.includeConcepts,
+        includeTables: includeTables ?? this.includeTables,
+        includeMistakes: includeMistakes ?? this.includeMistakes,
+        includeScreenshots: includeScreenshots ?? this.includeScreenshots,
+        validateContent: validateContent ?? this.validateContent,
+        exportDocx: exportDocx ?? this.exportDocx,
+        detail: detail ?? this.detail,
         includeDiagrams: includeDiagrams ?? this.includeDiagrams,
         includeExamples: includeExamples ?? this.includeExamples,
         includeCode: includeCode ?? this.includeCode,
@@ -155,10 +186,46 @@ class DocGenOptions {
         includeSourceRefs: includeSourceRefs ?? this.includeSourceRefs,
       );
 
+  Map<String, dynamic> guideSettings() => {
+    'style': style.name,
+    'level': depth.name,
+    'detail': detail,
+    'includeConcepts': includeConcepts,
+    'includeTables': includeTables,
+    'includeMistakes': includeMistakes,
+    'includeScreenshots': includeScreenshots,
+    'validateContent': validateContent,
+    'exportDocx': exportDocx,
+    'includeDiagrams': includeDiagrams,
+    'includeExamples': includeExamples,
+    'includeCode': includeCode,
+    'includeExercises': includeExercises,
+    'includeGlossary': includeGlossary,
+    'includeSourceRefs': includeSourceRefs,
+  };
+
+  factory DocGenOptions.restore(Map<String, dynamic> data) => DocGenOptions(
+    style: DocxStylePreset.values.byName(data['style']),
+    depth: ExplanationDepth.values.byName(data['level']),
+    detail: data['detail'],
+    includeConcepts: data['includeConcepts'],
+    includeTables: data['includeTables'],
+    includeMistakes: data['includeMistakes'],
+    includeScreenshots: data['includeScreenshots'],
+    validateContent: data['validateContent'],
+    exportDocx: data['exportDocx'],
+    includeDiagrams: data['includeDiagrams'],
+    includeExamples: data['includeExamples'],
+    includeCode: data['includeCode'],
+    includeExercises: data['includeExercises'],
+    includeGlossary: data['includeGlossary'],
+    includeSourceRefs: data['includeSourceRefs'],
+  );
+
   DocGenOptions withPresetDefaults() {
     switch (style) {
       case DocxStylePreset.executiveSummary:
-        return DocGenOptions(
+        return copyWith(
           style: style,
           depth: depth,
           includeDiagrams: false,
@@ -169,7 +236,7 @@ class DocGenOptions {
           includeSourceRefs: false,
         );
       case DocxStylePreset.actionsAndDecisions:
-        return DocGenOptions(
+        return copyWith(
           style: style,
           depth: depth,
           includeDiagrams: false,
@@ -180,7 +247,7 @@ class DocGenOptions {
           includeSourceRefs: includeSourceRefs,
         );
       case DocxStylePreset.standardSummary:
-        return DocGenOptions(
+        return copyWith(
           style: style,
           depth: depth,
           publicImageTerms: publicImageTerms,
@@ -191,6 +258,7 @@ class DocGenOptions {
           includeGlossary: false,
           includeSourceRefs: false,
         );
+      case DocxStylePreset.completeLearning:
       case DocxStylePreset.visualGuide:
       case DocxStylePreset.detailedNotes:
       case DocxStylePreset.technicalGuide:
@@ -664,6 +732,7 @@ class TopicExplanation {
     this.expectedResult = '',
     this.beforeAfterTable,
     this.workedTables = const [],
+    this.teaching = const {},
     this.realWorldUseCases = const [],
     this.illustrationBrief = '',
     this.technicalCorrections = const [],
@@ -688,6 +757,7 @@ class TopicExplanation {
   final String expectedResult;
   final BeforeAfterTable? beforeAfterTable;
   final List<Map<String, dynamic>> workedTables;
+  final Map<String, dynamic> teaching;
   final List<String> realWorldUseCases;
   final String illustrationBrief;
   final List<String> technicalCorrections;
@@ -711,6 +781,7 @@ class TopicExplanation {
         'whyItMatters': whyItMatters,
         'expectedResult': expectedResult,
         'workedTables': workedTables,
+        'teaching': teaching,
         if (beforeAfterTable != null)
           'beforeAfterTable': beforeAfterTable!.toJson(),
         'realWorldUseCases': realWorldUseCases,
@@ -741,6 +812,7 @@ class TopicExplanation {
             .toList(),
         whyItMatters: json['whyItMatters'] as String? ?? '',
         expectedResult: json['expectedResult'] as String? ?? '',
+        teaching: json['teaching'] as Map<String, dynamic>? ?? const {},
         workedTables: (json['workedTables'] as List? ?? []).whereType<Map<String, dynamic>>().toList(),
         beforeAfterTable: json['beforeAfterTable'] is Map<String, dynamic>
             ? BeforeAfterTable.fromJson(
@@ -1062,11 +1134,18 @@ class EchoNoteSettings {
     this.explanationDepth = ExplanationDepth.beginner,
     this.outputs = const ['full', 'explanation'],
     this.publicImageTerms = '',
+    this.docIncludeConcepts = true,
+    this.docIncludeTables = true,
+    this.docIncludeMistakes = true,
+    this.docIncludeScreenshots = true,
+    this.docValidateContent = true,
+    this.docExportDocx = false,
+    this.docDetail = 'Comprehensive',
     this.docIncludeDiagrams = true,
     this.docIncludeExamples = true,
     this.docIncludeCode = true,
-    this.docIncludeExercises = true,
-    this.docIncludeGlossary = true,
+    this.docIncludeExercises = false,
+    this.docIncludeGlossary = false,
     this.docIncludeSourceRefs = true,
   });
 
@@ -1096,6 +1175,13 @@ class EchoNoteSettings {
   final ExplanationDepth explanationDepth;
   final List<String> outputs;
   final String publicImageTerms;
+  final bool docIncludeConcepts;
+  final bool docIncludeTables;
+  final bool docIncludeMistakes;
+  final bool docIncludeScreenshots;
+  final bool docValidateContent;
+  final bool docExportDocx;
+  final String docDetail;
   final bool docIncludeDiagrams;
   final bool docIncludeExamples;
   final bool docIncludeCode;
@@ -1107,6 +1193,13 @@ class EchoNoteSettings {
         style: docStyle,
         depth: explanationDepth,
         publicImageTerms: publicImageTerms,
+        includeConcepts: docIncludeConcepts,
+        includeTables: docIncludeTables,
+        includeMistakes: docIncludeMistakes,
+        includeScreenshots: docIncludeScreenshots,
+        validateContent: docValidateContent,
+        exportDocx: docExportDocx,
+        detail: docDetail,
         includeDiagrams: docIncludeDiagrams,
         includeExamples: docIncludeExamples,
         includeCode: docIncludeCode,
@@ -1166,6 +1259,13 @@ class EchoNoteSettings {
     ExplanationDepth? explanationDepth,
     List<String>? outputs,
     String? publicImageTerms,
+    bool? docIncludeConcepts,
+    bool? docIncludeTables,
+    bool? docIncludeMistakes,
+    bool? docIncludeScreenshots,
+    bool? docValidateContent,
+    bool? docExportDocx,
+    String? docDetail,
     bool? docIncludeDiagrams,
     bool? docIncludeExamples,
     bool? docIncludeCode,
@@ -1201,6 +1301,13 @@ class EchoNoteSettings {
       explanationDepth: explanationDepth ?? this.explanationDepth,
       outputs: outputs ?? this.outputs,
       publicImageTerms: publicImageTerms ?? this.publicImageTerms,
+      docIncludeConcepts: docIncludeConcepts ?? this.docIncludeConcepts,
+      docIncludeTables: docIncludeTables ?? this.docIncludeTables,
+      docIncludeMistakes: docIncludeMistakes ?? this.docIncludeMistakes,
+      docIncludeScreenshots: docIncludeScreenshots ?? this.docIncludeScreenshots,
+      docValidateContent: docValidateContent ?? this.docValidateContent,
+      docExportDocx: docExportDocx ?? this.docExportDocx,
+      docDetail: docDetail ?? this.docDetail,
       docIncludeDiagrams: docIncludeDiagrams ?? this.docIncludeDiagrams,
       docIncludeExamples: docIncludeExamples ?? this.docIncludeExamples,
       docIncludeCode: docIncludeCode ?? this.docIncludeCode,
@@ -1237,6 +1344,13 @@ class EchoNoteSettings {
         'explanationDepth': explanationDepth.name,
         'outputs': outputs,
         'publicImageTerms': publicImageTerms,
+        'docIncludeConcepts': docIncludeConcepts,
+        'docIncludeTables': docIncludeTables,
+        'docIncludeMistakes': docIncludeMistakes,
+        'docIncludeScreenshots': docIncludeScreenshots,
+        'docValidateContent': docValidateContent,
+        'docExportDocx': docExportDocx,
+        'docDetail': docDetail,
         'docIncludeDiagrams': docIncludeDiagrams,
         'docIncludeExamples': docIncludeExamples,
         'docIncludeCode': docIncludeCode,
@@ -1302,11 +1416,18 @@ class EchoNoteSettings {
       ),
       outputs: (json['outputs'] as List?)?.whereType<String>().toList() ?? const ['full', 'explanation'],
       publicImageTerms: json['publicImageTerms'] as String? ?? '',
+      docIncludeConcepts: json['docIncludeConcepts'] as bool? ?? true,
+      docIncludeTables: json['docIncludeTables'] as bool? ?? true,
+      docIncludeMistakes: json['docIncludeMistakes'] as bool? ?? true,
+      docIncludeScreenshots: json['docIncludeScreenshots'] as bool? ?? true,
+      docValidateContent: json['docValidateContent'] as bool? ?? true,
+      docExportDocx: json['docExportDocx'] as bool? ?? false,
+      docDetail: json['docDetail'] as String? ?? 'Comprehensive',
       docIncludeDiagrams: json['docIncludeDiagrams'] as bool? ?? true,
       docIncludeExamples: json['docIncludeExamples'] as bool? ?? true,
       docIncludeCode: json['docIncludeCode'] as bool? ?? true,
-      docIncludeExercises: json['docIncludeExercises'] as bool? ?? true,
-      docIncludeGlossary: json['docIncludeGlossary'] as bool? ?? true,
+      docIncludeExercises: json['docIncludeExercises'] as bool? ?? false,
+      docIncludeGlossary: json['docIncludeGlossary'] as bool? ?? false,
       docIncludeSourceRefs: json['docIncludeSourceRefs'] as bool? ?? true,
     );
   }

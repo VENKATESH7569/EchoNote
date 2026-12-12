@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QApplication
 from qfluentwidgets import (
     BodyLabel,
     isDarkTheme,
@@ -30,14 +30,21 @@ class DocOptionsDialog(QDialog):
         opts = initial or DocGenOptions()
         self.initial = opts
         self.setWindowTitle("Customize Learning Guide & DOCX")
-        self.resize(520, 470)
+        self.resize(570, 680)
         self.setMinimumWidth(450)
         if isDarkTheme():
             self.setStyleSheet("QDialog { background-color: #202020; }")
 
-        lay = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        body = QWidget(scroll)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        lay = QVBoxLayout(body)
         lay.setContentsMargins(20, 18, 20, 18)
-        lay.setSpacing(12)
+        lay.setSpacing(7)
 
         lay.addWidget(SubtitleLabel("Create a learning document", self))
         desc = CaptionLabel(
@@ -62,7 +69,7 @@ class DocOptionsDialog(QDialog):
         lay.addLayout(style_row)
 
         depth_row = QHBoxLayout()
-        depth_row.addWidget(BodyLabel("Explanation Depth", self))
+        depth_row.addWidget(BodyLabel("Learning level", self))
         depth_row.addStretch(1)
         self.cmb_depth = ComboBox(self)
         self._depths = list(ExplanationDepth)
@@ -74,6 +81,16 @@ class DocOptionsDialog(QDialog):
         self.cmb_depth.setMinimumWidth(240)
         depth_row.addWidget(self.cmb_depth)
         lay.addLayout(depth_row)
+
+        row = QHBoxLayout()
+        row.addWidget(BodyLabel("Explanation depth", self))
+        row.addStretch(1)
+        self.detail = ComboBox(self)
+        self.detail.addItems(["Concise", "Standard", "Comprehensive"])
+        self.detail.setCurrentText(opts.detail.title())
+        self.detail.setMinimumWidth(240)
+        row.addWidget(self.detail)
+        lay.addLayout(row)
 
         def _add_toggle(label: str, checked: bool) -> SwitchButton:
             row = QHBoxLayout()
@@ -95,22 +112,51 @@ class DocOptionsDialog(QDialog):
         self.sw_glossary = _add_toggle("Include Glossary", opts.include_glossary)
         self.sw_source_refs = _add_toggle("Keep internal source references", opts.include_source_refs)
 
+        self.include_concepts = _add_toggle("Detailed explanations", opts.include_concepts)
+        self.include_tables = _add_toggle("Before and after tables", opts.include_tables)
+        self.include_mistakes = _add_toggle("Mistakes and fixes", opts.include_mistakes)
+        self.include_screenshots = _add_toggle("Web reference images", opts.include_screenshots)
+        self.validate_content = _add_toggle("Complete guide checks", opts.validate_content)
+        self.export_docx = _add_toggle("Also save editable DOCX", opts.export_docx)
         self.preset_hint = CaptionLabel("", self)
         self.preset_hint.setWordWrap(True)
         lay.addWidget(self.preset_hint)
+        self.count = CaptionLabel("", self)
+        outer.addWidget(self.count)
+        self.features = [self.sw_diagrams, self.sw_examples, self.sw_code,
+                         self.sw_exercises, self.sw_glossary, self.include_concepts,
+                         self.include_tables, self.include_mistakes, self.include_screenshots,
+                         self.validate_content]
+        for control in self.features:
+            control.checkedChanged.connect(self._count_features)
+        self.export_docx.checkedChanged.connect(self._count_features)
         self.cmb_style.currentIndexChanged.connect(self._update_hint)
         self._update_hint()
 
         lay.addStretch(1)
         btn_row = QHBoxLayout()
+        copy = PushButton("Copy settings", self)
+        copy.clicked.connect(self._copy_options)
+        btn_row.addWidget(copy)
         btn_row.addStretch(1)
         self.btn_cancel = PushButton("Cancel", self)
-        self.btn_generate = PrimaryPushButton("Generate PDF guide", self)
+        self.btn_generate = PrimaryPushButton("Generate guide", self)
         self.btn_cancel.clicked.connect(self.reject)
         self.btn_generate.clicked.connect(self.accept)
         btn_row.addWidget(self.btn_cancel)
         btn_row.addWidget(self.btn_generate)
-        lay.addLayout(btn_row)
+        outer.addLayout(btn_row)
+
+    def _copy_options(self):
+        import json
+        data = self.selected_options().with_preset_defaults().public_settings()
+        QApplication.clipboard().setText(json.dumps(data, indent=2))
+
+    def _count_features(self):
+        self.include_tables.setEnabled(self.sw_examples.isEnabled() and self.sw_examples.isChecked())
+        count = sum(c.isChecked() and c.isEnabled() for c in self.features)
+        formats = "PDF + editable DOCX" if self.export_docx.isChecked() else "PDF"
+        self.count.setText(f"{count} features enabled   ·   {formats}")
 
     def _update_hint(self) -> None:
         style = self._styles[max(0, self.cmb_style.currentIndex())]
@@ -121,9 +167,12 @@ class DocOptionsDialog(QDialog):
         for control in (self.sw_code, self.sw_exercises, self.sw_glossary):
             control.setEnabled(not compact and not standard)
         self.sw_source_refs.setEnabled(style not in (DocxStylePreset.EXECUTIVE_SUMMARY, DocxStylePreset.STANDARD_SUMMARY))
+        self.validate_content.setEnabled(style == DocxStylePreset.COMPLETE)
+        self.include_screenshots.setEnabled(not compact)
+        self._count_features()
         if style == DocxStylePreset.EXECUTIVE_SUMMARY:
             self.preset_hint.setText(
-                "Executive Summary keeps the DOCX compact and automatically omits diagrams, worked examples, code cards, exercises, and glossary."
+                "Executive Summary keeps the guide compact and automatically omits diagrams, worked examples, code cards, exercises, and glossary."
             )
         elif style == DocxStylePreset.ACTIONS_AND_DECISIONS:
             self.preset_hint.setText(
@@ -140,6 +189,13 @@ class DocOptionsDialog(QDialog):
 
     def selected_options(self) -> DocGenOptions:
         return DocGenOptions(
+            detail=self.detail.currentText().lower(),
+            include_concepts=self.include_concepts.isChecked(),
+            include_tables=self.include_tables.isChecked(),
+            include_mistakes=self.include_mistakes.isChecked(),
+            include_screenshots=self.include_screenshots.isChecked(),
+            validate_content=self.validate_content.isChecked(),
+            export_docx=self.export_docx.isChecked(),
             public_image_terms=self.initial.public_image_terms,
             visual_manifest=self.initial.visual_manifest,
             style=self._styles[max(0, self.cmb_style.currentIndex())],

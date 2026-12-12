@@ -22,6 +22,7 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
           case DocxStylePreset.standardSummary:
             hint =
                 'Standard Summary covers core topics and examples without appendix heavy sections.';
+          case DocxStylePreset.completeLearning:
           case DocxStylePreset.visualGuide:
           case DocxStylePreset.detailedNotes:
           case DocxStylePreset.technicalGuide:
@@ -70,7 +71,7 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
                     isExpanded: true,
                     initialValue: opts.depth,
                     decoration: const InputDecoration(
-                      labelText: 'Explanation Depth',
+                      labelText: 'Learning level',
                       border: OutlineInputBorder(),
                     ),
                     items: ExplanationDepth.values
@@ -92,6 +93,50 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
                     },
                   ),
                   const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: opts.detail,
+                    decoration: const InputDecoration(labelText: 'Explanation depth', border: OutlineInputBorder()),
+                    items: [for (final d in ['Concise', 'Standard', 'Comprehensive'])
+                      DropdownMenuItem(value: d, child: Text(d))],
+                    onChanged: (v) => setState(() => opts = opts.copyWith(detail: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Detailed explanations'),
+                    value: opts.includeConcepts,
+                    onChanged: (v) => setState(() => opts = opts.copyWith(includeConcepts: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Before and after tables'),
+                    value: opts.includeTables,
+                    onChanged: !opts.includeExamples || compact ? null : (v) => setState(() => opts = opts.copyWith(includeTables: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mistakes and fixes'),
+                    value: opts.includeMistakes,
+                    onChanged: (v) => setState(() => opts = opts.copyWith(includeMistakes: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Web images with diagrams'),
+                    value: opts.includeScreenshots,
+                    onChanged: !opts.includeDiagrams || compact ? null : (v) => setState(() => opts = opts.copyWith(includeScreenshots: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Complete guide checks'),
+                    value: opts.validateContent,
+                    onChanged: opts.style != DocxStylePreset.completeLearning ? null : (v) => setState(() => opts = opts.copyWith(validateContent: v)),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Also save editable DOCX'),
+                    value: opts.exportDocx,
+                    onChanged: (v) => setState(() => opts = opts.copyWith(exportDocx: v)),
+                  ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Include Visual Diagrams'),
@@ -153,7 +198,7 @@ Future<DocGenOptions?> showDocGenOptionsDialog(
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop(opts),
               icon: const Icon(Icons.description_outlined, size: 18),
-              label: const Text('Generate DOCX'),
+              label: Text(opts.exportDocx ? 'Generate PDF + Word' : 'Generate PDF'),
             ),
           ],
         );

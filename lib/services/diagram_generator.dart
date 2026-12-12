@@ -1084,6 +1084,7 @@ ${boxes.toString()}
     Map<int, ({File file, String relPath, String caption})>? supplemental,
     String publicImageTerms = '',
     bool includeDiagrams = true,
+    bool includeScreenshots = true,
     bool illustrateSteps = false,
     void Function(String)? onProgress,
   }) async {
@@ -1114,7 +1115,7 @@ ${boxes.toString()}
       final idx = i + 1;
       final hasWorkflow = (te.diagramSpec != null && te.diagramSpec!.diagramType != 'none') ||
           (illustrateSteps && te.workflowSteps.length >= 2);
-      if (used.length < 8 && referenceTime.elapsed < const Duration(seconds: 105)) {
+      if (includeScreenshots && used.length < 8 && referenceTime.elapsed < const Duration(seconds: 105)) {
         final matched = terms.where((term) => !used.contains(term) &&
             RegExp('(?:^|[^\\w])${RegExp.escape(term)}(?:\$|[^\\w])',caseSensitive:false).hasMatch(te.topic));
         final candidate = figures.containsKey(te.topic) ? null : matched.isNotEmpty ? matched.first
@@ -1135,7 +1136,7 @@ ${boxes.toString()}
         }
       }
       final figure = figures[te.topic];
-      if (figure != null && !(supplemental?.containsKey(i) ?? false) &&
+      if (includeScreenshots && te.teaching['show_interface'] != false && figure != null && !(supplemental?.containsKey(i) ?? false) &&
           referenceTime.elapsed < const Duration(seconds: 105)) {
         final ref = await _documentationFigure(figure, diagDir);
         if (ref != null) {
@@ -1171,7 +1172,9 @@ ${boxes.toString()}
           edges:[DiagramEdge(src:'input',dst:'output',label:te.topic)]);
         te = TopicExplanation.fromJson({...te.toJson(),'diagramSpec':spec.toJson()});
       }
-      if (spec.diagramType.toLowerCase() == 'none') {
+      final generic = spec.nodes.isNotEmpty && spec.nodes.every((n) =>
+          RegExp(r'^(identify the input|prepare input|apply the transformation|apply core rule|verify the output|validate state|input|output)$', caseSensitive: false).hasMatch(n.label.trim()));
+      if (generic || spec.diagramType.toLowerCase() == 'none') {
         out.add((
           file: File('${diagDir.path}${Platform.pathSeparator}__none_$idx.skip'),
           relPath: '',

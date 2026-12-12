@@ -12,7 +12,7 @@ from typing import Callable
 from .diagram_generator import generate_topic_visuals
 from .educational_pipeline import correct_transcript_turns
 from .pdf_exporter import render_pdf
-from .manuscript import build_manuscript, inspect_pdf, write_markdown
+from .manuscript import build_manuscript, inspect_pdf, inspect_exports, render_word, write_markdown
 from .models import (
     UNCERTAIN_SPEAKER_COLOR,
     UNCERTAIN_SPEAKER_ID,
@@ -201,6 +201,7 @@ class MeetingStorage:
         opts = (
             doc_options
             if doc_options is not None
+            else DocGenOptions.restore(analysis.guide_settings) if analysis.guide_settings
             else DocGenOptions(
                 style=DocxStylePreset(analysis.doc_style)
                 if analysis.doc_style in {e.value for e in DocxStylePreset}
@@ -226,11 +227,17 @@ class MeetingStorage:
                 encoding="utf-8",
             )
         if "explanation" in outputs:
+            analysis.guide_settings = opts.public_settings()
             unfinished = analysis.unfinished_lessons or [topic.topic for topic in analysis.topic_explanations
                           if topic.simple_meaning.startswith("Source outline. The local model did not finish")]
             if unfinished:
                 raise ValueError("Explanation still needs lessons on " + ", ".join(unfinished)
                                  + ". Retry generation to reuse completed local chapters.")
+            if opts.validate_content and opts.style == DocxStylePreset.COMPLETE:
+                from .manuscript import validate_lessons
+                if on_stage_progress:
+                    on_stage_progress("Checking lesson coverage and worked examples")
+                validate_lessons(analysis, opts)
             supplemental = {}
             topic_visuals = generate_topic_visuals(
                 supplemental=supplemental,
@@ -240,6 +247,8 @@ class MeetingStorage:
                 topics=analysis.topic_explanations,
                 include_diagrams=opts.include_diagrams,
                 illustrate_steps=True,
+                include_screenshots=opts.include_screenshots,
+                trace_changes=opts.include_examples,
                 visual_manifest=opts.visual_manifest,
                 public_image_terms=opts.public_image_terms,
                 on_progress=on_stage_progress,
@@ -256,8 +265,16 @@ class MeetingStorage:
                 render_pdf(staging / explanation_pdf_file.name, analysis.meeting_title, blocks, on_stage_progress)
                 if on_stage_progress:
                     on_stage_progress("Inspecting the explanation PDF")
-                inspect_pdf(staging / explanation_pdf_file.name, blocks)
                 destinations = [explanation_md_file, explanation_pdf_file]
+                if opts.export_docx:
+                    if on_stage_progress:
+                        on_stage_progress("Building editable Word document and comparing exports")
+                    word = explanation_pdf_file.with_suffix(".docx")
+                    render_word(staging / word.name, blocks)
+                    inspect_exports(staging / explanation_pdf_file.name, staging / word.name, blocks)
+                    destinations.append(word)
+                else:
+                    inspect_pdf(staging / explanation_pdf_file.name, blocks)
                 replaced = []
                 try:
                     for dest in destinations:

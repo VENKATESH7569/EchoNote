@@ -104,13 +104,16 @@ class LibraryPage(QWidget):
         actions.setSpacing(8)
         self.btn_upload_notes = PushButton(FIF.DOCUMENT, "Upload Notes (.md)", right_card)
         self.btn_make_guide = PushButton(FIF.DOCUMENT, "Generate learning guide", right_card)
-        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open guide document", right_card)
+        self.btn_open_docx = PushButton(FIF.DOCUMENT, "Open PDF", right_card)
+        self.btn_word = PushButton("Open Word", right_card)
+        self.btn_word.clicked.connect(self._open_word)
         self.btn_open_folder = PushButton(FIF.FOLDER, "Open Folder", right_card)
         self.btn_export = PushButton(FIF.SHARE, "Export (.md)", right_card)
         self.btn_resummarize = PushButton(FIF.SYNC, "Re-summarize", right_card)
         self.btn_delete = PushButton(FIF.DELETE, "Delete", right_card)
         actions.addWidget(self.btn_upload_notes)
         actions.addWidget(self.btn_open_docx)
+        actions.addWidget(self.btn_word)
         actions.addWidget(self.btn_open_folder)
         actions.addWidget(self.btn_export)
         actions.addWidget(self.btn_resummarize)
@@ -228,6 +231,8 @@ class LibraryPage(QWidget):
         has = rec is not None
         self.btn_make_guide.setVisible(has and self._active_tab == "explanation")
         self.btn_open_docx.setEnabled(has)
+        self.btn_word.setVisible(bool(rec and rec.explanation_path and self._active_tab == "explanation"
+                                      and Path(rec.explanation_path).with_suffix(".docx").is_file()))
         self.btn_open_folder.setEnabled(has)
         self.btn_export.setEnabled(has)
         self.btn_resummarize.setEnabled(has)
@@ -304,6 +309,12 @@ class LibraryPage(QWidget):
     def _open_folder(self) -> None:
         if self._selected:
             os.startfile(self._selected.folder_path)  # noqa: S606
+
+    def _open_word(self):
+        if self._selected and self._selected.explanation_path:
+            path = Path(self._selected.explanation_path).with_suffix(".docx")
+            if path.is_file():
+                os.startfile(str(path))
 
     def _open_explanation_docx(self) -> None:
         if not self._selected:

@@ -70,10 +70,59 @@ def render_pdf(out_path, title, blocks, on_progress=None):
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
         writer.setPageMargins(QMarginsF(16,16,16,17),QPageLayout.Unit.Millimeter)
         writer.setTitle(title)
-        doc.print_(writer)
+        _print_pages(doc, writer)
         del writer
         if temp.stat().st_size < 100:
             raise OSError("PDF export produced an empty document")
         temp.replace(out_path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _print_pages(doc, writer):
+    """Reserve the footer and move stranded headings and short code blocks."""
+    from PySide6.QtCore import QRectF, QSizeF, Qt
+    from PySide6.QtGui import QTextCursor, QTextFormat, QPainter, QColor, QFont
+
+    width, height = writer.width(), writer.height() - 38
+    doc.documentLayout().setPaintDevice(writer)
+    doc.setPageSize(QSizeF(width, height))
+    layout = doc.documentLayout()
+    block = doc.begin()
+    while block.isValid():
+        fmt = block.blockFormat()
+        rect = layout.blockBoundingRect(block)
+        offset = rect.top() % height
+        # Tables manage their own header rows and pagination.
+        cursor = QTextCursor(block)
+        if not cursor.currentTable() and offset > 20:
+            heading = fmt.headingLevel()
+            reserve = rect.height() + (75 if heading else 0)
+            if not heading and "\u2028" in block.text():
+                reserve = 22 * (1 + block.text().count("\u2028"))
+            if reserve < height and offset + reserve > height and (heading or reserve > 90):
+                fmt.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
+                cursor.setBlockFormat(fmt)
+                # Reflow before querying the next heading after a page break.
+                doc.markContentsDirty(0, doc.characterCount())
+                layout.documentSize()
+        block = block.next()
+    doc.markContentsDirty(0, doc.characterCount())
+    doc.documentLayout().documentSize()
+    count = doc.pageCount()
+    painter = QPainter(writer)
+    try:
+        for number in range(count):
+            if number and not writer.newPage():
+                raise OSError("Unable to create a PDF page")
+            painter.save()
+            painter.translate(0, -number * height)
+            doc.drawContents(painter, QRectF(0, number * height, width, height))
+            painter.restore()
+            painter.setPen(QColor("#486370"))
+            painter.setFont(QFont("Segoe UI", 9))
+            painter.drawLine(0, height + 8, width, height + 8)
+            painter.drawText(QRectF(0, height + 12, width, 24), Qt.AlignmentFlag.AlignRight,
+                             f"EchoNote    /    {number + 1} of {count}")
+    finally:
+        painter.end()

@@ -29,16 +29,23 @@ def is_queue_class(passage):
                         if entry.get("domain") == "queue"))
 
 
+def is_photography_class(passage):
+    return bool(re.search(r"\b(?:camera|lens|photograph\w*|shutter|depth of field|f[- ]?stop)\b", passage, re.I)
+                and any(re.search(entry["cue"], passage, re.I) for entry in modeling_catalog()
+                        if entry.get("domain") == "photography"))
+
+
 def modeling_lessons(passage):
     """Retrieve grounded modeling lessons only for a relevant technical discussion."""
     modeling = re.search(r"\b(?:tableau|power\s*(?:query|bi)|verti\s*paq)\b", passage, re.I)
     queue = is_queue_class(passage)
-    if not modeling and not queue:
+    domains = {"queue": queue, "photography": is_photography_class(passage)}
+    if not modeling and not any(domains.values()):
         return []
     selected = []
     migration = [entry for entry in _catalog() if entry.get("cross_domain")]
     for entry in modeling_catalog() + migration:
-        if not (queue if entry.get("domain") == "queue" else modeling):
+        if not domains.get(entry.get("domain"), modeling):
             continue
         cue = re.compile(entry["cue"], re.I)
         turns = [line for line in passage.splitlines() if cue.search(line)]

@@ -69,12 +69,12 @@ Return ONLY valid JSON matching this schema:
 
   static String _buildStage3GuidePrompt(DocGenOptions opts) => '''
 You are an experienced technical instructor writing standalone plain-English training material.
-Target Explanation Depth: ${opts.depth.label}. Style Preset: ${opts.style.label}.
+Learning level: ${opts.depth.label}. Depth: ${opts.detail}. Define prerequisites for beginners. For comprehensive lessons explain the cause of each intermediate state, a failure and a worked solution. Keep the same identifiers and quantities across code, tables, diagrams and prose. Style Preset: ${opts.style.label}.
 Use the transcript inside <transcript> and the topic list to write original, beginner-friendly explanations in simple everyday English.
 RULES:
 1. NEVER copy incomplete transcript fragments or filler ('um', 'uh', 'click here', 'let me remove').
 2. Explain jargon before using it. Clearly separate session facts ('meetingFacts') from added instructor explanations ('educationalNotes').
-3. Start with an independent plain-English definition. Give actionable steps, comparisons and limitations when applicable. Include interview questions with answers alongside requested practice exercises.
+3. Write three connected teaching paragraphs in simpleMeaning, whyItMatters and howSpeakerExplained. Develop the underlying idea, the problem and the mechanism in natural language. Integrate important distinctions without headings. Introduce sample values in realExample before deriving the result. Include practice only when requested. Avoid generic diagrams.
 4. Dynamically pick the best diagramSpec.diagramType from: 'before_after', 'pipeline', 'architecture', 'decision_tree', 'comparison', 'hierarchy', 'sequence', 'chart', 'ipo', or 'none' (use 'none' if prose/table is clearer). Keep node labels short (<= 24 chars)!
 5. Provide 'beforeAfterTable' with mathematically accurate input->output rows ONLY when data/state transformation fits.
 6. Provide 'codeExamples' ONLY when codeRelevant is true AND code/queries/commands belong to that topic; otherwise leave codeExamples as [].
@@ -84,12 +84,12 @@ Return ONLY valid JSON matching:
   "topicExplanations": [
     {
       "topic": "Descriptive Concept Name",
-      "subtopics": ["Subtopic A", "Subtopic B"],
+      "subtopics": [],
       "timestampRange": "00:00",
-      "simpleMeaning": "In simple words, ...",
+      "simpleMeaning": "Opening paragraph introducing the idea in context",
       "whyItMatters": "...",
       "howSpeakerExplained": "Clear standalone explanation of how the mechanism works",
-      "workflowSteps": ["Step 1...", "Step 2...", "Step 3..."],
+      "workflowSteps": [],
       "realExample": "Concrete worked example with clean numbers/entities",
       "expectedResult": "Exact expected output of the example",
       "beforeAfterTable": null,
@@ -742,12 +742,13 @@ Return ONLY valid JSON matching:
     final combination = isCombinationClass(transcript);
     final modeling = RegExp(r"\b(?:tableau|power\s*(?:query|bi)|verti\s*paq)\b", caseSensitive: false).hasMatch(transcript);
     final queue = RegExp(r'\b(?:queues?|fifo)\b|first.in.{0,8}first.out', caseSensitive: false).hasMatch(transcript);
-    if (combination || modeling || queue) {
+    final photography = RegExp(r'\b(?:camera|lens|photograph\w*|shutter|depth of field|f[- ]?stop)\b', caseSensitive: false).hasMatch(transcript);
+    if (combination || modeling || queue || photography) {
       final catalog = await loadStudyReferences();
       final covered = <Map<String, dynamic>>[];
       final confirmed = <String>{};
       for (final entry in catalog) {
-        final eligible = entry['domain'] == 'queue' ? queue : (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
+        final eligible = entry['domain'] == 'photography' ? photography : entry['domain'] == 'queue' ? queue : (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
             (combination && entry['modeling'] != true);
         if (!eligible) continue;
         final cue = RegExp(entry['cue'] as String, caseSensitive: false);

@@ -125,6 +125,7 @@ def _find_local_models() -> tuple[str, str, str]:
     """Finds locally cached WeSpeaker, Silero VAD, and Parakeet models if present."""
     candidates = [
         Path(tempfile.gettempdir()) / "echonote_asr_bench_models",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "EchoNotePy" / "models",
         Path(os.environ.get("LOCALAPPDATA", "")) / "EchoNote",
     ]
     vad = ""
@@ -136,7 +137,7 @@ def _find_local_models() -> tuple[str, str, str]:
         if not vad and (root / "silero_vad.int8.onnx").exists():
             vad = str(root / "silero_vad.int8.onnx")
         if not spk:
-            for fname in ("nemo_en_titanet_small.onnx", "wespeaker_en_voxceleb_resnet34_LM.onnx"):
+            for fname in ("nemo_en_titanet_large.onnx", "nemo_en_titanet_small.onnx", "wespeaker_en_voxceleb_resnet34_LM.onnx"):
                 if (root / fname).exists():
                     spk = str(root / fname)
                     break

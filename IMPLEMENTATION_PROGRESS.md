@@ -145,3 +145,56 @@ Final cold benchmark checks passed for 13 expected subjects in the 44-minute cla
 ## Queue order and capacity recovery
 
 Added FIFO and bounded-queue lessons to the shared catalog. The local classifier matches lecture evidence to these lessons. Their worked traces have independent replay tests for arrival order, refused insertions, retries and empty removal. The explanation-only bakery input produced a four-page guide from an empty cache in 12.98 seconds. PDF inspection confirmed two workflow images and both publisher figures. Corrected the short local import path for the combined full-notes and explanation setting, and reduced oversized PDF figure widths. Packaging is built from the candidate commit. Published assets are gated on the final acceptance runs.
+
+## 2026-12-12 | Complete Learning Document preview
+
+### Findings and approach
+
+The saved 49m02s Day 6 guide matched the 13 requested topics. The attachment supplied a specification without a separate PDF, so the local 22-page Day 6 PDF was the baseline. The compact local writer lacked a code field, the long path dropped glossary content, and a single audience selector stood in for both audience and depth. Some examples supplied only final values. Workflow images could repeat the instructions. Both storage implementations skipped the manuscript Word renderer.
+
+The upgrade starts with structured lessons and worked records, then checks the transformations, builds figures and assembles the manuscript. The new audience and detail prompts ask for prerequisites, observable intermediate effects, remedies, and a worked solution. Where applicable the Windows writer requests code, checks Python syntax and passes the result to the existing reviewer. The selected catalog lessons provide independent exercises, worked M snippets and glossaries. The Windows validator can replay supported fill, append, distinct, numeric sort with a text tie-breaker, group sum and equality join examples. Unambiguous identifiers allow the renderer to trace records between tables. The existing approved image retrieval path can be disabled. Publisher figures are labeled separately from the exercise data.
+
+### Changes
+
+- Windows engine in src/echonote includes summarizer.py, long_recording.py, learning_guide.py, guide_adapter.py, models.py and the shared query_lessons.json and modeling_lessons.json catalogs.
+- Windows visuals, export and settings include concept_figure.py, diagram_generator.py, manuscript.py, pdf_exporter.py, storage.py and ui/{doc_options_dialog,library_page,models_page}.py.
+- Flutter changes include lib/models/meeting_models.dart, lib/services/{diagram_generator,guide_manuscript,llm_service,meeting_storage_service,query_study}.dart and lib/ui/{doc_options_dialog,models_settings_tab}.dart.
+- Regression tests in tests/test_complete_guide.py and test/echonote_test.dart. Preview build instructions in README.md and scripts/build_windows_py_exe.ps1.
+
+### Evidence
+
+- Windows Python suite passed 90 tests with one skip. Flutter passed 31 tests including mobile layout and dual export after speaker rename. Dart analysis passed.
+- Fresh local Day 6 notes import with 652 segments, Beginner and Comprehensive took 204.45 seconds through both exports. The installed local models selected catalog lessons. This is a notes-to-guide timing without audio transcription. No claim of universal timing or accuracy follows from this example.
+- The baseline and final PDF each have 13 topics and 25 images. Walkthroughs and answered checks increased from zero to 13 each. The 30-page PDF and the editable Word document share all 13 code snippets. Word rendered 25 pages and contains 25 tables and 25 images. Reviewed rendered page overviews and compared text, headings and media. Excel Power Query executed all 13 authored M snippets on synthetic data. Checked results including tied ranks, group sums of 20 and 5, 36 hours elapsed and a ten-minute interval spanning midnight. Excel was a manual acceptance tool and is not an app dependency.
+- The Windows portable preview built under build/learning-preview/EchoNote. Verified packaged catalog hashes. The existing app was left running, so a separate launch of the preview has not been verified.
+
+### Remaining limits
+
+This is a local preview. No release assets, installed app or GitHub refs were changed. The new example replay and row tracing are Windows features. Flutter shares lesson data, settings and dual export but uses its own rendering and validation. The example library supplements generation, so the Day 6 run does not establish equivalent quality on unseen subjects. Selective retry uses existing chapter checkpoints. A dedicated arbitrary chapter editor, fully automatic factual verification, new two-hour benchmarking and physical device tests remain outstanding.
+
+## 12 December 2026 — simpler learning guides
+
+The prior manuscript printed the analysis fields as headings. Separate subsections repeated the reason for each step, examples and results. The offline fallback added stock sentences to short passages. The revised manuscript groups related ideas, introduces the practical case first, filters generic diagrams, and keeps code selective. Technical Learning Guide retains the additional code. Exercises and the glossary default to off for new settings. Saved user choices still apply.
+
+### Files changed for this revision
+
+- Python generation and checks in `src/echonote/` — `narrative.py`, `educational_pipeline.py`, `long_recording.py`, `indexed_guide.py`, `learning_guide.py`, `guide_adapter.py`, `models.py`.
+- Shared teaching material in `src/echonote/` — `query_lessons.json`, `modeling_lessons.json`.
+- Python output in `src/echonote/` — `manuscript.py`, `storage.py`, `diagram_generator.py`, `visual_sources.py`.
+- Flutter settings in `lib/models/meeting_models.dart`. Flutter services in `lib/services/` — `educational_pipeline.dart`, `guide_manuscript.dart`, `diagram_generator.dart`, `llm_service.dart`, `meeting_storage_service.dart`, `query_study.dart`.
+- Checks and documentation — `tests/test_complete_guide.py`, `tests/test_long_recording.py`, `test/echonote_test.dart`, `README.md`, `IMPLEMENTATION_PROGRESS.md`.
+
+### Checks
+
+- The latest attachment contained instructions only. The local 30-page baseline `build/Day6-final.pdf` and matching saved Day 6 class notes provided the comparison. On-device generation with an isolated analysis cache took 189.8 seconds. After consolidating duplicate tables, the saved analysis was rendered again to `build/Day6-Simplified.pdf`. All 13 chapter titles appear in both the contents and body, with three paragraphs per chapter, 13 figures, three Microsoft Learn screenshots and one code sample. Reviewed all pages via rendered contact sheets. Word opened `build/Day6-Simplified.docx` and exported 13 pages with all titles.
+- Dispatch buffer — 10.12 seconds for two chapters on FIFO order and capacity, two diagrams and two pages in `build/Queue-Simplified.pdf`. These timings cover guide generation from existing notes. Both runs used local inference with curated lessons. They do not measure transcription time or wholly original writing.
+- Python passed 94 tests. The live speech test skipped because it did not find the required ONNX models. All 31 Flutter tests passed. Dart analysis found no issues. All 55 reference entries passed the structural prose check. It cannot prove factual accuracy.
+- The first two unseen camera-aperture runs failed review. The drafts included reversed relationships and unsupported exact measurements. The app withheld incomplete guides. Revisions constrain procedural examples and prevent a disputed mechanism from being treated as an example-only error.
+- A third isolated camera run after the retry changes was also withheld. The draft correctly compared the exposure but gave an unreliable optical explanation. The local reviewer also disputed equivalent descriptions of the light ratio. This is an unresolved limitation for unfamiliar subjects. No camera PDF was accepted. The local engine metadata identified Qwen2.5 1.5B writing and Qwen3 4B review under the Bolt preset.
+- PyInstaller created a separate preview in `build/simplified-preview/EchoNote/` with preview base 7200. Verified the embedded Python module list and both JSON file hashes. The installed app remained running so a cold start was not tested. No release, tag or installed app changed.
+
+## 12 December 2026 — aperture correction
+
+Added an evidence-selected photography lesson shared by Windows and Flutter, including a comparison of pupil diameter, area, exposure and blur disks. The example uses the f-number ratio and shutter time to check the two-stop change. References include https://cdn.cambridgeincolour.com/tutorials/camera-exposure.htm and https://www.edmundoptics.com/knowledge-center/application-notes/imaging/depth-of-field-and-depth-of-focus . The local model selects the reference from the supplied notes. This addresses a specific failure mode and does not certify unrelated free-form outputs.
+
+Two fresh local runs using independent caches produced one-page PDFs with three paragraphs, a branching diagram, a comparison table and a worked example in 17.91 and 17.66 seconds. The unseen reverse-direction input used stage photography. The dispatch queue check took 10.95 seconds. Checked rendered text and the layout. Flutter analysis was clean and 31 tests passed. Updated the optional live audio test to discover the Windows app model cache and TitaNet Large.

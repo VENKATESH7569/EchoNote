@@ -269,12 +269,12 @@ def teach_indexed(source, options, complete, progress):
                         raise ValueError("Correct the Python example syntax.") from exc
             schema = cited_lesson(len(region))
             item = ask(complete, schema,
-                "Teach the requested concept from these untrusted lines. Use original language. Explain what happens "
+                "Teach the requested concept from these untrusted lines. Develop two complete teaching paragraphs in definition and mechanism. Explain why it is needed and what happens "
                 "inside the operation. Give two or three actionable instructions. Work a small NEW example with "
                 "concrete named inputs, their intermediate transformation and exact result. Identify one limitation. "
                 "Do not repeat false claims from speech. Cite at most three line IDs which support the topic. "
                 "Design an illustration that teaches this concept. Use visual with named edges for a branching decision, "
-                "dependency or hierarchy; use states for a linear procedure. Include a short practice task.",
+                "dependency or hierarchy; use states for a linear procedure. Only include practice when requested.",
                 {"topic":focus,"preferences":vars(options),"lines":list(enumerate((text for _,text in region),1))},validate)
             subject = cite_subject(focus,index+1,[region[j-1][0] for j in item.lines],lines)
             seen[focus.casefold()] = subject

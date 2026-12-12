@@ -36,6 +36,7 @@ FORMATS = (
     "Visual Learning Guide",
     "Executive Summary",
     "Action Items and Decisions",
+    "Complete Learning Document",
 )
 LEVELS = ("Beginner", "Intermediate", "Advanced")
 
@@ -50,6 +51,7 @@ class GuideOptions:
     exercises: bool = True
     glossary: bool = True
     references: bool = True
+    detail: str = "comprehensive"
 
 
 class Record(BaseModel):
@@ -273,7 +275,7 @@ class JoinCheck(Record):
 
 class TableOperation(Record):
     """Replay a row operation on displayed records in their displayed order."""
-    operation: Literal["append", "fill_down", "fill_up", "filter_equals"]
+    operation: Literal["append", "fill_down", "fill_up", "filter_equals", "distinct", "sort_desc_then_asc", "group_sum"]
     inputs: list[int] = Field(min_length=1)
     output: int = Field(ge=0)
     column: str = ""
@@ -284,6 +286,25 @@ class TableOperation(Record):
         if self.output >= len(tables) or self.output in self.inputs or any(i < 0 or i >= len(tables) for i in self.inputs):
             raise ValueError("Identify separate input and result tables.")
         result = tables[self.output]
+        if self.operation == "group_sum":
+            if len(self.inputs) != 1 or len(result.columns) != 3:
+                raise ValueError("Group sums need one source and key, members and sum columns.")
+            source = tables[self.inputs[0]]
+            key = source.columns.index(self.column)
+            measure = source.columns.index(self.value)
+            groups = {}
+            for row in source.rows:
+                groups.setdefault(row[key], []).append(row[measure])
+            try:
+                if len(result.rows) != len(groups) or {r[0] for r in result.rows} != set(groups):
+                    raise ValueError("Missing or repeated group key.")
+                for name, members, total in result.rows:
+                    amounts = groups[name]
+                    if members != ", ".join(amounts) or sum(map(Decimal, amounts)) != Decimal(total):
+                        raise ValueError("Group membership or total does not match the input.")
+            except InvalidOperation as exc:
+                raise ValueError("Use decimal numbers in group sums.") from exc
+            return
         rows = []
         for index in self.inputs:
             table = tables[index]
@@ -293,8 +314,16 @@ class TableOperation(Record):
         if self.operation != "append":
             if len(self.inputs) != 1:
                 raise ValueError("This operation needs a single input.")
-            col = result.columns.index(self.column)
-            if self.operation == "filter_equals":
+            col = result.columns.index(self.column) if self.operation != "distinct" else None
+            if self.operation == "distinct":
+                rows = [list(row) for row in dict.fromkeys(map(tuple, rows))]
+            elif self.operation == "sort_desc_then_asc":
+                tie = result.columns.index(self.value)
+                try:
+                    rows.sort(key=lambda r: (-Decimal(r[col]), r[tie]))
+                except InvalidOperation as exc:
+                    raise ValueError("Use a numeric primary key for descending sort.") from exc
+            elif self.operation == "filter_equals":
                 rows = [row for row in rows if row[col] == self.value]
             else:
                 current = self.null_label
@@ -338,6 +367,11 @@ class Code(Record):
 
 
 class Lesson(Record):
+    paragraphs: list[Text] = Field(default_factory=list, max_length=4)
+    implementation: str | None = None
+    show_code: bool = True
+    show_interface: bool = True
+    figure_contains_example: bool = False
     illustration_brief: str = ""
     technical_corrections: list[Text] = []
     interview_questions: list[Text] = []
@@ -1226,7 +1260,7 @@ def build_guide(
     source_phrases = {tuple(words[i : i + 12]) for i in range(len(words) - 11)}
     parts = list(chunks(source, section_size))
     outline_from_index = (len(parts) >= 4 and not batch_long_class
-                          and options.format in (FORMATS[2], FORMATS[3])
+                          and options.format in (FORMATS[2], FORMATS[3], FORMATS[6])
                           and getattr(getattr(complete, "plan_topics", None), "local_planner", False))
     def extract(index):
         part = parts[index]
@@ -1333,7 +1367,7 @@ def build_guide(
         if (
             batch_long_class
             and (len(parts) >= 8 or len(source) >= 48000)
-            and options.format in (FORMATS[2], FORMATS[3])
+            and options.format in (FORMATS[2], FORMATS[3], FORMATS[6])
         ):
             return teach_long_class(notes, grounded, options, complete, progress)
         progress("Identifying topics")
@@ -1469,7 +1503,7 @@ def build_guide(
                     raise GuideError(
                         "The meeting overview still conflicts with the source notes."
                     )
-        if not outline_from_index and options.format in (FORMATS[2], FORMATS[3]):
+        if not outline_from_index and options.format in (FORMATS[2], FORMATS[3], FORMATS[6]):
             audit_topic_coverage(outline, parts, notes, getattr(complete, "plan_topics", complete), progress)
     lessons = []
     if options.format not in (FORMATS[4], FORMATS[5]):
@@ -1503,15 +1537,18 @@ def build_guide(
             if not subject.evidence and len(subject.sections) == 1:
                 context["source_passage"] = parts[subject.sections[0] - 1]
             instruction = (
-                "Write independent, technically accurate instruction at the chosen level and depth. "
+                "Use the paragraphs array for two to four connected teaching paragraphs. Start with the problem, explain why the mechanism works and when its behavior changes. Use full sentences, no labels or headings. Introduce example values only in the scenario. "
                 "For summaries keep explanations concise. Separate meeting evidence from instructor knowledge. "
                 "Give actionable steps in full sentences, never graph triples. Include comparisons, limitations and mistakes when applicable. When exercises are enabled, include a practice task and an interview question with its answer. Use subtopics for subordinate ideas. Explain terms, mechanisms and subtopics. Provide original illustrative worked inputs, operations and "
-                "outputs with checked calculations where requested. In the worked scenario state the problem and inputs. For an equality join, supply both input tables and the expanded result; use join_check with zero-based table indices to verify the rows. Show intermediate results, explain why the output follows, how to check it, and how changing an input changes it. Explain analogies only when their limits can be stated. For exact arithmetic, give operands, operation and result in calculations. Include technical_corrections only for clear errors in the source; explain the accurate rule and why.  Only include code if discussed; explain important lines. "
+                "outputs with checked calculations where requested. In the worked scenario state the problem and inputs. For an equality join, supply both input tables and the expanded result; use join_check with zero-based table indices to verify the rows. Show intermediate results, explain why the output follows, how to check it, and how changing an input changes it. Explain analogies only when their limits can be stated. For exact arithmetic, give operands, operation and result in calculations. Include technical_corrections only for clear errors in the source; explain the accurate rule and why.  When code is relevant and enabled, give only the shortest useful implementation using the worked inputs. Explain important arguments naturally. For comprehensive depth define prerequisites, reason through each intermediate state and give a counterexample with a solution. For concise depth keep only the essential mechanism and result. "
                 "For a useful physical illustration, describe in illustration_brief exactly what to depict and what the reader should observe. Leave it empty for precise graphs, software screenshots, and concepts clearer in text. Choose a directed relationship diagram, comparison tables or prose to suit the mechanism. "
                 "A visual guide needs an explicit diagram with labeled edges, or useful input/output tables. If prose alone genuinely teaches this idea better, explain why in prose_visual_reason. Use short labels and meaningful edge verbs. Honor each disabled preference."
             )
 
             def independent(lesson):
+                if options.format == FORMATS[6]:
+                    from .narrative import check_prose
+                    check_prose(lesson.paragraphs or [lesson.meaning, lesson.importance, lesson.mechanism])
                 if lesson.code and lesson.code.language.casefold() in {"python", "python3"}:
                     try:
                         ast.parse(lesson.code.snippet)
@@ -1530,7 +1567,7 @@ def build_guide(
                         raise ValueError(
                             "Provide a concept-specific directed diagram or explain why prose is clearer."
                         )
-                if options.format in (FORMATS[2], FORMATS[3]):
+                if options.format in (FORMATS[2], FORMATS[3], FORMATS[6]):
                     if options.exercises and not (lesson.exercises and lesson.interview_questions):
                         raise ValueError("Supply both a practice exercise and an interview question with an answer.")
                     if options.examples and lesson.example and not lesson.example.steps:

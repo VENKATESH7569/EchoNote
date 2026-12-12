@@ -900,26 +900,6 @@ def _cluster_sentences_into_topics(
 # ---------------------------------------------------------------------------
 # Stage 4: Standalone Educational Content, Before/After & Diagram Spec Builder
 # ---------------------------------------------------------------------------
-def _clause_case(text: str) -> str:
-    """Lowercase leading determiner/pronoun for inline clauses while keeping Proper Nouns and acronyms intact."""
-    s = text.strip()
-    if len(s) < 2:
-        return s
-    parts = s.split(None, 2)
-    w0 = re.sub(r"[^a-zA-Z0-9]", "", parts[0])
-    if len(w0) == 1 and w0.isupper():
-        return s
-    if w0.isupper() and len(w0) >= 2:
-        return s
-    if len(parts) >= 2:
-        w1 = re.sub(r"[^a-zA-Z0-9]", "", parts[1])
-        if w1 and w1[0].isupper():
-            return s
-    if w0.lower() in {"postgresql", "kubernetes", "python", "redis", "docker", "terraform", "pydantic", "fastapi"}:
-        return s
-    return s[0].lower() + s[1:]
-
-
 def _strip_intro_scaffolding(sent: str, *, for_sentence: bool = True) -> str:
     raw = sent.strip()
     had_looking_at = bool(re.search(r"\b(?:we|i)(?:\s*(?:'re|are))?\s+look(?:ing)?\s+at\b", raw, re.IGNORECASE))
@@ -1250,41 +1230,17 @@ def _synthesize_topic_explanation(
         core_clauses = clean_clauses
 
     lead = core_clauses[0]
-    second = core_clauses[1] if len(core_clauses) > 1 and not is_near_duplicate(core_clauses[1], [lead]) else ""
-
-    # Standalone plain-English intuition ("In simple words, ...")
-    simple_body = _clause_case(lead)
-    if simple_body.startswith("In "):
-        simple_body = "within " + simple_body[3:]
-    if depth == ExplanationDepth.BEGINNER:
-        depth_tail = " In everyday terms, this keeps each operation clear, predictable, and easy to verify before moving to the next stage."
-    elif depth == ExplanationDepth.INTERMEDIATE:
-        depth_tail = " Understanding this interaction helps you design reliable workflows and spot downstream dependencies early."
-    else:
-        depth_tail = " From an architecture standpoint, evaluating data contracts, execution order, and failure modes prevents silent regressions."
-
-    simple_meaning = f"In simple words, {simple_body}"
-    if second:
-        simple_meaning = f"{simple_meaning} {second}"
-    if len(simple_meaning.split()) < 26:
-        simple_meaning = f"{simple_meaning}{depth_tail}"
-
-    why_it_matters = (
-        f"Without a solid grasp of {cluster.title}, small changes early in a workflow can cause unexpected failures, inaccurate outputs, or brittle maintenance later."
-    )
-
+    # Keep offline extraction grounded when only a few clauses are available.
+    details = []
+    for clause in core_clauses[1:]:
+        if not is_near_duplicate(clause, [lead, *details]):
+            details.append(clause)
+        if len(details) == 5:
+            break
     first_idea = lead.rstrip(".")
-    last_idea = core_clauses[-1].rstrip(".")
-    if len(core_clauses) > 1 and first_idea.lower() != last_idea.lower():
-        how_it_works = (
-            f"The mechanism begins when {_clause_case(first_idea)}. "
-            f"As processing advances sequentially, each stage ensures that {_clause_case(last_idea)}."
-        )
-    else:
-        how_it_works = (
-            f"In practice, {cluster.title} works step by step: {_clause_case(first_idea)}, "
-            f"ensuring the output remains predictable and verifiable for downstream stages."
-        )
+    simple_meaning = lead
+    why_it_matters = details.pop(0) if len(details) > 1 else ""
+    how_it_works = " ".join(details)
 
     # Numbered educational workflow steps (3-4 crisp instructional steps)
     wf_clauses = [_strip_intro_scaffolding(s.cleaned, for_sentence=False) for s in sents if len(s.cleaned) >= 14] or core_clauses
@@ -1315,35 +1271,20 @@ def _synthesize_topic_explanation(
         real_example = f"For example: {ex_clean}"
     elif ba_table is not None:
         r0 = ", ".join(ba_table.before_rows[0]) if ba_table.before_rows else "input rows"
-        out0 = ", ".join(ba_table.after_rows[0]) if ba_table.after_rows else "processed output"
-        real_example = (
-            f"Suppose you start with {ba_table.before_title.lower()} such as ({r0}). "
-            f"Applying '{ba_table.operation_label}' produces ({out0}) automatically."
-        )
+        real_example = f"Start with a row such as ({r0}). Apply {ba_table.operation_label}."
     else:
-        real_example = (
-            f"Suppose a practitioner configures {cluster.title} on a realistic sample dataset or workflow: "
-            f"each stage validates inputs before applying '{first_idea}'."
-        )
+        real_example = ""
 
-    if ba_table is not None:
-        expected_result = (
-            f"The operation outputs '{ba_table.after_title}' with {len(ba_table.after_rows)} verified entries "
-            f"reflecting the '{ba_table.operation_label}' transformation accurately."
-        )
-    else:
-        expected_result = f"A consistent, verified result for {cluster.title} ready for downstream consumption."
+    expected_result = (f"{ba_table.operation_label} produces {len(ba_table.after_rows)} rows."
+                       if ba_table is not None else "")
 
     use_cases = [
         f"Standardizing recurring {cluster.title.lower()} workflows in production {domain.lower()} teams.",
         "Onboarding new practitioners with reproducible step-by-step checks before making changes.",
     ]
-    mistakes = [
-        f"Making blind manual edits inside {cluster.title} without checking downstream dependencies.",
-        "Skipping validation on edge-case inputs such as empty values, missing keys, or type mismatches.",
-    ]
-    if "remove" in full_text_low or "dependency" in full_text_low:
-        mistakes[0] = "Removing or renaming upstream items that later transformations still reference."
+    mistakes = []
+    if "dependency" in full_text_low:
+        mistakes.append("Check which later steps use a field before renaming or removing it.")
     if "sort" in cluster.title.lower():
         mistakes.append("Relying on upstream transformation sorting instead of setting display/report-level sort rules.")
     if "group" in cluster.title.lower() or "granularity" in cluster.title.lower():

@@ -3,6 +3,7 @@ from pathlib import Path
 
 
 def build_manuscript(title, overview, analysis, topic_images, options, *, supplemental=None):
+    from .models import DocxStylePreset
     blocks = []
     def add(kind, value):
         blocks.append((kind, value))
@@ -21,6 +22,7 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
             if any(len(row) != len(headers) for row in rows):
                 raise ValueError("Worked table has inconsistent column counts")
             add("table", [headers, *rows])
+    setup = set()
     seen = set()
     add("h1", title)
     if not overview.startswith("Topics covered: " + ", ".join(analysis.topics_discussed) + "."):
@@ -29,68 +31,103 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     for number, topic in enumerate(analysis.topic_explanations, 1):
         entry = f"{number}. {topic.topic}"
         paragraph(entry)
+    from .narrative import paragraphs, generic_flow
     for index, topic in enumerate(analysis.topic_explanations):
-        seen = {topic.simple_meaning.strip().casefold()}
         add("h2", f"{index+1}. {topic.topic}")
-        paragraph(topic.simple_meaning)
-        section("Subtopics", topic.subtopics)
-        section("Why it matters", [topic.why_it_matters])
-        section("How it works", [topic.how_speaker_explained])
-        if options.include_diagrams and topic.workflow_steps and (index >= len(topic_images) or not topic_images[index][0].is_file()):
-            add("h3", "Workflow")
-            table(["Stage", "Operation"], [[str(j), text] for j, text in enumerate(topic.workflow_steps, 1)])
-        else:
-            section("Workflow", [f"{i}. {s}" for i,s in enumerate(topic.workflow_steps,1)])
+        seen = set()
+
+        def once(text):
+            key = " ".join(text.split()).casefold()
+            if key and key not in seen:
+                paragraph(text)
+                seen.add(key)
+
+        explanation = paragraphs(topic)
+        for text in explanation if options.include_concepts else explanation[:1]:
+            once(text)
+        example = options.include_examples and topic.real_example
+        if example:
+            add("h3", "Practical example")
+            once(topic.real_example)
+
+        illustrated = False
         if options.include_diagrams and index < len(topic_images):
             file, caption = topic_images[index]
-            if file.is_file():
+            if file.is_file() and (example or not topic.figure_contains_example):
                 add("image", file)
-                if caption != topic.how_speaker_explained:
-                    paragraph(caption)
-        if supplemental and index in supplemental:
+                illustrated = True
+                if caption != topic.expected_result and not caption.startswith("Visual Diagram"):
+                    once(caption)
+        if example:
+            if options.include_tables and not (illustrated and topic.figure_contains_example):
+                t = topic.before_after_table
+                tables = [(w["title"], w["columns"], w["rows"]) for w in topic.worked_tables]
+                if not tables and t:
+                    tables = [(t.before_title,t.before_headers,t.before_rows),
+                              (t.after_title,t.after_headers,t.after_rows)]
+                # When input partitions stack exactly, the combined table already shows every cell.
+                if (len(tables) > 2 and all(cols == tables[-1][1] for _, cols, _ in tables)
+                        and [row for _, _, rows in tables[:-1] for row in rows] == tables[-1][2]):
+                    tables = tables[-1:]
+                if (len(tables) == 1 and tables[0][1] == ["Stage", "Observation"]
+                        and all(row and row[-1] in (example + " " + topic.expected_result)
+                                for row in tables[0][2])):
+                    tables = []
+                rendered = set()
+                for name, columns, rows in tables:
+                    signature = repr((columns, rows))
+                    if not rows or signature in rendered:
+                        continue
+                    rendered.add(signature)
+                    if name.casefold() != "worked example":
+                        once(name)
+                    table(columns, rows)
+            once(topic.expected_result)
+
+        steps = topic.implementation
+        if steps is None and not generic_flow(topic.workflow_steps, []):
+            steps = " ".join(s.rstrip(".") + "." for s in topic.workflow_steps if s.strip())
+        if steps:
+            once(steps)
+        if options.include_screenshots and supplemental and index in supplemental:
             reference, _, credit = supplemental[index]
             add("image", reference)
-            paragraph(credit)
-        if options.include_examples:
-            section("Worked example", [topic.real_example])
-            t = topic.before_after_table
-            if topic.worked_tables:
-                for worked in topic.worked_tables:
-                    paragraph(worked["title"])
-                    table(worked["columns"], worked["rows"])
-            elif t:
-                for name,columns,rows in [(t.before_title,t.before_headers,t.before_rows),(t.after_title,t.after_headers,t.after_rows)]:
-                    if columns and rows:
-                        if name.casefold() != "worked example":
-                            paragraph(name)
-                        table(columns,rows)
-            paragraph(topic.expected_result)
-        if options.include_code:
+            once(credit)
+        if options.include_code and (topic.show_code or options.style == DocxStylePreset.TECHNICAL_GUIDE):
             for code in topic.code_examples:
-                section(code.language, [code.purpose])
+                if not steps:
+                    once(code.purpose)
+                if code.dependencies_notes and code.dependencies_notes not in setup and not topic.implementation:
+                    once(code.dependencies_notes)
+                    setup.add(code.dependencies_notes)
                 add("code", (code.language, code.code))
-                section("Inputs", [code.inputs_description])
-                section("Walkthrough", code.line_explanations)
-                section("Output", [code.outputs_description])
-                section("Dependencies", [code.dependencies_notes])
-                section("Troubleshooting", code.common_errors)
-        section("Applications", topic.real_world_use_cases)
-        section("Common mistakes",topic.common_mistakes)
-        section("Best practices", topic.best_practices)
-        section("Technical corrections", topic.technical_corrections)
-        if topic.key_takeaway not in (topic.expected_result, topic.how_speaker_explained):
-            section("Key takeaway",[topic.key_takeaway])
+                lines = code.line_explanations
+                if lines:
+                    import re
+                    explanation = " ".join(re.sub(r"^(?:Line [0-9-]+|[A-Za-z]+)[.:] ", "", line)
+                                           for line in lines if not line.startswith("The in clause returns "))
+                    once(explanation)
+                if not example:
+                    once(code.outputs_description)
+                if options.include_mistakes:
+                    for warning in code.common_errors:
+                        once(warning)
+        if options.include_mistakes:
+            for warning in topic.common_mistakes:
+                once(warning)
+        for correction in topic.technical_corrections:
+            once(correction)
         if options.include_exercises:
-            section("Review",topic.educational_notes)
+            section("Practice", topic.educational_notes)
     seen.clear()
-    section("Learning outcomes", list(dict.fromkeys(analysis.learning_outcomes + analysis.important_points)))
     section("Rules and constraints", analysis.business_rules)
     section("Questions discussed", [line for item in analysis.qa_items for line in (item.question, item.answer)])
     section("Recommended practices", analysis.best_practices_summary)
     section("Risks and blockers", analysis.risks_and_blockers)
     if options.include_exercises:
         section("Practice exercises",analysis.practice_exercises)
-    if options.include_glossary:
+    if options.include_glossary and analysis.glossary:
+        add("h2", "Glossary")
         table(["Term","Meaning"],[[g.term,g.definition] for g in analysis.glossary])
     section("Uncertain interpretations",analysis.uncertain_interpretations)
     return blocks
@@ -132,6 +169,18 @@ def render_word(path, blocks):
     normal = doc.styles["Normal"]
     normal.font.name = "Calibri"
     normal.font.size = Pt(11)
+    normal.paragraph_format.widow_control = True
+    from docx.oxml.ns import qn
+    page = doc.sections[0]
+    page.page_width, page.page_height = Inches(8.27), Inches(11.69)
+    page.left_margin = page.right_margin = Inches(.8)
+    page.top_margin = page.bottom_margin = Inches(.8)
+    footer = page.footer.paragraphs[0]
+    footer.alignment = 2
+    footer.add_run("EchoNote    /    ")
+    number = OxmlElement("w:fldSimple")
+    number.set(qn("w:instr"), "PAGE")
+    footer._p.append(number)
     has_topic_image = False
     for kind, value in blocks:
         if kind.startswith("h"):
@@ -169,7 +218,9 @@ def render_word(path, blocks):
                     if len(value) <= 5 and index < len(value) - 1:
                         cell.paragraphs[0].paragraph_format.keep_with_next = True
         elif kind == "code":
-            run = doc.add_paragraph().add_run(value[1])
+            paragraph = doc.add_paragraph()
+            paragraph.paragraph_format.keep_together = len(value[1].splitlines()) <= 25
+            run = paragraph.add_run(value[1])
             run.font.name = "Consolas"
             run.font.size = Pt(9)
         else:
@@ -243,3 +294,33 @@ def inspect_pdf(pdf_path, blocks):
     finally:
         pdf.close()
         del pdf
+
+def validate_lessons(analysis, options):
+    """Check the mapped lessons again before rendering a complete guide."""
+    import re
+    def key(label):
+        return " ".join(label.casefold().split())
+    topics = analysis.topic_explanations
+    titles = [key(t.topic) for t in topics]
+    if not titles or len(titles) != len(set(titles)):
+        raise ValueError("Expected distinct, complete chapter titles")
+    missing = [name for name in analysis.topics_discussed if key(name) not in titles]
+    if missing:
+        raise ValueError("Missing chapters: " + ", ".join(missing))
+    for topic in topics:
+        from .narrative import check_prose, paragraphs
+        try:
+            check_prose(paragraphs(topic))
+        except ValueError as exc:
+            raise ValueError(f"{topic.topic}: {exc}") from exc
+        core = [topic.simple_meaning, topic.how_speaker_explained]
+        if options.include_examples:
+            core += [topic.real_example, topic.expected_result]
+        if any(not value.strip() for value in core) or key(core[0]) == key(core[1]):
+            raise ValueError(f"{topic.topic} needs a distinct explanation, mechanism and selected example")
+        for step in core + topic.workflow_steps:
+            if re.fullmatch(r"(?:\d+[.)] )?(?:understand the input|apply the core logic|verify the output|process the data|check the results)[.!]?", key(step)):
+                raise ValueError(f"{topic.topic} needs a specific operation in place of '{step}'")
+        for worked in topic.worked_tables:
+            if not worked["rows"] or not worked["columns"] or any(len(r) != len(worked["columns"]) for r in worked["rows"]):
+                raise ValueError(f"{topic.topic} has an incomplete worked table")

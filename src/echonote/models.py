@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -77,6 +77,7 @@ class LocalLlmPreset(str, Enum):
 
 
 class DocxStylePreset(str, Enum):
+    COMPLETE = "completeLearning"
     VISUAL_GUIDE = "visualGuide"
     STANDARD_SUMMARY = "standardSummary"
     DETAILED_NOTES = "detailedNotes"
@@ -86,6 +87,7 @@ class DocxStylePreset(str, Enum):
 
 
 DOCX_STYLE_LABELS: dict[DocxStylePreset, str] = {
+    DocxStylePreset.COMPLETE: "Complete Learning Document",
     DocxStylePreset.VISUAL_GUIDE: "Visual Learning Guide",
     DocxStylePreset.STANDARD_SUMMARY: "Standard Meeting Summary",
     DocxStylePreset.DETAILED_NOTES: "Detailed Meeting Notes",
@@ -115,20 +117,47 @@ class DocGenOptions:
     include_diagrams: bool = True
     include_examples: bool = True
     include_code: bool = True
-    include_exercises: bool = True
-    include_glossary: bool = True
+    include_exercises: bool = False
+    include_glossary: bool = False
     include_source_refs: bool = True
 
     public_image_terms: str = ""
     visual_manifest: str = ""
 
+    detail: str = 'comprehensive'
+    include_concepts: bool = True
+    include_tables: bool = True
+    include_mistakes: bool = True
+    include_screenshots: bool = True
+    validate_content: bool = True
+    export_docx: bool = False
+
+    def public_settings(self):
+        # A meeting can be shared. Keep private paths and search terms out of its metadata.
+        return {k: v for k, v in asdict(self).items() if k not in {"visual_manifest", "public_image_terms"}}
+
+    @classmethod
+    def restore(cls, values):
+        settings = cls()
+        for name, default in settings.public_settings().items():
+            value = values.get(name, default)
+            if isinstance(default, Enum):
+                try:
+                    value = type(default)(value)
+                except ValueError:
+                    continue
+            if isinstance(value, type(default)):
+                setattr(settings, name, value)
+        return settings
+
     def with_preset_defaults(self) -> DocGenOptions:
         """Returns effective toggles honoring both user choices and preset focus."""
         if self.style == DocxStylePreset.EXECUTIVE_SUMMARY:
-            return DocGenOptions(
+            return replace(self,
                 style=self.style,
                 depth=self.depth,
                 include_diagrams=False,
+                include_screenshots=False,
                 include_examples=False,
                 include_code=False,
                 include_exercises=False,
@@ -136,10 +165,11 @@ class DocGenOptions:
                 include_source_refs=False,
             )
         if self.style == DocxStylePreset.ACTIONS_AND_DECISIONS:
-            return DocGenOptions(
+            return replace(self,
                 style=self.style,
                 depth=self.depth,
                 include_diagrams=False,
+                include_screenshots=False,
                 include_examples=False,
                 include_code=False,
                 include_exercises=False,
@@ -147,7 +177,7 @@ class DocGenOptions:
                 include_source_refs=self.include_source_refs,
             )
         if self.style == DocxStylePreset.STANDARD_SUMMARY:
-            return DocGenOptions(
+            return replace(self,
                 style=self.style,
                 depth=self.depth,
                 public_image_terms=self.public_image_terms, visual_manifest=self.visual_manifest,
@@ -305,6 +335,11 @@ class TopicExplanation:
     source_lines: dict[str, str] = field(default_factory=dict)
     illustration_brief: str = ""
     worked_tables: list[dict] = field(default_factory=list)
+    paragraphs: list[str] = field(default_factory=list)
+    implementation: str | None = None
+    show_code: bool = True
+    show_interface: bool = True
+    figure_contains_example: bool = False
 
 
     @classmethod
@@ -359,6 +394,11 @@ class TopicExplanation:
             code_examples=codes,
             source_lines=dict(data.get("source_lines") or {}),
             illustration_brief=str(data.get("illustration_brief") or ""),
+            paragraphs=list(data.get("paragraphs") or []),
+            implementation=data.get("implementation"),
+            show_code=bool(data.get("show_code", True)),
+            show_interface=bool(data.get("show_interface", True)),
+            figure_contains_example=bool(data.get("figure_contains_example", False)),
             worked_tables=list(data.get("worked_tables") or []),
             technical_corrections=[str(c) for c in data.get("technical_corrections") or []],
             meeting_facts=[str(f) for f in (data.get("meeting_facts") or [])],
@@ -396,6 +436,7 @@ class MeetingAnalysis:
     uncertain_interpretations: list[str] = field(default_factory=list)
     unfinished_lessons: list[str] = field(default_factory=list)
     code_relevant: bool = False
+    guide_settings: dict = field(default_factory=dict)
     doc_style: str = DocxStylePreset.VISUAL_GUIDE.value
     explanation_depth: str = ExplanationDepth.BEGINNER.value
 
@@ -444,6 +485,7 @@ class MeetingAnalysis:
             unfinished_lessons=[str(x) for x in (data.get("unfinished_lessons") or [])],
             uncertain_interpretations=[str(x) for x in (data.get("uncertain_interpretations") or [])],
             code_relevant=bool(data.get("code_relevant", False)),
+            guide_settings=dict(data.get("guide_settings") or {}),
             doc_style=str(data.get("doc_style", DocxStylePreset.VISUAL_GUIDE.value)),
             explanation_depth=str(data.get("explanation_depth", ExplanationDepth.BEGINNER.value)),
         )
@@ -512,11 +554,18 @@ class EchoNoteSettings:
     doc_style: DocxStylePreset = DocxStylePreset.VISUAL_GUIDE
     explanation_depth: ExplanationDepth = ExplanationDepth.BEGINNER
     outputs: list[str] = field(default_factory=lambda: ["full", "explanation"])
+    doc_detail: str = 'comprehensive'
+    doc_include_concepts: bool = True
+    doc_include_tables: bool = True
+    doc_include_mistakes: bool = True
+    doc_include_screenshots: bool = True
+    doc_validate_content: bool = True
+    doc_export_docx: bool = False
     doc_include_diagrams: bool = True
     doc_include_examples: bool = True
     doc_include_code: bool = True
-    doc_include_exercises: bool = True
-    doc_include_glossary: bool = True
+    doc_include_exercises: bool = False
+    doc_include_glossary: bool = False
     doc_include_source_refs: bool = True
 
     public_image_terms: str = ""
@@ -530,6 +579,13 @@ class EchoNoteSettings:
             style=self.doc_style,
             depth=self.explanation_depth,
             public_image_terms=self.public_image_terms, visual_manifest=self.visual_manifest,
+            detail=self.doc_detail,
+            include_concepts=self.doc_include_concepts,
+            include_tables=self.doc_include_tables,
+            include_mistakes=self.doc_include_mistakes,
+            include_screenshots=self.doc_include_screenshots,
+            validate_content=self.doc_validate_content,
+            export_docx=self.doc_export_docx,
             include_diagrams=self.doc_include_diagrams,
             include_examples=self.doc_include_examples,
             include_code=self.doc_include_code,
@@ -632,11 +688,18 @@ class EchoNoteSettings:
                 doc_style=doc_style,
                 explanation_depth=exp_depth,
                 outputs=list(data.get("outputs", ["full", "explanation"])),
+                doc_detail=str(data.get("doc_detail", 'comprehensive')),
+                doc_include_concepts=bool(data.get("doc_include_concepts", True)),
+                doc_include_tables=bool(data.get("doc_include_tables", True)),
+                doc_include_mistakes=bool(data.get("doc_include_mistakes", True)),
+                doc_include_screenshots=bool(data.get("doc_include_screenshots", True)),
+                doc_validate_content=bool(data.get("doc_validate_content", True)),
+                doc_export_docx=bool(data.get("doc_export_docx", False)),
                 doc_include_diagrams=bool(data.get("doc_include_diagrams", True)),
                 doc_include_examples=bool(data.get("doc_include_examples", True)),
                 doc_include_code=bool(data.get("doc_include_code", True)),
-                doc_include_exercises=bool(data.get("doc_include_exercises", True)),
-                doc_include_glossary=bool(data.get("doc_include_glossary", True)),
+                doc_include_exercises=bool(data.get("doc_include_exercises", False)),
+                doc_include_glossary=bool(data.get("doc_include_glossary", False)),
                 doc_include_source_refs=bool(data.get("doc_include_source_refs", True)),
             )
         except Exception:

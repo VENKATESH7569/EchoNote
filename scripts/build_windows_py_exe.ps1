@@ -1,5 +1,6 @@
 param(
-    [string]$VersionTag = "v1.0.3"
+    [string]$VersionTag = "v1.0.3",
+    [int]$PreviewBase = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,6 +15,7 @@ $IconPath = Join-Path $RepoRoot "windows\runner\resources\app_icon.ico"
 $EntryScript = Join-Path $RepoRoot "launcher_py.py"
 
 $DistDir = Join-Path $RepoRoot "dist"
+if ($PreviewBase -gt 0) { $DistDir = Join-Path $RepoRoot "build\learning-preview" }
 $BuildWorkDir = Join-Path $RepoRoot "build\pyinstaller_work"
 $SpecDir = Join-Path $RepoRoot "build\pyinstaller_spec"
 
@@ -91,6 +93,12 @@ Write-Host "==> [1/2] Building Portable folder bundle (onedir)..."
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller onedir build failed with exit code $LASTEXITCODE" }
 
 $PortableDir = Join-Path $DistDir "EchoNote"
+if ($PreviewBase -gt 0) {
+    # Preview builds do not replace the installed app. Ignore the current stable release.
+    Set-Content -LiteralPath (Join-Path $PortableDir "_internal\update-build.txt") -Value $PreviewBase -Encoding Ascii
+    Write-Host "Preview ready in $PortableDir"
+    return
+}
 $ZipName = if ($VersionTag) { "EchoNote-$VersionTag-Windows-x64-Portable.zip" } else { "EchoNote-Windows-x64-Portable.zip" }
 $ZipPath = Join-Path $DistDir $ZipName
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }

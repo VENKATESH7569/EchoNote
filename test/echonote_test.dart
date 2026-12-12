@@ -1153,6 +1153,7 @@ void main() {
         expect(analysis.topicExplanations.length, greaterThanOrEqualTo(3));
 
         final rec = await storage.saveFinalMeeting(
+          docOptions: const DocGenOptions(exportDocx: true, includeScreenshots: false),
           draftFolder: null,
           startedAt: started,
           endedAt: started.add(const Duration(minutes: 6)),
@@ -1166,6 +1167,11 @@ void main() {
         expect(rec.explanationPath, expDocx.path);
         expect(expDocx.existsSync(), isTrue);
         expect(expPreviewMd.existsSync(), isTrue);
+        final editable = File('${rec.folderPath}/explanation.docx');
+        final archive = ZipDecoder().decodeBytes(await editable.readAsBytes(), verify: true);
+        final body = utf8.decode(archive.findFile('word/document.xml')!.content as List<int>);
+        expect(body.toLowerCase(), contains('gradient'));
+        await editable.delete();
 
         final text = (await readGuideText(rec.explanationPath)).toLowerCase();
         expect(text, contains('gradient'));
@@ -1174,10 +1180,10 @@ void main() {
         expect(text, isNot(contains('led this explanation')));
         final md = await expPreviewMd.readAsString();
         expect(md, contains('## Topics Covered & Visual Explanations'));
-        expect(md, contains('In Simple Words:'));
-        expect(md, contains('How It Works:'));
-        expect(md, contains('Worked Example:'));
-        expect(md, contains('Step-by-Step Guide:'));
+        expect(md, contains('Practical example'));
+        for (final heading in ['Subtopics', 'In Simple Words:', 'Step-by-Step Guide:', 'Walkthrough', 'Troubleshooting']) {
+          expect(md, isNot(contains('### $heading')));
+        }
 
         final t1Svg = File('${rec.folderPath}${Platform.pathSeparator}diagrams${Platform.pathSeparator}topic_1.svg');
         expect(t1Svg.existsSync(), isTrue);
@@ -1188,6 +1194,7 @@ void main() {
           renameMap: const {'spk_1': 'Dr. Ananya'},
         );
         expect(File(updated.explanationPath).existsSync(), isTrue);
+        expect(editable.existsSync(), isTrue);
         expect(await File(updated.fullNotesPath).readAsString(), contains('Dr. Ananya'));
         expect(await File(updated.fullNotesPath).readAsString(), isNot(contains('Person 1')));
       } finally {
@@ -1333,8 +1340,8 @@ void main() {
         );
 
         final text = await readGuideText(rec.explanationPath);
-        for(final term in ['Topics covered','Fruit','30','45']) { expect(text, contains(term)); }
-        expect(an.glossary, isNotEmpty);
+        for(final term in ['Topics Covered & Visual Explanations','Fruit','30','45']) { expect(text, contains(term)); }
+        expect(an.glossary, isEmpty);
         expect(an.learningOutcomes, isNotEmpty);
 
         coord.dispose();
@@ -1481,6 +1488,15 @@ void main() {
       }
     });
 
+    test('Learning settings round-trip without private web terms', () {
+      const original = DocGenOptions(style: DocxStylePreset.completeLearning,
+        detail: 'Standard', exportDocx: true, includeTables: false,
+        includeScreenshots: false, publicImageTerms: 'private term');
+      final restored = DocGenOptions.restore(jsonDecode(jsonEncode(original.guideSettings())));
+      expect(restored.guideSettings(), original.guideSettings());
+      expect(restored.publicImageTerms, isEmpty);
+    });
+
     testWidgets('ModelsSettingsTab Document Generation controls work at 360x800 without overflow and DocOptionsDialog returns selection',
         (tester) async {
       tester.view.physicalSize = const Size(360, 800);
@@ -1521,7 +1537,8 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Document Style Preset'), findsOneWidget);
-      expect(find.text('Explanation Depth'), findsOneWidget);
+      expect(find.text('Learning level'), findsOneWidget);
+      expect(find.text('Explanation depth'), findsOneWidget);
 
       await tester.tap(find.text('Include Visual Diagrams'));
       await tester.pump();
@@ -1554,10 +1571,10 @@ void main() {
       await tester.ensureVisible(find.text('Include Glossary'));
       await tester.tap(find.text('Include Glossary'));
       await tester.pump();
-      await tester.tap(find.text('Generate DOCX'));
+      await tester.tap(find.text('Generate PDF'));
       await tester.pumpAndSettle();
       expect(dialogResult, isNotNull);
-      expect(dialogResult!.includeGlossary, isFalse);
+      expect(dialogResult!.includeGlossary, isTrue);
 
       await tester.runAsync(() async {
         coord.dispose();

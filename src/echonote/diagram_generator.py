@@ -584,6 +584,8 @@ def generate_topic_visuals(
     fetch_web_images: bool = False,
     include_diagrams: bool = True,
     illustrate_steps: bool = False,
+    include_screenshots: bool = True,
+    trace_changes: bool = False,
     supplemental: dict | None = None,
     visual_manifest: str = "",
     visual_deadline: float | None = None,
@@ -591,7 +593,7 @@ def generate_topic_visuals(
     on_progress: Callable[[str], None] | None = None,
 ) -> list[tuple[Path, str, str]]:
     """Render diagrams and approved references. Legacy fetch_web_images callers must supply public terms for web search."""
-    if not include_diagrams:
+    if not include_diagrams and not include_screenshots:
         return []
     if on_progress is not None:
         try:
@@ -606,6 +608,21 @@ def generate_topic_visuals(
     results: list[tuple[Path, str, str]] = []
     for idx, te in enumerate(items, 1):
         spec = _resolve_spec(te)
+        if not include_diagrams:
+            results.append((diag_dir / f"__none_{idx}.skip", "", ""))
+            continue
+        if trace_changes and len(te.worked_tables) >= 2 and (len(te.worked_tables) == 2 or te.figure_contains_example) and _ensure_qt_font_ready():
+            from .concept_figure import draw_row_trace
+            path = diag_dir / f"topic_{idx}.png"
+            if draw_row_trace(path, te.worked_tables) and validate_png_file(path):
+                results.append((path, f"diagrams/{path.name}", "The connecting lines track the same record on both sides."))
+                te.figure_contains_example = True
+                continue
+        if illustrate_steps and spec.nodes:
+            from .narrative import generic_flow
+            if generic_flow([node.label for node in spec.nodes], te.workflow_steps):
+                results.append((diag_dir / f"__none_{idx}.skip", "", ""))
+                continue
         if illustrate_steps and spec.diagram_type.lower() == "none" and te.real_example and te.expected_result:
             from dataclasses import replace
             spec = DiagramSpec(diagram_type="process", title=te.topic, caption="Worked example",
@@ -629,9 +646,13 @@ def generate_topic_visuals(
         caption = spec.caption or f"Visual Diagram — {te.topic}"
 
         results.append((primary_path, primary_rel, caption))
+    if not include_screenshots:
+        return results
+    if on_progress:
+        on_progress("Retrieving relevant public reference images")
     from .visual_sources import configured_visuals
     for index, reference in configured_visuals(topics, diag_dir, on_progress, visual_manifest, public_image_terms, deadline=visual_deadline).items():
-        if supplemental is not None and results[index][0].is_file():
+        if supplemental is not None and (not include_diagrams or results[index][0].is_file()):
             supplemental[index] = reference
         else:
             results[index] = reference

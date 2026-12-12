@@ -56,6 +56,7 @@ List<Map<String,dynamic>> chapterReferences(List<Map<String,dynamic>> library, L
 TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestamp) {
     final lesson = entry['lesson'] as Map<String, dynamic>;
     final example = lesson['example'] as Map<String, dynamic>;
+    final code = lesson['code'] as Map?;
     final tables = example['tables'] as List;
     final first = tables.first as Map;
     final last = tables.length > 1 ? tables.last as Map : null;
@@ -67,6 +68,18 @@ TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestam
     };
     return TopicExplanation(
         topic: title,
+        teaching: {
+          for (final key in ['paragraphs','implementation','show_code','show_interface','figure_contains_example'])
+            if (lesson.containsKey(key)) key: lesson[key],
+        },
+        educationalNotes: (lesson['interview_questions'] as List? ?? []).cast<String>(),
+        codeExamples: [
+          if (code != null) CodeExampleSpec(
+            title: title, language: code['language'], purpose: code['purpose'],
+            code: code['snippet'], lineExplanations: (code['walkthrough'] as List).cast<String>(),
+            outputsDescription: code['outputs'], dependenciesNotes: code['dependencies'],
+          ),
+        ],
         timestampRange: timestamp,
         workflowSteps: (lesson['steps'] as List).cast<String>(),
         subtopics: (lesson['subtopics'] as List? ?? []).cast<String>(),
@@ -75,7 +88,7 @@ TopicExplanation referenceExplanation(Map<String,dynamic> entry, String timestam
         howSpeakerExplained: lesson['mechanism'] as String,
         whyItMatters: lesson['importance'] as String,
         illustrationBrief: lesson['illustration_brief'] as String? ?? '',
-        realExample: example['scenario'] as String,
+        realExample: [example['scenario'], ...example['steps'] as List].join(' '),
         expectedResult: example['result'] as String,
         workedTables: tables.cast<Map<String, dynamic>>(),
         keyTakeaway: lesson['takeaway'] as String,

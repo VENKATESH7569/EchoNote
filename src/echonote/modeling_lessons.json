@@ -1004,6 +1004,11 @@
     "cue": "subtract.{0,32}date|date.{0,20}minus.{0,15}date|ship date.{0,30}(?:first|minus)|dating time.{0,25}duration",
     "source": "https://learn.microsoft.com/en-us/powerquery-m/durations",
     "lesson": {
+      "paragraphs": ["Elapsed time measures how long an event lasted. A calendar date tells you which day an event occurred, while a clock tells you where it fell within that day. A delivery that begins in the evening and ends on another morning needs both pieces of information at each end.", "Subtracting the starting timestamp from the ending timestamp in Power Query produces a duration. Think of it as a length of time that can be expressed in several units. A duration can contain complete days and a remaining number of hours, minutes and seconds. Reading only its hours component loses the complete days.", "Choose a total function when the report needs the entire interval in one unit. Total hours includes the hours in every complete day. Total days can include a fraction. For events recorded in different time zones, first convert both timestamps to a common time basis so that local clock differences do not distort the interval."],
+      "implementation": "In Add Column > Custom Column, use Duration.TotalHours([Finish] - [Start]) after assigning both fields the Date/Time type.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A date identifies a calendar day. A date/time also records the time of day. Subtracting two values of the same temporal type produces a duration.",
       "importance": "Use durations to measure elapsed shipping or processing time while retaining the original event columns.",
       "mechanism": "In Power Query set both columns to Date/Time. Choose Add Column > Custom Column and enter [Dispatched] - [Received]. For decimal days create a column with Duration.TotalDays([Elapsed]).",
@@ -1040,27 +1045,36 @@
         "steps": [],
         "result": "The first 24 hours end on May 5 at 18:00. Twelve more hours give 36 hours, or 1.5 days. Converting the inputs to dates first would give two calendar days."
       },
-      "diagram": {
-        "kind": "process",
-        "title": "Calculate elapsed time between two events",
-        "caption": "Use durations to measure elapsed shipping or processing time while retaining the original event columns.",
-        "edges": [
-          [
-            "Type both timestamps",
-            "then",
-            "Subtract start from end"
-          ],
-          [
-            "Subtract start from end",
-            "then",
-            "Convert and check duration"
-          ]
-        ]
-      },
+      "diagram": {"kind": "process", "title": "Time spent in sorting", "caption": "The interval crosses two midnights.", "edges": [["May 4, 18:00", "24 hours", "May 5, 18:00"], ["May 5, 18:00", "12 hours", "May 6, 06:00"]]},
       "exercises": [
         "What duration would reversing the operands produce?"
       ],
-      "takeaway": "The first 24 hours end on May 5 at 18:00. Twelve more hours give 36 hours, or 1.5 days. Converting the inputs to dates first would give two calendar days."
+      "takeaway": "The first 24 hours end on May 5 at 18:00. Twelve more hours give 36 hours, or 1.5 days. Converting the inputs to dates first would give two calendar days.",
+      "glossary": {
+        "Duration": "A difference between two instants, expressed in units such as days or hours."
+      },
+      "mistakes": [
+        "Date-only subtraction counts two date boundaries here. Preserve the clock fields until after subtraction."
+      ],
+      "interview_questions": [
+        "What would Duration.Hours return? Answer: 12, the hour component after removing complete days."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Measure an interval across midnight.",
+        "inputs": "The six fields are year, month, day, hour, minute and second.",
+        "outputs": "36 hours. Divide by 24 to obtain 1.5 days.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Start = #datetime(2026,5,4,18,0,0),\n    Finish = #datetime(2026,5,6,6,0,0),\n    Elapsed = Finish - Start,\n    Hours = Duration.TotalHours(Elapsed)\nin\n    Hours",
+        "walkthrough": [
+          "Start. The six fields are year, month, day, hour, minute and second.",
+          "Finish. Use the same time basis for both events.",
+          "Elapsed. Subtracting the earlier timestamp leaves one full day plus twelve hours.",
+          "Hours. Each complete day contributes 24 hours in addition to the remaining hours.",
+          "The in clause returns Hours to the preview."
+        ],
+        "troubleshooting": "Date-only subtraction counts two date boundaries here. Preserve the clock fields until after subtraction."
+      }
     },
     "coverage_cue": "subtract.{0,32}date|date.{0,20}minus.{0,15}date|ship date.{0,30}(?:first|minus)|dating time.{0,25}duration",
     "figure": {
@@ -1211,6 +1225,11 @@
     "cue": "combine.{0,20}dat(?:e|ing).{0,10}time|date column.{0,30}time column",
     "source": "https://learn.microsoft.com/en-us/powerquery-m/datetime-from",
     "lesson": {
+      "paragraphs": ["A date and a time stored in separate columns describe different parts of the same event. The date identifies the day. The time describes the position within that day. When you need to sequence scans or measure delays, a single timestamp lets Power Query compare both pieces together.", "A time column alone cycles back to zero at midnight. Sorting by it can make a parcel appear to leave a depot before it arrived. A combined timestamp places the day first in the comparison, so a scan on the next day follows every scan on the previous day even if its clock reading is smaller.", "The column types determine what the combination means. With a typed date and time, the M combination operator produces a datetime value. With two text strings it simply joins characters. Convert the inputs first and inspect any conversion errors, especially when the source uses a different regional date convention."],
+      "implementation": "In Add Column > Custom Column, enter [Date] & [Time]. Set the result type to Date/Time.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A date identifies the calendar day and a time identifies a position within that day. A timestamp combines both into a single typed value.",
       "importance": "A typed timestamp preserves chronological ordering across days and supports elapsed-time calculations.",
       "mechanism": "In Power Query set the source columns to Date and Time. In a custom column use [EventDate] & [EventTime] to combine the typed values. Set the result to Date/Time and inspect a value with nonzero minutes.",
@@ -1250,27 +1269,34 @@
           }
         ]
       },
-      "diagram": {
-        "kind": "process",
-        "title": "Combine a date and a time into a timestamp",
-        "caption": "A typed timestamp preserves chronological ordering across days and supports elapsed-time calculations.",
-        "edges": [
-          [
-            "Set the source types",
-            "then",
-            "Combine the date and clock"
-          ],
-          [
-            "Combine the date and clock",
-            "then",
-            "Check chronological order"
-          ]
-        ]
-      },
+      "diagram": {"kind": "process", "title": "Scans across midnight", "caption": "Five minutes on either side of midnight add up to ten minutes.", "edges": [["April 3, 23:55", "5 minutes", "April 4, 00:00"], ["April 4, 00:00", "5 minutes", "April 4, 00:05"]]},
       "exercises": [
         "Which row would sort first if the calendar day were discarded?"
       ],
-      "takeaway": "April 4 at 00:05 follows April 3 at 23:55 by ten minutes, even though its clock time alone sorts first."
+      "takeaway": "April 4 at 00:05 follows April 3 at 23:55 by ten minutes, even though its clock time alone sorts first.",
+      "glossary": {
+        "Timestamp": "A date paired with a clock time. A local datetime alone does not identify a time zone."
+      },
+      "mistakes": [
+        "Combining text fields with & concatenates strings. Convert to date and time first."
+      ],
+      "interview_questions": [
+        "What interval do the clock readings alone suggest if subtracted? Answer: Five minutes after midnight minus 23:55 gives negative 23 hours and 50 minutes. The new date supplies the missing day."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Build timestamps before sequencing events.",
+        "inputs": "Each row has a typed date and a typed time.",
+        "outputs": "The April 4 scan is ten minutes later.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Scans = #table({\"Date\",\"Time\"},\n        {{#date(2026,4,3),#time(23,55,0)},\n         {#date(2026,4,4),#time(0,5,0)}}),\n    Stamped = Table.AddColumn(Scans, \"Timestamp\",\n        each [Date] & [Time], type datetime)\nin\n    Stamped",
+        "walkthrough": [
+          "Scans. Each row has a typed date and a typed time.",
+          "Stamped. For these types the combination operator creates a datetime for each row.",
+          "The in clause returns Stamped to the preview."
+        ],
+        "troubleshooting": "Combining text fields with & concatenates strings. Convert to date and time first."
+      }
     },
     "coverage_cue": "combine.{0,20}dat(?:e|ing).{0,10}time|date column.{0,30}time column",
     "figure": {
@@ -1436,6 +1462,11 @@
       "caption": "A producer places work in a queue and a consumer receives it. The worked table traces individual items."
     },
     "lesson": {
+      "paragraphs": ["A queue holds work that has arrived but has yet to be taken for processing. In a first-in, first-out queue, usually shortened to FIFO, arrival order determines who goes next. A small job and a large job follow the same rule, regardless of their names or how quickly they could finish.", "Adding a request is called enqueueing. It places the request at the back and leaves every waiting request ahead of it. Removing a request is called dequeueing. It takes the item at the front and makes the next waiting item the new front. Following these two positions is enough to predict the result of any sequence of operations.", "FIFO determines the order in which workers take jobs. When several workers run at once, a later job might finish first. A system that must also publish results in arrival order needs to track that order through completion."],
+      "implementation": "",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": false,
       "meaning": "A first-in, first-out queue holds items in arrival order. The front is the next item available for removal.",
       "importance": "FIFO is useful when earlier arrivals should receive service first.",
       "mechanism": "Append each arrival at the back. Remove only the front on a successful dequeue. Removing one item leaves the relative order of all remaining items intact.",
@@ -1486,23 +1517,7 @@
         ]
       },
       "takeaway": "The printer takes P7. P4 remains ahead of P9 even though its identifier has a smaller number.",
-      "diagram": {
-        "kind": "process",
-        "title": "FIFO queue order",
-        "caption": "Follow the requests in order and compare each resulting state with the worked table.",
-        "edges": [
-          [
-            "Append at the back",
-            "then",
-            "Inspect the front"
-          ],
-          [
-            "Inspect the front",
-            "then",
-            "Remove the oldest item"
-          ]
-        ]
-      }
+      "diagram": {"kind": "process", "title": "Front of the queue", "caption": "Only the front item leaves.", "edges": [["P7, P4, P9", "take P7", "P4, P9"]]}
     }
   },
   {
@@ -1518,6 +1533,11 @@
       "caption": "A queue separates arriving work from processing. The worked example specifies its own one-slot limit and refusal policy."
     },
     "lesson": {
+      "paragraphs": ["A bounded queue has a fixed number of waiting places. This protects a slow consumer from an ever-growing backlog, but it also forces the sender to decide what to do when every place is occupied. A free slot becomes available when a waiting item is removed.", "Consider a queue that immediately refuses an insertion when full. The refused item never enters the queue, so it cannot change the order of the items already waiting. The sender remains responsible for that item and can retry after a slot opens. Other designs might make the sender wait or explicitly discard an item. Check the policy before assuming what a full queue does.", "The opposite boundary is an empty queue. An immediate removal request then reports that no item is available. Nothing is removed, and the number waiting stays at zero. A waiting consumer could instead block until the next arrival if the interface allows it."],
+      "implementation": "",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": false,
       "meaning": "A bounded queue can hold at most its capacity. An empty queue has no item to return.",
       "importance": "A capacity check prevents an arrival from overwriting work that is already waiting.",
       "mechanism": "For a queue that refuses arrivals when full, check the count before appending. A refused item remains with the caller. The caller may retry once a removal frees a slot. Check for an empty queue before removing.",
@@ -1579,25 +1599,81 @@
         ]
       },
       "takeaway": "B stays outside on its first attempt and enters on retry. The station returns A and then B. The last request finds the queue empty.",
+      "diagram": {"kind": "process", "title": "One waiting slot", "caption": "Only a successful insertion changes the contents.", "edges": [["A waiting", "refuse B", "A still waiting"], ["A still waiting", "take A", "Empty"], ["Empty", "retry B", "B waiting"]]}
+    }
+  },
+  {
+    "title": "Camera aperture, f-stops and depth of field",
+    "domain": "photography",
+    "cue": "\\b(?:apertures?|f[- ]?(?:numbers?|stops?)|depth of field|stopping down)\\b|\\bf\\s*/\\s*\\d",
+    "coverage_cue": "\\b(?:apertures?|f[- ]?(?:numbers?|stops?)|depth of field|stopping down)\\b|\\bf\\s*/\\s*\\d",
+    "source": "https://www.edmundoptics.com/knowledge-center/application-notes/imaging/depth-of-field-and-depth-of-focus",
+    "lesson": {
+      "paragraphs": [
+        "The aperture is an adjustable opening in a camera lens. Its f-number is the focal length divided by the diameter of the opening as seen from the front, called the entrance pupil. That is why a larger number means a smaller opening at the same focal length.",
+        "Doubling the f-number halves the diameter. Half the width and half the height give one quarter of the area. With the same lighting, shutter time and lens transmission, the sensor receives about one quarter of the light, a reduction of two stops. Opening back up admits four times as much light.",
+        "An out-of-focus point forms a blur disk on the sensor. Closing the aperture blocks outer rays, narrowing the light cone and shrinking the disk. More distances look acceptably sharp. This range is called depth of field. Its extent also depends on focal length, focus distance and viewing conditions. It need not double when the f-number doubles."
+      ],
+      "meaning": "The aperture is an adjustable opening in a camera lens. Its f-number is the focal length divided by the diameter of the opening as seen from the front, called the entrance pupil. That is why a larger number means a smaller opening at the same focal length.",
+      "importance": "Doubling the f-number halves the diameter. Half the width and half the height give one quarter of the area. With the same lighting, shutter time and lens transmission, the sensor receives about one quarter of the light, a reduction of two stops. Opening back up admits four times as much light.",
+      "mechanism": "An out-of-focus point forms a blur disk on the sensor. Closing the aperture blocks outer rays, narrowing the light cone and shrinking the disk. More distances look acceptably sharp. This range is called depth of field. Its extent also depends on focal length, focus distance and viewing conditions. It need not double when the f-number doubles.",
+      "implementation": "Check the labels at equal magnification.",
+      "show_code": false,
+      "show_interface": false,
+      "steps": [
+        "Fix focus and ISO",
+        "Narrow the opening",
+        "Compare the lettering"
+      ],
+      "subtopics": [
+        "Exposure",
+        "Depth of field"
+      ],
+      "example": {
+        "scenario": "Mount a camera on a tripod. Focus on the nearer of two labels. In manual mode, set a 48 mm lens to f/4, ISO 100 and 1/200 second. Change only the aperture to f/8.",
+        "steps": [],
+        "result": "At f/8 the rear label should look clearer but darker. Changing from 1/200 to 1/50 second restores exposure by collecting light for four times as long.",
+        "tables": [
+          {
+            "title": "Same lens and shutter time",
+            "columns": [
+              "Setting",
+              "Entrance pupil diameter",
+              "Relative light"
+            ],
+            "rows": [
+              [
+                "f/4",
+                "48 / 4 = 12 mm",
+                "100%"
+              ],
+              [
+                "f/8",
+                "48 / 8 = 6 mm",
+                "25%"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "At f/8 the rear label should look clearer but darker. Changing from 1/200 to 1/50 second restores exposure by collecting light for four times as long.",
+      "mistakes": [
+        "Slower shutters can blur motion. Raising ISO cannot collect more light."
+      ],
       "diagram": {
         "kind": "process",
-        "title": "Capacity limits and empty queues",
-        "caption": "Follow the requests in order and compare each resulting state with the worked table.",
+        "title": "Two effects of a narrower opening",
+        "caption": "Closing the aperture narrows the light cone.",
         "edges": [
           [
-            "Check available slots",
-            "then",
-            "Accept or defer the arrival"
+            "Narrower opening",
+            "smaller area",
+            "Less light"
           ],
           [
-            "Accept or defer the arrival",
-            "then",
-            "Remove from the front"
-          ],
-          [
-            "Remove from the front",
-            "then",
-            "Retry after space opens"
+            "Narrower opening",
+            "narrower cone",
+            "Smaller blur disks"
           ]
         ]
       }

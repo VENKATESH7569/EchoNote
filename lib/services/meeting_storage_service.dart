@@ -8,6 +8,7 @@ import '../models/meeting_models.dart';
 import 'diagram_generator.dart';
 import 'educational_pipeline.dart' show correctTranscriptTurns;
 import 'pdf_exporter.dart';
+import 'docx_exporter.dart';
 import 'guide_manuscript.dart';
 
 class MeetingStorageService {
@@ -288,6 +289,7 @@ class MeetingStorageService {
         topics: analysis.topicExplanations,
         supplemental: supplemental,
         illustrateSteps: true,
+        includeScreenshots: opts.includeScreenshots,
         publicImageTerms: opts.publicImageTerms,
         includeDiagrams: opts.includeDiagrams,
         onProgress: onStageProgress,
@@ -300,7 +302,7 @@ class MeetingStorageService {
       final images = [for (final v in topicVisuals) (file: v.file, caption: v.caption)];
       final manuscript = await buildManuscript(analysis.meetingTitle, overview, analysis, opts, images, supplemental: supplemental);
       final staged = await targetDir.createTemp('.guide-');
-      const filenames = [fileExplanationPreviewMd, fileExplanation];
+      final filenames = [fileExplanationPreviewMd, fileExplanation, if (opts.exportDocx) 'explanation.docx'];
       final published = <String>[];
       try {
         await File('${staged.path}/$fileExplanationPreviewMd').writeAsString(manuscriptMarkdown(manuscript));
@@ -309,7 +311,14 @@ class MeetingStorageService {
           overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
           options: opts, onProgress: onStageProgress,
         );
-        onStageProgress?.call('Saving explanation PDF');
+        if (opts.exportDocx) {
+          await DocxExporter.writeExplanationDocx(
+            outFile: File('${staged.path}/explanation.docx'), title: analysis.meetingTitle,
+            overview: overview, analysis: analysis, topicImages: images, manuscript: manuscript,
+            options: opts, onProgress: onStageProgress,
+          );
+        }
+        onStageProgress?.call('Saving learning document');
         for (final name in filenames) {
           final previous = File('${targetDir.path}/$name');
           if (await previous.exists()) await previous.copy('${staged.path}/$name.backup');
@@ -352,7 +361,7 @@ class MeetingStorageService {
       speakers: resolvedSpeakers,
     );
 
-    await _writeMetaJson(targetDir, record, analysis);
+    await _writeMetaJson(targetDir, record, analysis, opts);
     if (!outputs.contains('full') && draftFolder != null && await fullNotesFile.exists()) {
       await fullNotesFile.delete();
     }
@@ -363,8 +372,10 @@ class MeetingStorageService {
     Directory targetDir,
     MeetingRecord record,
     MeetingAnalysisResult? analysis,
+    DocGenOptions opts,
   ) async {
     final payload = record.toJson();
+    payload['guideSettings'] = opts.guideSettings();
     if (analysis != null) {
       payload['analysis'] = analysis.toJson();
     }
@@ -430,12 +441,16 @@ class MeetingStorageService {
     final targetDir = Directory(record.folderPath);
     final metaFile = File('${targetDir.path}${Platform.pathSeparator}$fileMeta');
     MeetingAnalysisResult? analysis = updatedAnalysis;
-    if (analysis == null && await metaFile.exists()) {
+    DocGenOptions? savedOptions;
+    if (await metaFile.exists()) {
       try {
         final rawMap = jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
         final rawAn = rawMap['analysis'] as Map<String, dynamic>?;
-        if (rawAn != null) {
+        if (analysis == null && rawAn != null) {
           analysis = MeetingAnalysisResult.fromJson(rawAn);
+        }
+        if (rawMap['guideSettings'] is Map<String, dynamic>) {
+          savedOptions = DocGenOptions.restore(rawMap['guideSettings']);
         }
       } catch (_) {}
     }
@@ -489,6 +504,8 @@ class MeetingStorageService {
               whyItMatters: te.whyItMatters,
               expectedResult: te.expectedResult,
               beforeAfterTable: te.beforeAfterTable,
+              workedTables: te.workedTables,
+              teaching: te.teaching,
               realWorldUseCases: te.realWorldUseCases,
               commonMistakes: te.commonMistakes,
               bestPractices: te.bestPractices,
@@ -536,6 +553,7 @@ class MeetingStorageService {
       endedAt: record.endedAt,
       segments: record.segments,
       analysis: replacedAnalysis,
+      docOptions: savedOptions,
       speakers: updatedSpeakers,
       audioWavPath: record.audioWavPath,
       customRoot: targetDir.parent.path,

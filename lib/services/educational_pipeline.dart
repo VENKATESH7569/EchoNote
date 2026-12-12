@@ -1069,32 +1069,6 @@ List<TopicCluster> _clusterSentencesIntoTopics(
   return clusters;
 }
 
-String _clauseCase(String text) {
-  final s = text.trim();
-  if (s.length < 2) return s;
-  final parts = s.split(RegExp(r'\s+'));
-  final w0 = parts[0].replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-  if (w0.length == 1 && w0 == w0.toUpperCase() && w0 != w0.toLowerCase()) {
-    return s;
-  }
-  if (w0.length >= 2 && w0 == w0.toUpperCase() && RegExp(r'[A-Z]').hasMatch(w0)) {
-    return s;
-  }
-  if (parts.length >= 2) {
-    final w1 = parts[1].replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    if (w1.isNotEmpty && w1[0] == w1[0].toUpperCase() && w1[0] != w1[0].toLowerCase()) {
-      return s;
-    }
-  }
-  if (const {
-    'postgresql', 'kubernetes', 'python', 'redis', 'docker',
-    'terraform', 'pydantic', 'fastapi',
-  }.contains(w0.toLowerCase())) {
-    return s;
-  }
-  return '${s[0].toLowerCase()}${s.substring(1)}';
-}
-
 String _stripIntroScaffolding(String sent, {bool forSentence = true}) {
   final raw = sent.trim();
   final hadLookingAt = RegExp(
@@ -1550,44 +1524,16 @@ TopicExplanation _synthesizeTopicExplanation(
   }
 
   final lead = coreClauses.first;
-  final second = (coreClauses.length > 1 && !isNearDuplicate(coreClauses[1], [lead]))
-      ? coreClauses[1]
-      : '';
-
-  var simpleBody = _clauseCase(lead);
-  if (simpleBody.startsWith('In ')) {
-    simpleBody = 'within ${simpleBody.substring(3)}';
+  // Offline extraction must not inflate a short passage with invented reasons.
+  final details = <String>{};
+  for (final clause in coreClauses.skip(1)) {
+    if (!isNearDuplicate(clause, [lead, ...details])) details.add(clause);
+    if (details.length == 5) break;
   }
-  final String depthTail;
-  switch (depth) {
-    case ExplanationDepth.beginner:
-      depthTail =
-          ' In everyday terms, this keeps each operation clear, predictable, and easy to verify before moving to the next stage.';
-    case ExplanationDepth.intermediate:
-      depthTail =
-          ' Understanding this interaction helps you design reliable workflows and spot downstream dependencies early.';
-    case ExplanationDepth.advanced:
-      depthTail =
-          ' From an architecture standpoint, evaluating data contracts, execution order, and failure modes prevents silent regressions.';
-  }
-
-  var simpleMeaning = 'In simple words, $simpleBody';
-  if (second.isNotEmpty) simpleMeaning = '$simpleMeaning $second';
-  if (simpleMeaning.split(' ').length < 26) simpleMeaning = '$simpleMeaning$depthTail';
-
-  final whyItMatters =
-      'Without a solid grasp of ${cluster.title}, small changes early in a workflow can cause unexpected failures, inaccurate outputs, or brittle maintenance later.';
-
   final firstIdea = _stripTrailingPeriod(lead);
-  final lastIdea = _stripTrailingPeriod(coreClauses.last);
-  final String howItWorks;
-  if (coreClauses.length > 1 && firstIdea.toLowerCase() != lastIdea.toLowerCase()) {
-    howItWorks =
-        'The mechanism begins when ${_clauseCase(firstIdea)}. As processing advances sequentially, each stage ensures that ${_clauseCase(lastIdea)}.';
-  } else {
-    howItWorks =
-        'In practice, ${cluster.title} works step by step: ${_clauseCase(firstIdea)}, ensuring the output remains predictable and verifiable for downstream stages.';
-  }
+  final simpleMeaning = lead;
+  final whyItMatters = details.length > 1 ? details.first : '';
+  final howItWorks = details.skip(details.length > 1 ? 1 : 0).join(' ');
 
   final rawWf = sents
       .where((s) => s.cleaned.length >= 14)
@@ -1640,27 +1586,21 @@ TopicExplanation _synthesizeTopicExplanation(
     realExample = 'For example: $exClean';
   } else if (baTable != null) {
     final r0 = baTable.beforeRows.isNotEmpty ? baTable.beforeRows.first.join(', ') : 'input rows';
-    final out0 = baTable.afterRows.isNotEmpty ? baTable.afterRows.first.join(', ') : 'processed output';
-    realExample =
-        "Suppose you start with ${baTable.beforeTitle.toLowerCase()} such as ($r0). Applying '${baTable.operationLabel}' produces ($out0) automatically.";
+    realExample = "Start with a row such as ($r0). Apply ${baTable.operationLabel}.";
   } else {
-    realExample =
-        "Suppose a practitioner configures ${cluster.title} on a realistic sample dataset or workflow: each stage validates inputs before applying '$firstIdea'.";
+    realExample = '';
   }
 
-  final expectedResult = baTable != null
-      ? "The operation outputs '${baTable.afterTitle}' with ${baTable.afterRows.length} verified entries reflecting the '${baTable.operationLabel}' transformation accurately."
-      : 'A consistent, verified result for ${cluster.title} ready for downstream consumption.';
+  final expectedResult = baTable == null ? '' :
+      '${baTable.operationLabel} produces ${baTable.afterRows.length} rows.';
 
   final useCases = [
     'Standardizing recurring ${cluster.title.toLowerCase()} workflows in production ${domain.toLowerCase()} teams.',
     'Onboarding new practitioners with reproducible step-by-step checks before making changes.',
   ];
   final mistakes = <String>[
-    fullTextLow.contains('remove') || fullTextLow.contains('dependency')
-        ? 'Removing or renaming upstream items that later transformations still reference.'
-        : 'Making blind manual edits inside ${cluster.title} without checking downstream dependencies.',
-    'Skipping validation on edge-case inputs such as empty values, missing keys, or type mismatches.',
+    if (fullTextLow.contains('dependency'))
+      'Check which later steps use a field before renaming or removing it.',
   ];
   if (cluster.title.toLowerCase().contains('sort')) {
     mistakes.add('Relying on upstream transformation sorting instead of setting display/report-level sort rules.');

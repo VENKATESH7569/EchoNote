@@ -307,6 +307,8 @@ def configured_visuals(topics, directory, progress, config=None, public_terms=""
     fallback = []
     for index, topic in ordered:
         entry = entries.get(topic.topic)
+        if not topic.show_interface and not entry:
+            continue
         if not isinstance(entry, dict) or not entry.get("kind"):
             term = next((t for t in terms if t not in used and re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", topic.topic, re.I)), None)
             if topic.topic in product_figures:

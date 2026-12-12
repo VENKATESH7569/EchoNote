@@ -438,7 +438,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
         ),
         const SizedBox(height: 20),
         Text(
-          '4. Document Generation Settings (DOCX)',
+          '4. Learning document generator',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -484,7 +484,7 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   isExpanded: true,
                   initialValue: s.explanationDepth,
                   decoration: const InputDecoration(
-                    labelText: 'Explanation Depth',
+                    labelText: 'Learning level',
                     border: OutlineInputBorder(),
                   ),
                   items: ExplanationDepth.values
@@ -506,6 +506,50 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
                   },
                 ),
                 const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: s.docDetail,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Explanation depth', border: OutlineInputBorder()),
+                  items: [for (final d in ['Concise','Standard','Comprehensive'])
+                    DropdownMenuItem(value: d, child: Text(d))],
+                  onChanged: (v) => c.updateSettings(s.copyWith(docDetail: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Detailed explanations'),
+                  value: s.docIncludeConcepts,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docIncludeConcepts: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Before and after tables'),
+                  value: s.docIncludeTables,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docIncludeTables: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mistakes and fixes'),
+                  value: s.docIncludeMistakes,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docIncludeMistakes: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Web images with diagrams'),
+                  value: s.docIncludeScreenshots,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docIncludeScreenshots: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Complete guide checks'),
+                  value: s.docValidateContent,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docValidateContent: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Also save editable DOCX'),
+                  value: s.docExportDocx,
+                  onChanged: (v) => c.updateSettings(s.copyWith(docExportDocx: v)),
+                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Include Visual Diagrams'),

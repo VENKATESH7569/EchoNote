@@ -233,12 +233,12 @@ class ModelsPage(QWidget):
 
         root.addWidget(st_card)
 
-        # Section 4: Document Generation Settings (DOCX)
+        # Section 4: Learning document generator
         doc_card = CardWidget(body)
         dc = QVBoxLayout(doc_card)
         dc.setContentsMargins(16, 14, 16, 14)
         dc.setSpacing(8)
-        dc.addWidget(StrongBodyLabel("4. Document Generation Settings (DOCX)", doc_card))
+        dc.addWidget(StrongBodyLabel("4. Learning document generator", doc_card))
         doc_info = CaptionLabel(
             "Customize the style, depth, visual diagrams, worked examples, code cards, and study appendices inside explanation.pdf.",
             doc_card,
@@ -266,7 +266,7 @@ class ModelsPage(QWidget):
         dc.addLayout(style_row)
 
         depth_row = QHBoxLayout()
-        depth_row.addWidget(BodyLabel("Explanation Depth", doc_card))
+        depth_row.addWidget(BodyLabel("Learning level", doc_card))
         depth_row.addStretch(1)
         self.cmb_doc_depth = ComboBox(doc_card)
         self._doc_depths = list(ExplanationDepth)
@@ -283,6 +283,17 @@ class ModelsPage(QWidget):
         )
         depth_row.addWidget(self.cmb_doc_depth)
         dc.addLayout(depth_row)
+
+        detail_row = QHBoxLayout()
+        detail_row.addWidget(BodyLabel("Explanation depth", doc_card))
+        detail_row.addStretch(1)
+        detail = ComboBox(doc_card)
+        detail.addItems(["Concise", "Standard", "Comprehensive"])
+        detail.setCurrentText(self.ctrl.settings.doc_detail.title())
+        detail.setMinimumWidth(250)
+        detail.currentTextChanged.connect(lambda text: self.ctrl.update_settings(doc_detail=text.lower()))
+        detail_row.addWidget(detail)
+        dc.addLayout(detail_row)
 
         def _add_doc_switch(title: str, value: bool, attr_name: str) -> SwitchButton:
             row = QHBoxLayout()
@@ -315,6 +326,12 @@ class ModelsPage(QWidget):
         self.sw_doc_source_refs = _add_doc_switch(
             "Keep internal source references", self.ctrl.settings.doc_include_source_refs, "doc_include_source_refs"
         )
+        _add_doc_switch("Detailed explanations", self.ctrl.settings.doc_include_concepts, "doc_include_concepts")
+        _add_doc_switch("Before and after tables", self.ctrl.settings.doc_include_tables, "doc_include_tables")
+        _add_doc_switch("Mistakes and fixes", self.ctrl.settings.doc_include_mistakes, "doc_include_mistakes")
+        _add_doc_switch("Web reference images", self.ctrl.settings.doc_include_screenshots, "doc_include_screenshots")
+        _add_doc_switch("Complete guide checks", self.ctrl.settings.doc_validate_content, "doc_validate_content")
+        _add_doc_switch("Also save editable DOCX", self.ctrl.settings.doc_export_docx, "doc_export_docx")
         dc.addWidget(BodyLabel("Public topics to search on Wikimedia Commons", doc_card))
         terms = LineEdit(doc_card)
         terms.setPlaceholderText("Comma-separated topics, for example Wheatstone bridge, pulley")

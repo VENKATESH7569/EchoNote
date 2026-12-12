@@ -107,7 +107,15 @@ Distributed under the [MIT License](LICENSE).
 
 ## Illustrated guides and release updates
 
-Stop and save a meeting, or upload a full notes Markdown file. The Explanation output creates `explanation.pdf`. The app lays out explanations, worked examples, source timestamps and diagrams locally. Diagram labels and directed relationships come from the topic analysis. When a lesson supplies ordered instructions, the renderer can use those steps to draw the workflow. The visual toggle controls embedding. Previously saved Word documents remain accessible through their meeting records.
+Choose **Complete Learning Document** in the generation settings or when uploading Markdown. Select **Beginner** and **Comprehensive** for a detailed explanation. Learning level controls the intended audience. Explanation depth controls the amount of detail. Adjust diagrams, tables, mistakes, exercises, examples, code, glossary and reference images separately. In Flutter, web images also require diagrams.
+
+The complete guide introduces each topic in two to four connected paragraphs. It presents a practical example before its result and omits redundant tables when the combined table already contains all input rows. Choose **Technical Learning Guide** to retain additional code samples. Exercises and the glossary start off for new settings. Previously saved preferences still apply.
+
+Select **Explanation** when saving. EchoNote generates `explanation.pdf`, a Markdown preview and local diagram files. To include an editable copy, turn on **Also save editable DOCX**. Both exports consume the same ordered manuscript. The Windows library can open the Word file from the Explanation tab. Speaker edits reuse the saved format choices.
+
+Web images are optional. Turn off web reference images to avoid external image requests. Approved documentation screenshots can contain a publisher's own example data. Use the guide's worked tables and code for the exercise. On Windows the complete guide checks can catch missing titles and incomplete examples. The replay checks can detect inconsistent supported operations when a structured check is supplied. They cannot certify every technical claim.
+
+To build a separate Windows preview with the current release build number, use `./scripts/build_windows_py_exe.ps1 -PreviewBase 7200` from PowerShell in a checkout with the project environment installed. Run `build/learning-preview/EchoNote/EchoNote.exe` with its adjacent `_internal` folder intact. Exit an already running EchoNote from the tray first because Windows permits a single instance. This command skips installer packaging and publication.
 
 ### Delivering an update
 

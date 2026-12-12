@@ -49,6 +49,7 @@ def guide_preferences(options):
         options.include_exercises,
         options.include_glossary,
         options.include_source_refs,
+        options.detail,
     )
 
 
@@ -121,6 +122,11 @@ def map_validated_guide(guide, options, prefs, engine):
                 topic=subject.title,
                 timestamp_range=", ".join(refs),
                 simple_meaning=lesson.meaning,
+                paragraphs=lesson.paragraphs,
+                implementation=lesson.implementation,
+                show_code=lesson.show_code,
+                show_interface=lesson.show_interface,
+                figure_contains_example=lesson.figure_contains_example,
                 how_speaker_explained=lesson.mechanism,
                 why_it_matters=lesson.importance,
                 real_example=(

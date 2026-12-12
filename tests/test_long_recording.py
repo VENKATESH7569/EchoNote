@@ -138,8 +138,8 @@ def test_review_checkpoint_resumes_at_the_required_stage(rejected):
     calls = []
     def write(prompt, payload, check):
         calls.append(str(prompt))
-        return json.dumps(dict(title="Parcel arrival rate", definition="Count arrivals per hour.",
-            mechanism="Divide arrivals by elapsed hours.", purpose="Plan counter staffing.",
+        return json.dumps(dict(title="Parcel arrival rate", definition="The arrival rate describes how many parcels reach the counter over a fixed period. It allows a fair comparison between shifts of different lengths.",
+            mechanism="Record the start and finish of the observation window. Divide all parcels received during that window by its length in hours to find an hourly rate.", purpose="A manager can use this rate to plan counter staffing.",
             example_tables=[dict(title="Worked values", columns=["Input", "Output"], rows=[["12 parcels in two hours", "6 parcels per hour"]])], example_input="12 parcels in two hours", example_result="6 parcels per hour",
             limitation="An average hides peaks.", workflow=["Count arrivals", "Divide by hours"],
             subtopics=[dict(name="Observation window", explanation="Use the same observation period for both counts.")]))
@@ -320,3 +320,11 @@ def test_queue_reference_examples_replay_and_respect_capacity():
                 assert outcome == ("Returned " + waiting.popleft() if waiting else "Empty; no item returned")
             assert state == (", ".join(waiting) or "Empty")
     assert not modeling_lessons("The storage rack was at fixed capacity.")
+
+
+def test_review_of_rule_cannot_be_repaired_by_changing_only_example():
+    from echonote.long_recording import PendingReview
+    review = PendingReview.model_construct(issues=["The example contradicts the stated mechanism."])
+    assert not review.example_only()
+    review.issues = ["The final table is missing the second row."]
+    assert review.example_only()

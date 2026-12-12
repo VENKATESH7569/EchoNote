@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import '../models/meeting_models.dart';
 
@@ -59,46 +60,66 @@ Future<List<GuideBlock>> buildManuscript(
   heading(title, 26);
   para(overview);
   heading('Topics Covered & Visual Explanations', 20);
-  section('Topics covered', analysis.topicExplanations.map((t) => t.topic));
+  final titles = analysis.topicExplanations.map((t) => t.topic.trim().toLowerCase()).toList();
+  if (options.style == DocxStylePreset.completeLearning && options.validateContent) {
+    if (titles.isEmpty || titles.toSet().length != titles.length ||
+        analysis.topicsDiscussed.any((name) => !titles.contains(name.trim().toLowerCase()))) {
+      throw const FormatException('Missing or duplicate lesson titles');
+    }
+    for (final t in analysis.topicExplanations) {
+      if (t.simpleMeaning.trim().isEmpty || t.howSpeakerExplained.trim().isEmpty ||
+          t.simpleMeaning.trim() == t.howSpeakerExplained.trim() ||
+          (options.includeExamples && (t.realExample.trim().isEmpty || t.expectedResult.trim().isEmpty))) {
+        throw FormatException('Incomplete lesson for ${t.topic}');
+      }
+    }
+  }
+  for (final item in analysis.topicExplanations.indexed) {
+    para('${item.$1 + 1}. ${item.$2.topic}');
+  }
   for (var i = 0; i < analysis.topicExplanations.length; i++) {
     final t = analysis.topicExplanations[i];
 
     heading('${i + 1}. ${t.topic}', 20);
-    section("In Simple Words:", [t.simpleMeaning]);
-    section("Subtopics", t.subtopics);
-    if (t.whyItMatters != t.simpleMeaning && t.whyItMatters != t.howSpeakerExplained) {
-      section('Why it matters', [t.whyItMatters]);
+    final prose = (t.teaching['paragraphs'] as List?)?.cast<String>() ??
+        <String>{t.simpleMeaning, t.whyItMatters, t.howSpeakerExplained,
+          if (t.subtopics.any((s) => s.split(' ').length >= 7))
+            t.subtopics.where((s) => s.split(' ').length >= 7).join(' '),
+        }.where((s) => s.trim().isNotEmpty && s != t.expectedResult).toList();
+    if (options.validateContent && options.style == DocxStylePreset.completeLearning &&
+        (prose.length < 2 || prose.length > 4 || prose.join(' ').split(RegExp(r'\s+')).length < 48)) {
+      throw FormatException('This topic needs a fuller explanation: ${t.topic}');
     }
-    section('How It Works:', [t.howSpeakerExplained]);
-    section('Step-by-Step Guide:', [
-      for (var j = 0; j < t.workflowSteps.length; j++)
-        '${j + 1}. ${t.workflowSteps[j]}',
-    ]);
-    if (options.includeDiagrams && i < topicImages.length) {
+    for (final p in options.includeConcepts ? prose : prose.take(1)) {
+      para(p);
+    }
+    if (options.includeExamples) section('Practical example', [t.realExample]);
+    final showTable = options.includeExamples && options.includeTables &&
+        (t.beforeAfterTable != null || t.workedTables.isNotEmpty);
+    final duplicatesTable = showTable &&
+        const {'before_after', 'table'}.contains(t.diagramSpec?.diagramType);
+    if (!duplicatesTable && options.includeDiagrams && i < topicImages.length && (options.includeExamples || t.teaching['figure_contains_example'] != true)) {
       final v = topicImages[i];
       if (await v.file.exists()) {
         blocks.add(GuideBlock("image", v.file.path));
-        if (v.caption != t.howSpeakerExplained) {
-          para(v.caption);
-        }
+        if (v.caption != t.howSpeakerExplained && v.caption != t.expectedResult) para(v.caption);
       }
     }
-    final reference = supplemental[i];
-    if (reference != null) {
-      blocks.add(GuideBlock("image", reference.file.path));
-      para(reference.caption);
-    }
     if (options.includeExamples) {
-      section('Worked Example:', [t.realExample]);
       final b = t.beforeAfterTable;
-      if (t.workedTables.isNotEmpty) {
-        for (final example in t.workedTables) {
-          para(example['title'] as String);
+      if (showTable && t.workedTables.isNotEmpty) {
+        final tables = t.workedTables;
+        final stacked = tables.length > 2 &&
+            tables.every((t) => jsonEncode(t['columns']) == jsonEncode(tables.last['columns'])) &&
+            jsonEncode(tables.take(tables.length - 1).expand((t) => t['rows'] as List).toList()) ==
+                jsonEncode(tables.last['rows']);
+        for (final example in stacked ? [tables.last] : tables) {
+          if (example['title'] != 'Worked example') para(example['title'] as String);
           table((example['columns'] as List).cast<String>(), [
             for (final row in example['rows'] as List) (row as List).cast<String>(),
           ]);
         }
-      } else if (b != null) {
+      } else if (showTable && b != null) {
         if (b.beforeRows.isNotEmpty) {
           if (b.beforeTitle.toLowerCase() != "worked example") {
             para(b.beforeTitle);
@@ -114,30 +135,32 @@ Future<List<GuideBlock>> buildManuscript(
       }
       para(t.expectedResult);
     }
-    if (options.includeCode) {
+    final implementation = t.teaching['implementation'] as String? ??
+        t.workflowSteps.where((v) => !RegExp(r'^(prepare input|apply core rule|validate state|produce output)',caseSensitive:false).hasMatch(v))
+          .map((v) => v.endsWith('.') ? v : '$v.').join(' ');
+    para(implementation);
+    final reference = supplemental[i];
+    if (reference != null && options.includeScreenshots) {
+      blocks.add(GuideBlock('image', reference.file.path));
+      para(reference.caption);
+    }
+    if (options.includeCode && (t.teaching['show_code'] != false || options.style == DocxStylePreset.technicalGuide)) {
       for (final c in t.codeExamples) {
-        section(c.language, [c.purpose]);
+        if (implementation.isEmpty) para(c.purpose);
         blocks.add(GuideBlock("code", c.code, language: c.language));
-        section("Walkthrough", c.lineExplanations);
-        section("Inputs", [c.inputsDescription]);
-        section("Outputs", [c.outputsDescription]);
-        section("Dependencies", [c.dependenciesNotes]);
-        section("Troubleshooting", c.commonErrors);
+        para(c.lineExplanations.where((v) => !v.startsWith('The in clause returns '))
+          .map((s) => s.replaceFirst(RegExp(r'^[A-Za-z]+\. '),'')).join(' '));
+        if (!options.includeExamples) para(c.outputsDescription);
       }
     }
-    section("Applications", t.realWorldUseCases);
-    section("Best practices", t.bestPractices);
-    section("Technical corrections", t.technicalCorrections);
-    section('Common mistakes', t.commonMistakes);
-    if (t.keyTakeaway != t.expectedResult &&
-        t.keyTakeaway != t.howSpeakerExplained) {
-      section('Key takeaway', [t.keyTakeaway]);
+    if (options.includeMistakes) {
+      for (final warning in {...t.commonMistakes, for (final c in t.codeExamples) ...c.commonErrors}) {
+        para(warning);
+      }
     }
-    if (options.includeExercises) {
-      section('Review', t.educationalNotes);
-    }
+    t.technicalCorrections.forEach(para);
+    if (options.includeExercises) section('Practice', t.educationalNotes);
   }
-  section('Learning outcomes', {...analysis.learningOutcomes, ...analysis.importantPoints});
   section('Rules and constraints', analysis.businessRules);
   section('Questions discussed', [for (final q in analysis.qaItems) ...[q.question, q.answer]]);
   section('Recommended practices', analysis.bestPracticesSummary);

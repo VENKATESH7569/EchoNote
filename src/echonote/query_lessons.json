@@ -6,14 +6,42 @@
     "cross_domain": true,
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/fill-values-column", "asset": "media/fill-values-column/date-filled-down.png", "filename": "date-filled-down.png", "caption": "After Fill Down, rows below each date carry the date of their group."},
     "lesson": {
+      "paragraphs": ["When a worksheet prints a depot name once above a group of deliveries, you can tell which rows belong together just by looking at the page. Power Query reads each row separately. If you filter the sheet to one driver, the row carrying the depot name might disappear, leaving that driver's deliveries without a location.", "Fill Down makes the relationship explicit. It reads the selected column from top to bottom and remembers the most recent non-null value. A null marks a missing value. When the scan reaches one, it copies the remembered label into that cell. Encountering a new label changes what subsequent rows inherit. A gap at the very top stays empty because there is nothing to copy yet.", "If the label appears below its details, Fill Up performs the same operation in reverse. The layout determines which direction is correct. Preserve the original order and check that apparent blanks really are nulls. An empty text string can look identical on screen but will interrupt the fill."],
+      "implementation": "Select the depot column and use Transform > Fill > Down. Choose Up if each label sits below the rows it describes.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A grouped worksheet often prints a label once and leaves the following rows blank. When the source layout establishes that those rows belong to that group, Fill Down copies the last known label into the nulls below it.",
       "importance": "Every detail row needs its own group label before filtering or summarizing. Otherwise a total can put the unlabeled detail rows into a separate blank group.",
       "mechanism": "Fill follows the current row order. Fill Down starts from above and adopts a new label when one appears. Fill Up uses the next non-null value below a gap. Neither operation infers an unknown label from the other columns.",
       "subtopics": ["Choose a direction. A group heading above its detail rows calls for Fill Down. A footer below them calls for Fill Up.", "Distinguish nulls from text. An empty string can look blank on screen. Inspect its value and convert it to null when it genuinely indicates a missing label."],
       "steps": ["Verify that the source defines a group and preserve its row order.", "Select the group column and check which blank cells are null.", "Use Transform, Fill, Down for a header or Up for a footer.", "Inspect the rows on both sides of a group change and count the detail rows again."],
-      "example": {"scenario": "Four delivery rows have depot labels North, null, South, null. Each depot appears on the first row of its group.", "steps": ["Retain the four delivery rows in source order.", "Apply Fill Down only to the depot column."], "result": "The four labels become North, North, South, South. The third row starts a new depot. Filling the parcel-weight column the same way would invent weights.", "tables": [{"title": "Filling a header label", "columns": ["Delivery", "Before", "After"], "rows": [["1", "North", "North"], ["2", "null", "North"], ["3", "South", "South"], ["4", "null", "South"]]}]},
+      "example": {"scenario": "Four delivery rows have depot labels North, null, South, null. Each depot appears on the first row of its group.", "steps": ["Retain the four delivery rows in source order.", "Apply Fill Down only to the depot column."], "result": "The four labels become North, North, South, South. The third row starts a new depot. Filling the parcel-weight column the same way would invent weights.", "tables": [{"title": "Original deliveries", "columns": ["Delivery", "Depot"], "rows": [["1", "North"], ["2", "null"], ["3", "South"], ["4", "null"]]}, {"title": "Filled labels", "columns": ["Delivery", "Depot"], "rows": [["1", "North"], ["2", "North"], ["3", "South"], ["4", "South"]]}], "operation_check": {"operation": "fill_down", "inputs": [0], "output": 1, "column": "Depot", "null_label": "null"}},
       "diagram": {"kind": "process", "title": "Restore a depot label", "caption": "The current depot changes when the next non-null header appears.", "edges": [["North header", "copy into next gap", "North detail"], ["North detail", "read next header", "South header"], ["South header", "copy into next gap", "South detail"]]},
-      "takeaway": "Fill only when the source layout explains the gap. A genuinely unknown measurement should remain missing."
+      "takeaway": "Fill only when the source layout explains the gap. A genuinely unknown measurement should remain missing.",
+      "glossary": {
+        "Null": "A marker for a missing value. It differs from zero and from a string containing no characters."
+      },
+      "mistakes": [
+        "Sorting by depot first destroys the original groups. Restore source order before filling."
+      ],
+      "interview_questions": [
+        "What if delivery 1 also lacks a depot? Answer: Rows 1 and 2 stay null because no earlier label exists."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Reconstruct group labels without changing the delivery order.",
+        "inputs": "Each number identifies one delivery. Only the first row of each group carries a depot.",
+        "outputs": "Deliveries 2 and 4 inherit North and South respectively.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Source = #table({\"Delivery\",\"Depot\"},\n        {{1,\"North\"},{2,null},{3,\"South\"},{4,null}}),\n    Filled = Table.FillDown(Source, {\"Depot\"})\nin\n    Filled",
+        "walkthrough": [
+          "Source. Each number identifies one delivery. Only the first row of each group carries a depot.",
+          "Filled. The scan remembers North until delivery 3 replaces it with South. Only Depot can change.",
+          "The in clause returns Filled to the preview."
+        ],
+        "troubleshooting": "Sorting by depot first destroys the original groups. Restore source order before filling."
+      }
     }
   },
   {
@@ -23,19 +51,44 @@
     "cross_domain": true,
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/connectors/json", "asset": "media/json/sample-json-file.png", "filename": "sample-json-file.png", "caption": "Braces group named fields into a record. Brackets enclose a list of related values."},
     "lesson": {
+      "paragraphs": ["A JSON file can keep everything about one order together, including the delivery address and every item purchased. This is convenient for sending an order between systems. A sales report asks a different question. To total units by product, it needs to compare individual items across many orders.", "In Power Query, a record is a set of named fields. Expanding the address record lets you choose a field such as city and put it in a column beside the order number. Each order still occupies one row. A list, by contrast, contains a sequence of values. Expanding an item list to new rows creates a row for each item and repeats the parent information alongside it.", "An item can itself be a record. Expand its product code and quantity after expanding the list. The resulting table now describes order lines, so counting rows tells you how many lines were purchased. To count orders, count distinct order numbers. Keep charges that belong to the entire order separate when totaling costs."],
+      "implementation": "In Get Data, choose JSON. Inspect the preview first because the connector may have expanded some fields already. Expand the address record, expand the items list to new rows, then select SKU and quantity from the item records.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "JSON represents related data inside a parent value. An order can carry one delivery address and a list of several items. To analyze it in Power BI, decide whether one output row should represent an order or an item.",
       "importance": "The choice changes what you can safely count or sum. After expanding items, an order with three items appears on three rows.",
       "mechanism": "Power Query reads JSON objects as records and arrays as lists. Expanding a record selects named fields as columns. Expanding a list to new rows repeats the other columns for each element. When an element is itself a record, expand its fields next.",
       "subtopics": ["Record fields. Expand the address record and select city to put the city beside the order ID on the same row.", "List elements. Expand items to new rows to obtain one row per order line. Retaining the order ID keeps every line linked to its parent.", "Automatic detection. The JSON connector may already have flattened some levels. Inspect Applied Steps and the preview before expanding anything again."],
       "steps": ["In Power BI Desktop, open Get Data, select JSON and choose the source file.", "Inspect the preview and Applied Steps. Keep the order ID and expand the address record if its city field is still nested.", "Expand the items list to new rows. Expand the resulting item records to expose SKU and quantity.", "Set quantity to a whole number. Compare the line count, distinct order count and total quantity with the source."],
-      "example": {
-        "scenario": "Order O7 has address {\"city\":\"Pune\"} and items [{\"sku\":\"A\",\"qty\":2},{\"sku\":\"B\",\"qty\":3}]. Find units per SKU while retaining the delivery city.",
-        "steps": ["Extract city from the address record.", "Expand the two list elements, then extract sku and qty."],
-        "result": "The result has two item rows, one distinct order and five units. An order-level delivery fee copied to both rows would be counted twice if you summed it here.",
-        "tables": [{"title": "After expansion", "columns": ["Order", "City", "SKU", "Quantity"], "rows": [["O7", "Pune", "A", "2"], ["O7", "Pune", "B", "3"]]}]
-      },
+      "example": {"scenario": "Order O7 has address {\"city\":\"Pune\"} and items [{\"sku\":\"A\",\"qty\":2},{\"sku\":\"B\",\"qty\":3}]. Find units per SKU while retaining the delivery city.", "steps": ["Extract city from the address record.", "Expand the two list elements, then extract sku and qty."], "result": "The result has two item rows, one distinct order and five units. An order-level delivery fee copied to both rows would be counted twice if you summed it here.", "tables": [{"title": "Nested input", "columns": ["Order", "Address", "Items"], "rows": [["O7", "city: Pune", "A x 2, B x 3"]]}, {"title": "After expansion", "columns": ["Order", "City", "SKU", "Quantity"], "rows": [["O7", "Pune", "A", "2"], ["O7", "Pune", "B", "3"]]}]},
       "diagram": {"title": "From one order to two item rows", "kind": "process", "caption": "Expanding the address adds a column. Expanding the two-item list changes the row count.", "edges": [["Order O7", "extract city", "One order row"], ["One order row", "expand items", "Two item rows"], ["Two item rows", "extract SKU and quantity", "A: 2, B: 3"]]},
-      "takeaway": "Decide what one row means before expanding a list. Check both the distinct parent count and the child total afterward."
+      "takeaway": "Decide what one row means before expanding a list. Check both the distinct parent count and the child total afterward.",
+      "glossary": {
+        "Record": "A collection of named fields belonging to one object. A list instead holds a sequence of elements."
+      },
+      "mistakes": [
+        "An order fee of 10 would sum to 20 after expansion. Aggregate fees at order level."
+      ],
+      "interview_questions": [
+        "How many orders would a row count report? Answer: Two. Count distinct order IDs to recover the one order."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Turn one nested order into a row per item.",
+        "inputs": "The braces hold a list of two items. Square brackets group fields in a record.",
+        "outputs": "O7 appears twice. Its two quantities add to five.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Source = #table({\"Order\",\"Address\",\"Items\"},\n        {{\"O7\",[city=\"Pune\"],{[sku=\"A\",qty=2],[sku=\"B\",qty=3]}}}),\n    Cities = Table.ExpandRecordColumn(Source, \"Address\",\n        {\"city\"}, {\"City\"}),\n    Lines = Table.ExpandListColumn(Cities, \"Items\"),\n    Items = Table.ExpandRecordColumn(Lines, \"Items\",\n        {\"sku\",\"qty\"}, {\"SKU\",\"Quantity\"})\nin\n    Items",
+        "walkthrough": [
+          "Source. The braces hold a list of two items. Square brackets group fields in a record.",
+          "Cities. Selecting city adds a scalar value without multiplying orders.",
+          "Lines. The list supplies two elements, so the order and city now repeat twice.",
+          "Items. Project the fields of each item into separate columns.",
+          "The in clause returns Items to the preview."
+        ],
+        "troubleshooting": "An order fee of 10 would sum to 20 after expansion. Aggregate fees at order level."
+      }
     }
   },
   {
@@ -43,27 +96,16 @@
     "title": "How Applied Steps execute",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/applied-steps", "asset": "media/applied-steps/applied-steps-delete-x.png", "filename": "applied-steps-delete-x.png", "required_alt": "applied steps list", "caption": "The Applied Steps list shows the transformations in execution order. The X beside the selected step removes that transformation."},
     "lesson": {
+      "paragraphs": ["The Applied Steps pane in Power Query shows how a query turns its source into the table you see. Selecting a step shows the result at that point. You can inspect the state of the data before a change without undoing later work or editing the original file.", "Each step gives a name to an expression written in M, the language behind the editor. A later expression can use that name as its input. For example, a filter that compares amounts with a threshold needs numbers. If the source supplies text, a conversion step has to supply the numeric values to the filter.", "This dependency explains why an error can appear several steps after the change that caused it. A renamed column may look fine in one preview, yet a later filter can still ask for its old name. Select the first failing step, examine the preceding result and check which names and types the expression expects."],
+      "implementation": "In Query Settings, select the conversion step and then the filter. Compare the Amount column in the two previews.",
+      "show_code": false,
+      "show_interface": true,
+      "figure_contains_example": true,
       "meaning": "A query is a recipe for turning a source into a table. Each Applied Step gives a name to an intermediate result.",
       "importance": "The filter keeps the 125 sale. An edit to the conversion step changes what the filter receives.",
       "mechanism": "Later expressions refer to earlier results by name. Removing a step can break a later reference even if the source file is intact.",
       "takeaway": "The filter keeps the 125 sale. An edit to the conversion step changes what the filter receives.",
-      "diagram": {
-        "title": "How Applied Steps execute",
-        "caption": "Later expressions refer to earlier results by name. Removing a step can break a later reference even if the source file is intact.",
-        "kind": "process",
-        "edges": [
-          [
-            "Source rows",
-            "change type",
-            "Numeric amounts"
-          ],
-          [
-            "Numeric amounts",
-            "filter above 100",
-            "Qualifying sales"
-          ]
-        ]
-      },
+      "diagram": {"kind": "process", "title": "From text to filtered amounts", "caption": "The filter receives numbers from the conversion step.", "edges": [["\"75\", \"125\"", "convert to numbers", "75 and 125"], ["75 and 125", "keep values above 100", "125"]]},
       "example": {
         "scenario": "Suppose a workbook stores Amount as text. Convert it to a number before testing which sales exceed 100.",
         "steps": [],
@@ -100,7 +142,31 @@
         "Identify the step supplying the input table.",
         "Preview the output of the transformation.",
         "Verify downstream steps can still find the columns they reference."
-      ]
+      ],
+      "glossary": {
+        "Step": "A named M expression. Other expressions can refer to its result."
+      },
+      "mistakes": [
+        "Filtering Source instead of Typed compares text to a number. Check the first argument of SelectRows."
+      ],
+      "interview_questions": [
+        "What if the threshold is 125? Answer: No rows survive a strict greater-than test."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Compare amounts numerically.",
+        "inputs": "Both amounts start as text, so a numeric comparison needs conversion.",
+        "outputs": "One row with Amount 125.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Source = #table({\"Amount\"}, {{\"75\"},{\"125\"}}),\n    Typed = Table.TransformColumnTypes(Source,\n        {{\"Amount\",type number}}),\n    Large = Table.SelectRows(Typed, each [Amount] > 100)\nin\n    Large",
+        "walkthrough": [
+          "Source. Both amounts start as text, so a numeric comparison needs conversion.",
+          "Typed. Conversion gives the filter numbers to compare.",
+          "Large. The expression after each is evaluated for each row. Only 125 exceeds 100.",
+          "The in clause returns Large to the preview."
+        ],
+        "troubleshooting": "Filtering Source instead of Typed compares text to a number. Check the first argument of SelectRows."
+      }
     },
     "coverage_cue": "applied steps?"
   },
@@ -159,6 +225,7 @@
     "title": "Calculate a conditional total in Excel",
     "figure": {"page": "https://support.microsoft.com/en-us/excel/sum-values-based-on-multiple-conditions", "asset": "media/xl-15-sumifs-data.jpg", "filename": "xl-15-sumifs-data.jpg", "caption": "Each worksheet row supplies both the condition fields and a number to include when its conditions match."},
     "lesson": {
+      "paragraphs": ["A sales register can answer two different questions about a region. How many sales took place there? How much money did those sales bring in? Both questions select the same rows. The calculation performed on those rows changes the answer.", "COUNTIF tests each cell in a range against a condition. Each match contributes one to the count, regardless of the size of the sale. SUMIFS tests conditions too, but each matching row contributes its amount instead. If you add another condition, such as a particular month, a row must meet both conditions to contribute.", "Excel pairs cells by their position in the selected ranges. Start the region range and the amount range on the same row. Shifting one range by a row can assign yesterday's amount to today's region even when both ranges contain the same number of cells."],
       "meaning": "A conditional aggregation includes only rows that pass a test. COUNTIF counts qualifying cells. SUMIFS adds values for rows meeting all its criteria.",
       "importance": "North appears twice, so COUNTIF gives 2. Its amounts are 30 and 45, so the conditional sum is 75.",
       "mechanism": "With Region in column A and Amount in column B, =SUMIFS(B2:B4,A2:A4,\"North\") adds amounts on the North rows. Leave the underlying order rows intact.",
@@ -203,39 +270,44 @@
     "title": "When data grows down or across",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/unpivot-column", "asset": "media/unpivot-column/unpivot-initial-table.png", "filename": "unpivot-initial-table.png", "caption": "Repeated period columns make a table wider. Unpivot can turn the period labels into values in one attribute column."},
     "lesson": {
+      "paragraphs": ["Imagine maintaining a sales report that receives another month's figures at every refresh. One layout puts a new month in a new column. The other keeps a Month column and a Sales column and adds new rows. Both layouts can show the same amounts, but they ask the report to handle change in different ways.", "Adding rows is vertical growth. The names and types of the columns stay fixed, so a calculation that sums Sales can include new periods without being rewritten. Adding columns is horizontal growth. A calculation that names each month's column separately may keep running while quietly leaving out the latest month.", "A wide layout can be useful for comparing a few periods side by side. For a report that needs to filter, group or chart changing periods, Power Query can unpivot the monthly columns. It takes each heading as a month value and pairs it with the amount underneath, while preserving identifiers such as store or product."],
+      "implementation": "Select the month headings and choose Transform > Unpivot Columns. Rename Attribute to Month and Value to Sales.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A new sale usually creates a row. A new attribute, such as currency, usually creates a column.",
       "importance": "The total is 200. A month filter can now select either period.",
       "mechanism": "Keep the meaning of one row stable. If January and February have the same fields, store Month as a value so the same calculation can handle both.",
       "takeaway": "The total is 200. A month filter can now select either period.",
-      "example": {
-        "scenario": "A shop records 80 in January and 120 in February. A two-column table can accept March without redesigning the report.",
-        "steps": [],
-        "result": "The total is 200. A month filter can now select either period.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Month",
-              "Sales"
-            ],
-            "rows": [
-              [
-                "January",
-                "80"
-              ],
-              [
-                "February",
-                "120"
-              ]
-            ]
-          }
-        ]
-      },
+      "example": {"scenario": "A shop records 80 in January and 120 in February. A two-column table can accept March without redesigning the report.", "steps": [], "result": "The total is 200. A month filter can now select either period.", "tables": [{"title": "Wide input", "columns": ["January", "February"], "rows": [["80", "120"]]}, {"title": "Worked example", "columns": ["Month", "Sales"], "rows": [["January", "80"], ["February", "120"]]}]},
       "steps": [
         "Decide what one record represents.",
         "Check whether the new data supplies additional records or new attributes.",
         "Choose append for like records or merge for keyed attributes."
-      ]
+      ],
+      "glossary": {
+        "Unpivot": "Move selected column names into values and their contents into a second column."
+      },
+      "mistakes": [
+        "Including a customer ID among the month columns turns the identifier into a fictitious sale."
+      ],
+      "interview_questions": [
+        "Will a March column appear automatically here? Answer: No. The selection explicitly names two columns. For dynamic months, unpivot all columns except the fixed identifiers."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Make months filterable as values.",
+        "inputs": "Each month is a column name, which makes adding a month a schema change.",
+        "outputs": "Two rows totaling 200.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Wide = #table({\"January\",\"February\"}, {{80,120}}),\n    Tall = Table.Unpivot(Wide, {\"January\",\"February\"},\n        \"Month\",\"Sales\")\nin\n    Tall",
+        "walkthrough": [
+          "Wide. Each month is a column name, which makes adding a month a schema change.",
+          "Tall. Each non-null cell becomes a row pairing its former heading with its amount.",
+          "The in clause returns Tall to the preview."
+        ],
+        "troubleshooting": "Including a customer ID among the month columns turns the identifier into a fictitious sale."
+      }
     },
     "coverage_cue": "horizontal growth|vertical growth"
   },
@@ -309,47 +381,44 @@
     "title": "Repetition versus duplicate records",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/working-with-duplicates", "asset": "media/working-with-duplicates/table-row-duplicates.png", "filename": "table-row-duplicates.png", "caption": "Before removing a row, decide which fields identify a repeated record and which identify a separate event."},
     "lesson": {
+      "paragraphs": ["An order number often appears several times because one customer can buy several products in a single order. Before removing a repeated value, decide what one row is supposed to describe. A row in an order summary represents a whole purchase. A row in an order line table represents one part of that purchase.", "Power Query compares the columns you select when removing duplicates. Selecting only the order number tells it to keep one row for each order, even when those rows represent different purchases within the order. Selecting both the order number and the line number preserves each distinct line. Together those fields form a composite key.", "Check the remaining columns before discarding anything. Two copies with identical values may come from overlapping imports. If the quantities or amounts differ, you may be looking at a correction. Find out which version is authoritative before choosing a record to keep."],
+      "implementation": "Select Order and Line together and use Remove Rows > Remove Duplicates only after checking that the repeated amounts agree.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A repeated value is often expected. A duplicate repeats a record at the level of detail the table promises.",
       "importance": "The final row repeats line 2. Removing duplicates on Order alone would also erase a legitimate sale.",
       "mechanism": "Decide what one row represents first. For an order-line table, the same order number can occur on several different lines.",
       "takeaway": "The final row repeats line 2. Removing duplicates on Order alone would also erase a legitimate sale.",
-      "example": {
-        "scenario": "If one row means one order line, inspect Order and Line together.",
-        "steps": [],
-        "result": "The final row repeats line 2. Removing duplicates on Order alone would also erase a legitimate sale.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Order",
-              "Line",
-              "Amount"
-            ],
-            "rows": [
-              [
-                "501",
-                "1",
-                "30"
-              ],
-              [
-                "501",
-                "2",
-                "45"
-              ],
-              [
-                "501",
-                "2",
-                "45"
-              ]
-            ]
-          }
-        ]
-      },
+      "example": {"scenario": "If one row means one order line, inspect Order and Line together.", "steps": [], "result": "The final row repeats line 2. Removing duplicates on Order alone would also erase a legitimate sale.", "tables": [{"title": "Worked example", "columns": ["Order", "Line", "Amount"], "rows": [["501", "1", "30"], ["501", "2", "45"], ["501", "2", "45"]]}, {"title": "Distinct lines", "columns": ["Order", "Line", "Amount"], "rows": [["501", "1", "30"], ["501", "2", "45"]]}], "operation_check": {"operation": "distinct", "inputs": [0], "output": 1, "column": "Order", "value": ""}},
       "steps": [
         "Define which fields identify one business event.",
         "Group or count records using that identity.",
         "Inspect repeated records before removing any rows."
-      ]
+      ],
+      "glossary": {
+        "Composite key": "A combination of fields that together identify a record."
+      },
+      "mistakes": [
+        "Conflicting amounts under one key need investigation. Distinct does not guarantee which version survives."
+      ],
+      "interview_questions": [
+        "What is the cost of leaving the exact copy? Answer: The total rises to 120, overstating sales by 45."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Keep distinct order lines.",
+        "inputs": "Two copies of line 2 agree in every field.",
+        "outputs": "Two lines totaling 75.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Lines = #table({\"Order\",\"Line\",\"Amount\"},\n        {{501,1,30},{501,2,45},{501,2,45}}),\n    Unique = Table.Distinct(Lines, {\"Order\",\"Line\"})\nin\n    Unique",
+        "walkthrough": [
+          "Lines. Two copies of line 2 agree in every field.",
+          "Unique. Only rows sharing both key fields compete for the same place.",
+          "The in clause returns Unique to the preview."
+        ],
+        "troubleshooting": "Conflicting amounts under one key need investigation. Distinct does not guarantee which version survives."
+      }
     }
   },
   {
@@ -405,6 +474,7 @@
     "title": "Normalization and denormalization",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationship-view", "asset": "media/desktop-relationship-view/model-view-03.png", "filename": "model-view-03.png", "caption": "Model view makes separate tables and their relationships visible. Check the keys after separating descriptive fields."},
     "lesson": {
+      "paragraphs": ["Think of a school where a student can take several courses. If every enrollment stores a copy of the student's name, a spelling correction must reach every copy. Missing one leaves conflicting names for the same person.", "Normalization separates facts according to what they describe. A student record holds the name, a course record holds the course title, and an enrollment connects the two identifiers. A change to the student's name now happens in one place. Each enrollment still points to that student.", "Denormalization deliberately brings selected facts together to simplify reading. A class list can show the student's name beside each course. A view can generate that list on demand. If you store a separate copy for reporting, decide when to refresh it so that corrections reach readers."],
       "meaning": "Normalization places facts about different entities in related tables. Denormalization combines selected facts for a particular reading or reporting task.",
       "importance": "A reporting view may repeat the name twice. That repetition represents two enrollments.",
       "mechanism": "An enrollment table records which student takes which course. Joining the three tables produces a readable class list without changing the underlying relationships.",
@@ -472,6 +542,11 @@
     "title": "How schema affects a combination",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/append-queries", "asset": "media/append-queries/append-queries-sample-two-tables-output.png", "filename": "append-queries-sample-two-tables-output.png", "caption": "Inspect the appended columns. A field missing from one input produces nulls for those rows."},
     "lesson": {
+      "paragraphs": ["Two branches can send spreadsheets that look almost identical and still produce surprising results when combined. The structure of a table, including its column names and data types, is called its schema. Consistent structure lets a report interpret records from different sources in the same way.", "When you append tables, Power Query matches columns by name. It can line up columns even when they appear in different positions. But it has no way to know that two different headings describe the same amount. It preserves both headings and inserts null wherever an input lacks one of them.", "A total calculated from just one of those columns then ignores part of the business. Compare the definitions first. If both branches use the same currency, units and treatment of tax, standardize the names and types before combining. If one field represents gross sales and the other represents net sales, keep the distinction visible."],
+      "implementation": "Rename Revenue to Sales in the February query, assign matching types and repeat the append.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "A schema describes fields and their types. Columns that look alike can still measure different things.",
       "importance": "Rename Revenue to Sales first if both genuinely mean the same thing. A missing value is different from a sale of zero.",
       "mechanism": "Before appending, align column names, types, units and meaning. Power Query matches headers by name. A field missing from one input produces a null in those rows.",
@@ -479,38 +554,37 @@
       "exercises": [
         "Rename Revenue to Sales, append the two rows again, and predict the new column count."
       ],
-      "example": {
-        "scenario": "January names its amount Sales. February calls the same measure Revenue. Appending without a rename creates two amount columns.",
-        "steps": [],
-        "result": "Rename Revenue to Sales first if both genuinely mean the same thing. A missing value is different from a sale of zero.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Month",
-              "Sales",
-              "Revenue"
-            ],
-            "rows": [
-              [
-                "January",
-                "80",
-                "null"
-              ],
-              [
-                "February",
-                "null",
-                "120"
-              ]
-            ]
-          }
-        ]
-      },
+      "example": {"scenario": "January names its amount Sales. February calls the same measure Revenue. Appending without a rename creates two amount columns.", "steps": [], "result": "Rename Revenue to Sales first if both genuinely mean the same thing. A missing value is different from a sale of zero.", "tables": [{"title": "Worked example", "columns": ["Month", "Sales", "Revenue"], "rows": [["January", "80", "null"], ["February", "null", "120"]]}, {"title": "After alignment", "columns": ["Month", "Sales"], "rows": [["January", "80"], ["February", "120"]]}]},
       "steps": [
         "Inspect column names and types in each input.",
         "Align corresponding fields and normalize key types.",
         "Preview the result and investigate missing or mismatched values."
-      ]
+      ],
+      "glossary": {
+        "Schema": "The names and types of the fields a table exposes."
+      },
+      "mistakes": [
+        "A name match cannot convert dollars to cents. Standardize units first."
+      ],
+      "interview_questions": [
+        "What does summing Sales before alignment miss? Answer: February contributes null to Sales, so the total misses 120."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Align equivalent sales fields before appending.",
+        "inputs": "January defines the target amount heading.",
+        "outputs": "Sales contains 80 and 120.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Jan = #table({\"Month\",\"Sales\"}, {{\"January\",80}}),\n    Feb = #table({\"Month\",\"Revenue\"}, {{\"February\",120}}),\n    Aligned = Table.RenameColumns(Feb, {{\"Revenue\",\"Sales\"}}),\n    History = Table.Combine({Jan,Aligned})\nin\n    History",
+        "walkthrough": [
+          "Jan. January defines the target amount heading.",
+          "Feb. February uses another name for the same measure.",
+          "Aligned. Rename only after confirming currency, tax treatment and units agree.",
+          "History. Both amounts now belong to one column.",
+          "The in clause returns History to the preview."
+        ],
+        "troubleshooting": "A name match cannot convert dollars to cents. Standardize units first."
+      }
     }
   },
   {
@@ -518,65 +592,47 @@
     "figure": {"slug": "append-queries", "filename": "append-queries-sample-two-tables-window.png", "caption": "Select the tables to stack in the Append dialog."},
     "title": "Append monthly tables into one sales history",
     "lesson": {
+      "paragraphs": ["Monthly order files usually describe the same kind of event at different times. Append brings those events into one history by stacking their rows. Each order keeps its own identity, and you can use a single calculation to compare periods or report a running total.", "Power Query builds an output column for every distinct input heading. Each row contributes values to the matching columns. A field that is absent from one file becomes null for its rows. There is no search for a matching order in another file. That search is what a merge does when you want to attach extra information to an existing record.", "Append also preserves every repeated row. A monthly file and a year-to-date file can overlap even if their names differ. Check the date ranges and reconcile both the row count and the sales total. Keeping a source month or filename on each record makes unexpected differences much easier to trace."],
+      "implementation": "Choose Home > Append Queries as New, select the two monthly queries and confirm. This creates a separate history query while leaving the inputs available.",
+      "show_code": false,
+      "show_interface": true,
+      "figure_contains_example": false,
       "subtopics": ["Append Queries adds the step to the current query. Append Queries as New creates a combined query while retaining the separate inputs."],
       "meaning": "Append stacks records. Use it when two tables describe the same kind of event and you want a longer history.",
       "importance": "The output has three rows and sales of 190. Append keeps all input rows, including any accidental repeats.",
       "mechanism": "In Power Query choose Home → Append Queries as New, select the monthly tables, then verify headers and row counts. The M operation is Table.Combine({January, February}).",
       "takeaway": "The output has three rows and sales of 190. Append keeps all input rows, including any accidental repeats.",
-      "diagram": {
-        "title": "Append monthly tables into one sales history",
-        "caption": "In Power Query choose Home → Append Queries as New, select the monthly tables, then verify headers and row counts. The M operation is Table.Combine({January, February}).",
-        "kind": "process",
-        "edges": [
-          [
-            "January orders",
-            "append into",
-            "Sales history"
-          ],
-          [
-            "February orders",
-            "append into",
-            "Sales history"
-          ]
-        ]
-      },
-      "example": {
-        "scenario": "January contains two orders worth 40 and 60. February contains one worth 90. Include Month on each input before appending.",
-        "steps": [],
-        "result": "The output has three rows and sales of 190. Append keeps all input rows, including any accidental repeats.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Month",
-              "Order",
-              "Sales"
-            ],
-            "rows": [
-              [
-                "January",
-                "A01",
-                "40"
-              ],
-              [
-                "January",
-                "A02",
-                "60"
-              ],
-              [
-                "February",
-                "B01",
-                "90"
-              ]
-            ]
-          }
-        ]
-      },
+      "diagram": {"kind": "process", "title": "Two months feed one table", "caption": "Both files contribute their original records.", "edges": [["January: A01, A02", "40 + 60", "3 orders, 190 total"], ["February: B01", "90", "3 orders, 190 total"]]},
+      "example": {"scenario": "January contains two orders worth 40 and 60. February contains one worth 90. Include Month on each input before appending.", "steps": [], "result": "The output has three rows and sales of 190. Append keeps all input rows, including any accidental repeats.", "tables": [{"title": "January", "columns": ["Month", "Order", "Sales"], "rows": [["January", "A01", "40"], ["January", "A02", "60"]]}, {"title": "February", "columns": ["Month", "Order", "Sales"], "rows": [["February", "B01", "90"]]}, {"title": "Worked example", "columns": ["Month", "Order", "Sales"], "rows": [["January", "A01", "40"], ["January", "A02", "60"], ["February", "B01", "90"]]}], "operation_check": {"operation": "append", "inputs": [0, 1], "output": 2}},
       "steps": [
         "Check what one row represents in each source.",
         "Align the columns by name, then append the input tables.",
         "Reconcile the result with the sum of the input row counts."
-      ]
+      ],
+      "glossary": {
+        "Append": "Stack the rows from several tables, aligning their fields by name."
+      },
+      "mistakes": [
+        "Appending a year-to-date extract to January can count January twice. Restrict inputs to nonoverlapping periods."
+      ],
+      "interview_questions": [
+        "What happens if Feb is supplied twice? Answer: Four rows total 280 because B01 appears twice."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Reconcile monthly orders.",
+        "inputs": "January contributes two orders totaling 100.",
+        "outputs": "Three orders totaling 190.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Jan = #table({\"Month\",\"Order\",\"Sales\"},\n        {{\"January\",\"A01\",40},{\"January\",\"A02\",60}}),\n    Feb = #table({\"Month\",\"Order\",\"Sales\"},\n        {{\"February\",\"B01\",90}}),\n    History = Table.Combine({Jan,Feb})\nin\n    History",
+        "walkthrough": [
+          "Jan. January contributes two orders totaling 100.",
+          "Feb. February contributes one more order worth 90.",
+          "History. The list supplies both tables once. No matching order key is required.",
+          "The in clause returns History to the preview."
+        ],
+        "troubleshooting": "Appending a year-to-date extract to January can count January twice. Restrict inputs to nonoverlapping periods."
+      }
     },
     "coverage_cue": "\\bappend(?:ing|ed)?\\b"
   },
@@ -634,6 +690,7 @@
     "title": "Trace query dependencies before deleting a source",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-bi/guidance/power-query-referenced-queries", "asset": "media/power-query-referenced-queries/query-dependencies-web-service.png", "filename": "query-dependencies-web-service.png", "caption": "Follow each outgoing dependency before changing or deleting an upstream query."},
     "lesson": {
+      "paragraphs": ["A query can use the result of another query just as a spreadsheet formula can refer to another cell. A report might display only the final table, while several intermediate queries supply the rows or columns it needs.", "Deleting an intermediate query removes the object that a later expression names. The expression still asks for its input, so refresh can fail. Removing a column has a similar effect if a later step tries to read it. A previously loaded report may continue to display old results until refresh exposes the problem.", "If the intermediate result is unnecessary in the report, consider disabling its load while keeping the query available to other queries. If you really need to remove it, redirect each dependent expression first."],
       "meaning": "A query can reference the result of another query. The final table can depend on inputs that never appear in the report.",
       "importance": "Check the dependency graph and preview the final query before applying changes.",
       "mechanism": "Open View → Query Dependencies in the Power Query editor. Follow each source into the combined query before renaming, deleting or changing its schema.",
@@ -692,6 +749,7 @@
     "title": "Combine recurring files from a folder",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/combine-files-overview", "asset": "media/combine-files-overview/combine-files-overview-file-system-view.png", "filename": "combine-files-overview-file-system-view.png", "caption": "The folder listing is the starting point. Filter the input files before applying a shared transformation."},
     "lesson": {
+      "paragraphs": ["A folder connection lets you build a history from files that arrive on a regular schedule. Each refresh lists the available files again. That makes it possible to pick up a new period without creating another query for it.", "Power Query uses a sample file to define the steps that turn a file into a table. It applies those steps separately to each selected file and stacks the resulting rows. Promoting headers inside that transformation prevents the heading from each later file appearing as a transaction.", "The sample represents an assumption about the other files. An extra title row or a renamed field can break that assumption. Keep the source filename while testing so you can trace a suspicious total back to a specific file."],
       "meaning": "A folder connection discovers files at refresh time. A reusable transformation converts each selected file to the same row structure.",
       "importance": "The combined table contains six orders. Adding a fourth compatible file contributes its rows on the next refresh.",
       "mechanism": "Choose Get Data → Folder, filter the file list, then Combine & Transform. Inspect the sample transformation and verify that the next file satisfies its assumptions.",
@@ -1099,6 +1157,7 @@
     "title": "Translate a Power Query merge into SQL",
     "figure": {"page": "https://learn.microsoft.com/en-us/power-query/query-folding-basics", "asset": "media/query-folding-basics/diagram-2.png", "filename": "diagram-2.png", "caption": "When the connector can translate a transformation, some work can run at the source. Verify the actual query plan before assuming a merge folds."},
     "lesson": {
+      "paragraphs": ["A sale may contain a product identifier while its readable name lives in a separate product list. Power Query calls the operation that connects these rows a merge. SQL calls it a join. The matching condition tells both tools which records belong together.", "A left outer join keeps every sale. Power Query initially puts the matching product records inside a table in each sales row. Expanding that table exposes the selected fields. In SQL, the ON clause defines the match and the SELECT list names the fields to return.", "A missing match and several matches have different consequences. A missing name can signal a missing lookup record, while multiple matches can repeat a sale and inflate a later total. Check whether the lookup key is unique before relying on the sum."],
       "meaning": "Power Query calls the operation a merge. In SQL the corresponding operation is a join. Both use a matching condition and a rule for keeping rows.",
       "importance": "An unknown product produces a null name in either output. Compare counts after expansion to detect multiple lookup matches.",
       "mechanism": "Power Query shows matched records as nested tables until you expand them. SQL projects the selected result columns directly.",
@@ -1287,6 +1346,7 @@
     "cue": "column profil|data quality|column quality",
     "coverage_cue": "column profil|data quality|column quality",
     "lesson": {
+      "paragraphs": ["Column profiling examines the contents of a column and counts values that are valid, empty or errors at the current step. Those categories answer different questions. A missing entry may be optional, while an error can mean that a supplied value could not be converted.", "The profile describes only the rows it examined. A preview based on the beginning of a file might show every date as valid because later rows use a different date convention. Changing the scope to the entire dataset brings those rows into the count.", "Inspect the original text alongside the conversion error before replacing anything. A regional format mismatch may affect many otherwise valid dates. Correcting the conversion can recover those values, whereas replacing every error with null would discard them."],
       "meaning": "Column profiling counts valid, empty and erroneous values within the rows examined.",
       "mechanism": "The preview can profile only an initial sample. A type error beyond that sample can appear when the entire dataset is evaluated.",
       "importance": "An empty field and a failed conversion have different meanings.",
@@ -1427,6 +1487,11 @@
     "cue": "\\bsorting\\b|\\bsort the rows\\b",
     "coverage_cue": "\\bsorting\\b|\\bsort the rows\\b",
     "lesson": {
+      "paragraphs": ["Sorting puts records in an order that answers a question. For example, a team reviewing large orders first might sort by amount from highest to lowest. That rule establishes a priority, but it leaves an unanswered question whenever two orders have the same amount.", "A tie-breaker is a second rule that applies only within a tie. Power Query compares the amounts first. When they are equal, it compares the next field, such as an order identifier in ascending order. A smaller identifier cannot move a low-value order above a higher-value one because the first comparison has already decided their positions.", "The distinction matters when you keep only the first few rows or assign a rank. If equal records straddle the cutoff, the chosen record can vary between refreshes without a final unique key. Choose a secondary field that reflects the business rule, then include a unique identifier if ties remain."],
+      "implementation": "Sort Amount descending, then add ID ascending as the second sort key. Check the priority numbers on the headers.",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "Sorting orders records by one or more chosen values.",
       "mechanism": "The first key determines the main order. A second key resolves equal first-key values. Sorting a large dataset can require substantial work if the source cannot perform the sort.",
       "importance": "A later operation may change row order. Apply ordering where the consumer requires it.",
@@ -1436,36 +1501,11 @@
         "Add a stable second key for ties.",
         "Verify the first records after applying the sort."
       ],
-      "mistakes": [
-        "A later operation may change row order. Apply ordering where the consumer requires it."
-      ],
+      "mistakes": ["A later operation may change row order. Apply ordering where the consumer requires it.", "If both keys tie, add a unique line number before taking the first row."],
       "exercises": [
         "Predict the order if C changes to amount 35."
       ],
-      "example": {
-        "scenario": "Orders B and A both have amount 30. C has amount 12.",
-        "steps": [
-          "Choose the field that defines priority.",
-          "Add a stable second key for ties.",
-          "Verify the first records after applying the sort."
-        ],
-        "result": "A precedes B because the amounts tie and A sorts first.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Sort keys",
-              "Order returned"
-            ],
-            "rows": [
-              [
-                "Amount descending, ID ascending",
-                "A, B, C"
-              ]
-            ]
-          }
-        ]
-      },
+      "example": {"scenario": "Orders B and A both have amount 30. C has amount 12.", "steps": ["Choose the field that defines priority.", "Add a stable second key for ties.", "Verify the first records after applying the sort."], "result": "A precedes B because the amounts tie and A sorts first.", "tables": [{"title": "Arrival order", "columns": ["ID", "Amount"], "rows": [["B", "30"], ["A", "30"], ["C", "12"]]}, {"title": "Worked example", "columns": ["Sort keys", "Order returned"], "rows": [["Amount descending, ID ascending", "A, B, C"]]}, {"title": "Ranked orders", "columns": ["ID", "Amount"], "rows": [["A", "30"], ["B", "30"], ["C", "12"]]}], "operation_check": {"operation": "sort_desc_then_asc", "inputs": [0], "output": 2, "column": "Amount", "value": "ID"}},
       "diagram": {
         "kind": "process",
         "title": "Sort rows with a tie-breaker",
@@ -1482,6 +1522,26 @@
             "Read ordered rows"
           ]
         ]
+      },
+      "glossary": {
+        "Tie-breaker": "A second sort key used only when the primary values match."
+      },
+      "interview_questions": [
+        "What if C changes to 31? Answer: C leads, followed by A then B."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Make priority reproducible.",
+        "inputs": "B and A share the highest amount.",
+        "outputs": "A, B, C with amounts 30, 30, 12.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Orders = #table({\"ID\",\"Amount\"},\n        {{\"B\",30},{\"A\",30},{\"C\",12}}),\n    Ranked = Table.Sort(Orders, {{\"Amount\",Order.Descending},\n        {\"ID\",Order.Ascending}})\nin\n    Ranked",
+        "walkthrough": [
+          "Orders. B and A share the highest amount.",
+          "Ranked. Amount decides which group comes first. ID orders the tied pair within that group.",
+          "The in clause returns Ranked to the preview."
+        ],
+        "troubleshooting": "If both keys tie, add a unique line number before taking the first row."
       }
     }
   },
@@ -1563,6 +1623,11 @@
     "cue": "\\bgroup by\\b|\\bgrouping column",
     "coverage_cue": "\\bgroup by\\b|\\bgrouping column",
     "lesson": {
+      "paragraphs": ["A sales table usually has one row for each transaction. A regional manager needs a different view of the same activity. To compare regions, the manager needs one result for each region regardless of how many transactions it recorded. Group By changes what a row represents so that the table answers that question directly.", "The column you group on is called the key. Power Query collects rows with equal keys and evaluates a calculation separately for each collection. This calculation is called an aggregation. Sum adds the amounts within the group, Count Rows measures how many transactions it contains, and Average divides the total of the numeric values by their count.", "Adding a second key changes the question. Grouping by region and product gives one row for every region and product combination that occurs in the data. If you still need to inspect individual transactions, keep the detail query available. A regional sum alone cannot tell you which transactions produced it."],
+      "implementation": "Select Region, choose Group By and name the new column Total sales. Choose Sum as the operation and Amount as the column.",
+      "show_code": false,
+      "show_interface": true,
+      "figure_contains_example": true,
       "subtopics": ["Grouping daily transactions by year removes daily detail. Preserve the detail query if both grains are required. Reconcile the total across groups before using the summary."],
       "meaning": "Grouping combines rows that have the same key values and calculates a result for each group.",
       "mechanism": "An aggregate consumes the member rows in each group. Adding another grouping column changes which rows count as members and can change the number of output rows.",
@@ -1573,59 +1638,31 @@
         "Choose the numeric measure and its aggregate.",
         "Reconcile grouped totals to the original total."
       ],
-      "mistakes": [
-        "Grouping by order ID as well as region would produce a finer-grained result."
-      ],
+      "mistakes": ["Grouping by order ID as well as region would produce a finer-grained result.", "Grouping by Amount as well as Region splits East. Use only the fields defining one desired row."],
       "exercises": [
         "Calculate the mean for each region and explain why the two means cannot simply be added."
       ],
-      "example": {
-        "scenario": "East has sales of 8 and 12. West has a sale of 5.",
-        "steps": [
-          "Select the fields defining one output row.",
-          "Choose the numeric measure and its aggregate.",
-          "Reconcile grouped totals to the original total."
-        ],
-        "result": "Three sales produce two region rows, and the totals reconcile to 25.",
-        "tables": [
-          {
-            "title": "Worked example",
-            "columns": [
-              "Region",
-              "Members",
-              "Sum"
-            ],
-            "rows": [
-              [
-                "East",
-                "8, 12",
-                "20"
-              ],
-              [
-                "West",
-                "5",
-                "5"
-              ]
-            ]
-          }
-        ]
+      "example": {"scenario": "East has sales of 8 and 12. West has a sale of 5.", "steps": ["Select the fields defining one output row.", "Choose the numeric measure and its aggregate.", "Reconcile grouped totals to the original total."], "result": "Three sales produce two region rows, and the totals reconcile to 25.", "tables": [{"title": "Individual sales", "columns": ["Region", "Amount"], "rows": [["East", "8"], ["East", "12"], ["West", "5"]]}, {"title": "Worked example", "columns": ["Region", "Members", "Sum"], "rows": [["East", "8, 12", "20"], ["West", "5", "5"]]}], "operation_check": {"operation": "group_sum", "inputs": [0], "output": 1, "column": "Region", "value": "Amount"}},
+      "diagram": {"kind": "process", "title": "From transactions to regions", "caption": "Each sale contributes to exactly one regional total.", "edges": [["East: 8 and 12", "add within East", "East: 20"], ["West: 5", "one sale", "West: 5"], ["East: 20", "reconcile", "Total: 25"], ["West: 5", "reconcile", "Total: 25"]]},
+      "glossary": {
+        "Aggregation": "A rule that reduces many observations to a summary value."
       },
-      "diagram": {
-        "kind": "process",
-        "title": "Group rows and compute an aggregate",
-        "caption": "An aggregate consumes the member rows in each group. Adding another grouping column changes which rows count as members and can change the number of output rows.",
-        "edges": [
-          [
-            "Assign group keys",
-            "then",
-            "Collect members"
-          ],
-          [
-            "Collect members",
-            "then",
-            "Calculate total"
-          ]
-        ]
+      "interview_questions": [
+        "What happens if the first East sale doubles? Answer: East rises to 28. West stays at 5 and the combined total becomes 33."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Reconcile regional totals.",
+        "inputs": "Two East records and one West record define the groups.",
+        "outputs": "East totals 20 and West totals 5. Group order can vary.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Sales = #table({\"Region\",\"Amount\"},\n        {{\"East\",8},{\"East\",12},{\"West\",5}}),\n    Totals = Table.Group(Sales, {\"Region\"},\n        {{\"Sum\", each List.Sum([Amount]), type number}})\nin\n    Totals",
+        "walkthrough": [
+          "Sales. Two East records and one West record define the groups.",
+          "Totals. Inside each group, Amount is a list. East supplies 8 and 12, while West supplies only 5.",
+          "The in clause returns Totals to the preview."
+        ],
+        "troubleshooting": "Grouping by Amount as well as Region splits East. Use only the fields defining one desired row."
       }
     }
   },
@@ -1913,6 +1950,11 @@
     "cue": "query folding|lightweight transformations|power query function name|m code generated",
     "coverage_cue": "query folding|lightweight transformations|power query function name|m code generated",
     "lesson": {
+      "paragraphs": ["An M function is a named operation that accepts inputs and returns a value. In Power Query, one function can return a smaller table that becomes the input to another. This describes the result you want, but it does not always tell you where the work happens.", "When a database connector can translate a transformation into the source's query language, the database can do that work before sending the result back. This is called query folding. A filter can reduce the number of records transferred, and selecting columns can reduce how much information travels with each record.", "A query can fold only in part. For example, the database might apply a filter while Power Query handles a later custom calculation locally. The same result can therefore have very different refresh costs. Check the native query or query diagnostics where the connector supports them. A small preview alone tells you little about the work performed at refresh."],
+      "implementation": "The following M query runs in a blank query in Power Query Editor. Its small in-memory table demonstrates the result. To investigate folding, replace the first step with a connection to a supported database.",
+      "show_code": true,
+      "show_interface": false,
+      "figure_contains_example": false,
       "meaning": "An M function call names an operation and passes arguments in parentheses. The selected step's formula shows which earlier table it consumes. Query folding delegates supported work to the data source.",
       "mechanism": "Table.SelectRows(Orders, each [Spend] > 50) takes a table and a row predicate. Table.SelectColumns then projects the required fields. Each function returns a value for the next named step. A connector may translate supported steps into a native query; the ability to fold depends on the source and the operations.",
       "importance": "Filtering and selecting columns early can reduce the volume of data processed later.",
@@ -1922,60 +1964,32 @@
         "Read the function and its arguments",
         "Verify the result and folding"
       ],
-      "mistakes": [
-        "A step's position alone does not guarantee a speedup or folding. Inspect the query plan or native query when available and measure refresh time."
-      ],
+      "mistakes": ["A step's position alone does not guarantee a speedup or folding. Inspect the query plan or native query when available and measure refresh time.", "A disabled View Native Query command alone is inconclusive. Check connector support and source tracing."],
       "exercises": [
         "How many rows survive if the threshold is changed to 90?"
       ],
-      "example": {
-        "scenario": "Orders has Customer, Postcode, Phone and Spend. The report needs only Customer and Spend for rows with Spend above 50. Two customers spent 35 and 80.",
-        "steps": [],
-        "result": "Filtering Spend > 50 keeps the customer who spent 80. Selecting the two necessary columns leaves one row and two columns. A supporting database may execute these operations upstream; a local workbook generally requires local processing.",
-        "tables": [
-          {
-            "title": "Check the output",
-            "columns": [
-              "Operation",
-              "Rows",
-              "Retained data"
-            ],
-            "rows": [
-              [
-                "Source",
-                "2",
-                "4 columns"
-              ],
-              [
-                "Filter Spend > 50",
-                "1",
-                "customer who spent 80"
-              ],
-              [
-                "Select Customer and Spend",
-                "1",
-                "2 columns"
-              ]
-            ]
-          }
-        ]
+      "example": {"scenario": "Orders has Customer, Postcode, Phone and Spend. The report needs only Customer and Spend for rows with Spend above 50. Two customers spent 35 and 80.", "steps": [], "result": "Filtering Spend > 50 keeps the customer who spent 80. Selecting the two necessary columns leaves one row and two columns. A supporting database may execute these operations upstream; a local workbook generally requires local processing.", "tables": [{"title": "Check the output", "columns": ["Operation", "Rows", "Retained data"], "rows": [["Source", "2", "4 columns"], ["Filter Spend > 50", "1", "customer who spent 80"], ["Select Customer and Spend", "1", "2 columns"]]}, {"title": "Projected values", "columns": ["Customer", "Spend"], "rows": [["B", "80"]]}]},
+      "diagram": {"kind": "process", "title": "Two ways to execute the same filter", "caption": "The database path depends on connector support.", "edges": [["Orders: 2 rows", "source filters Spend > 50", "1 row transferred"], ["Orders: 2 rows", "local filtering", "2 rows transferred"], ["1 row transferred", "select fields", "B: 80"], ["2 rows transferred", "filter and select", "B: 80"]]},
+      "glossary": {
+        "Query folding": "Translation of supported transformations into operations that a source can execute."
       },
-      "diagram": {
-        "kind": "process",
-        "title": "Read an M function call and check query folding",
-        "caption": "A table expression returns a new table at each step.",
-        "edges": [
-          [
-            "Read Orders",
-            "filter on Spend",
-            "Qualifying rows"
-          ],
-          [
-            "Qualifying rows",
-            "project Customer and Spend",
-            "Report table"
-          ]
-        ]
+      "interview_questions": [
+        "Does this result prove the filter ran on a server? Answer: No. Repeat against a supported database and inspect the native query or diagnostics."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Separate the logical result from the execution location.",
+        "inputs": "This literal table runs locally. It lets you predict the result without a database.",
+        "outputs": "Only customer B and Spend 80 remain.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Orders = #table({\"Customer\",\"Postcode\",\"Phone\",\"Spend\"},\n        {{\"A\",\"01\",\"123\",35},{\"B\",\"02\",\"456\",80}}),\n    Eligible = Table.SelectRows(Orders, each [Spend] > 50),\n    Needed = Table.SelectColumns(Eligible, {\"Customer\",\"Spend\"})\nin\n    Needed",
+        "walkthrough": [
+          "Orders. This literal table runs locally. It lets you predict the result without a database.",
+          "Eligible. Customer A fails the predicate. B passes because 80 exceeds 50.",
+          "Needed. Projection drops the two contact fields. A database connector may translate both steps into one native query.",
+          "The in clause returns Needed to the preview."
+        ],
+        "troubleshooting": "A disabled View Native Query command alone is inconclusive. Check connector support and source tracing."
       }
     }
   },
@@ -1985,6 +1999,11 @@
     "coverage_cue": "scan(?:ning)? the entire table|reverse the rows|(?:sort|revers\\w*).{0,35}entire table|entire table.{0,45}(?:sort|revers)",
     "cross_domain": true,
     "lesson": {
+      "paragraphs": ["Suppose a sensor keeps sending readings. If you need to display each reading as text, you can convert the first value as soon as it arrives. Nothing in a later reading will change that conversion. An operation that can produce results as it consumes its input is called a streaming operation.", "Now suppose the first value you display must be the smallest in the entire batch. An unseen reading might be smaller than everything received so far. With an unordered source, a full sort has to account for the entire batch before it can safely return the first value. This waiting behavior makes the sort a blocking operation.", "The difference matters during refresh. Filtering unwanted records early can reduce the amount of data a later sort must handle. Only move the filter when it preserves the intended answer. Selecting the ten highest readings overall and then filtering by sensor answers a different question from selecting the highest ten for one sensor."],
+      "implementation": "",
+      "show_code": false,
+      "show_interface": false,
+      "figure_contains_example": true,
       "meaning": "Some transformations can emit a result after reading one row. A global sort generally needs information about the entire input before it can emit the first sorted row.",
       "mechanism": "A type conversion can parse each incoming value independently. Sorting an unordered source must account for later rows that could precede earlier ones. Reversing an incoming sequence likewise requires its end before its first output.",
       "importance": "Ordering a large intermediate result can increase memory use and delay the preview. Check whether the data source can supply the required order or perform the transformation through query folding.",
@@ -2030,22 +2049,32 @@
         "result": "Sorting yields 9, 17, 22. Reversing yields 9, 22, 17. The same first result does not imply the same operation."
       },
       "takeaway": "Use a global ordering operation when the output actually depends on that order.",
-      "diagram": {
-        "kind": "process",
-        "title": "Streaming and blocking table operations",
-        "caption": "Check what must be known before the first result can be produced.",
-        "edges": [
-          [
-            "Identify the required ordering",
-            "then",
-            "Reduce rows and columns safely"
-          ],
-          [
-            "Reduce rows and columns safely",
-            "then",
-            "Check ordering and output"
-          ]
-        ]
+      "diagram": {"kind": "process", "title": "When can the first result appear?", "caption": "The smallest reading arrives last.", "edges": [["17 arrives", "convert immediately", "Text: 17"], ["17 arrives", "wait for 22 and 9", "All readings known"], ["All readings known", "sort ascending", "9, 17, 22"]]},
+      "glossary": {
+        "Blocking operation": "An operation that must collect enough input before emitting output, sometimes the entire input."
+      },
+      "mistakes": [
+        "Preview timing alone cannot prove streaming. Caching and source execution can change observed behavior."
+      ],
+      "interview_questions": [
+        "Append 25. Which first outputs change? Answer: Only the reverse begins with 25. The minimum stays 9 and the first conversion still produces 17."
+      ],
+      "code": {
+        "language": "Power Query M",
+        "purpose": "Compare three ways to consume the same readings.",
+        "inputs": "The smallest reading arrives last.",
+        "outputs": "Text preserves arrival order. Sorted gives 9, 17, 22 and Backwards gives 9, 22, 17.",
+        "dependencies": "In Power Query Editor, create a blank query. Open Advanced Editor, replace the contents with this expression and select Done.",
+        "snippet": "let\n    Values = {17,22,9},\n    TextValues = List.Transform(Values, each Text.From(_)),\n    Sorted = List.Sort(Values),\n    Backwards = List.Reverse(Values),\n    Results = {TextValues,Sorted,Backwards}\nin\n    Results",
+        "walkthrough": [
+          "Values. The smallest reading arrives last.",
+          "TextValues. Each element can be converted as it arrives. The underscore represents the current number.",
+          "Sorted. A later value could still be smaller, so the minimum depends on every reading.",
+          "Backwards. The final reading becomes the first regardless of its size.",
+          "Results. Select each nested list in the preview to compare positions.",
+          "The in clause returns Results to the preview."
+        ],
+        "troubleshooting": "Preview timing alone cannot prove streaming. Caching and source execution can change observed behavior."
       }
     }
   }
