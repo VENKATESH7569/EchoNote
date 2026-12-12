@@ -228,7 +228,7 @@
     }
   },
   {
-    "cue": "skill files?|create (?:a |the )?skills?|instruction statement",
+    "cue": "skill files?|create (?:a |the )?skills?|instruction statement|workflow instructions|migration dictionary|validation skill|instructions.{0,30}(?:workflow|pattern)|pattern.{0,30}identified",
     "title": "Designing reusable instructions for an AI-assisted task",
     "source": "",
     "lesson": {
@@ -380,7 +380,7 @@
     }
   },
   {
-    "cue": "\\bm\\s*quer(?:y|ies)\\b|\\bmquery\\b",
+    "cue": "\\bm\\s*quer(?:y|ies)\\b|\\bmquery\\b|promot.{0,15}header|excel.{0,18}(?:connection|source)|imported.{0,15}text",
     "title": "Rebuilding source transformations in Power Query",
     "source": "",
     "lesson": {
@@ -453,7 +453,8 @@
       "asset": "media/power-query-ui/pqui-user-interface.png",
       "filename": "pqui-user-interface.png",
       "caption": "Inspect the source query, data preview and applied steps together in Power Query Editor."
-    }
+    },
+    "coverage_cue": "m quer(?:y|ies)|imported as texts?|duplicate header"
   },
   {
     "cue": "field parameters?|disconnected tables?|slicers?.{0,35}parameter",
@@ -685,10 +686,11 @@
       "asset": "media/desktop-relationships-understand/model-diagram-cardinality.png",
       "filename": "model-diagram-cardinality.png",
       "caption": "The relationship endpoints show which side may repeat a key. Check the grain before adding a bridge."
-    }
+    },
+    "coverage_cue": "bridge tables?|many.to.many|cardinality|relationships?.{0,48}(?:related to dax|bridge table)|(?:check|verify|create|validate) relationships?"
   },
   {
-    "cue": "calculated columns?|dax validation|dax.{0,30}(?:measure|sum\\b)",
+    "cue": "calculated columns?|dax validation|dax.{0,30}(?:measure|sum\\b)|dax functions?|different aggregation",
     "title": "DAX measures, calculated columns and SUM",
     "source": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-calculations-options",
     "lesson": {
@@ -765,7 +767,8 @@
       "asset": "media/desktop-tutorial-create-measures/meastut_salesamountavchartbyrcn.png",
       "filename": "meastut_salesamountavchartbyrcn.png",
       "caption": "A region on the axis supplies a different filter context for each displayed value."
-    }
+    },
+    "coverage_cue": "dax (?:validation|function|measure)|different aggregation"
   },
   {
     "cue": "\\bverti\\s*paq\\b",
@@ -920,7 +923,7 @@
     }
   },
   {
-    "cue": "(?:client|weak|hosted|language) model|model.{0,25}client side|deep ?seek",
+    "cue": "(?:client|weak|hosted|language) model|model.{0,25}client side|deep ?seek|migrated files|refresh all queries|migration flow|validation skill",
     "title": "Validating an AI-assisted migration",
     "source": "",
     "lesson": {
@@ -993,6 +996,611 @@
       "asset": "media/desktop-relationships-understand/model-diagram-star-schema.png",
       "filename": "model-diagram-star-schema.png",
       "caption": "Use Model view to compare the generated tables and relationships against the expected grain. Then check record counts and totals on a known slice."
+    },
+    "coverage_cue": "migrated files|tool translate[ds]|translated calculation|validation skill"
+  },
+  {
+    "title": "Calculate elapsed time between two events",
+    "cue": "subtract.{0,32}date|date.{0,20}minus.{0,15}date|ship date.{0,30}(?:first|minus)|dating time.{0,25}duration",
+    "source": "https://learn.microsoft.com/en-us/powerquery-m/durations",
+    "lesson": {
+      "meaning": "A date identifies a calendar day. A date/time also records the time of day. Subtracting two values of the same temporal type produces a duration.",
+      "importance": "Use durations to measure elapsed shipping or processing time while retaining the original event columns.",
+      "mechanism": "In Power Query set both columns to Date/Time. Choose Add Column > Custom Column and enter [Dispatched] - [Received]. For decimal days create a column with Duration.TotalDays([Elapsed]).",
+      "subtopics": [
+        "Date-only values discard the clock. Two events on consecutive dates can be only minutes apart.",
+        "Operand order controls the sign. A negative duration flags an earlier end time or reversed operands. Missing endpoints leave the interval unknown."
+      ],
+      "steps": [
+        "Type both timestamps",
+        "Subtract start from end",
+        "Convert and check duration"
+      ],
+      "example": {
+        "scenario": "A parcel enters sorting on May 4 at 18:00 and leaves on May 6 at 06:00. Both timestamps use the same time zone.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Start",
+              "End",
+              "Elapsed hours",
+              "Decimal days"
+            ],
+            "rows": [
+              [
+                "May 4 18:00",
+                "May 6 06:00",
+                "36",
+                "1.5"
+              ]
+            ]
+          }
+        ],
+        "steps": [],
+        "result": "The first 24 hours end on May 5 at 18:00. Twelve more hours give 36 hours, or 1.5 days. Converting the inputs to dates first would give two calendar days."
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Calculate elapsed time between two events",
+        "caption": "Use durations to measure elapsed shipping or processing time while retaining the original event columns.",
+        "edges": [
+          [
+            "Type both timestamps",
+            "then",
+            "Subtract start from end"
+          ],
+          [
+            "Subtract start from end",
+            "then",
+            "Convert and check duration"
+          ]
+        ]
+      },
+      "exercises": [
+        "What duration would reversing the operands produce?"
+      ],
+      "takeaway": "The first 24 hours end on May 5 at 18:00. Twelve more hours give 36 hours, or 1.5 days. Converting the inputs to dates first would give two calendar days."
+    },
+    "coverage_cue": "subtract.{0,32}date|date.{0,20}minus.{0,15}date|ship date.{0,30}(?:first|minus)|dating time.{0,25}duration",
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-query/add-custom-column",
+      "asset": "media/add-custom-column/add-custom-column-window.png",
+      "filename": "add-custom-column-window.png",
+      "caption": "Use this dialog to enter an elapsed-time expression using your start and end fields."
+    }
+  },
+  {
+    "title": "Tool calls and migration execution",
+    "cue": "\\bmcp\\b",
+    "source": "https://modelcontextprotocol.io/docs/learn/server-concepts",
+    "lesson": {
+      "meaning": "Model Context Protocol lets a client discover and invoke tools exposed by a server. Each tool defines its inputs and returns a result.",
+      "importance": "Locating the operation that actually changes a workbook helps you decide where to implement validation.",
+      "mechanism": "A client chooses an advertised tool and supplies arguments matching its schema. The server executes the handler. A migration engine performs conversion only if that handler calls it.",
+      "subtopics": [
+        "Discovery tells a client which operations are available. A tool description alone does not implement a conversion.",
+        "A successful response confirms the tool call completed. Compare the resulting data and report behavior to independent expectations."
+      ],
+      "steps": [
+        "Inspect the tool contract",
+        "Invoke the migration handler",
+        "Validate the target report"
+      ],
+      "example": {
+        "scenario": "A report groups ticket counts by team. A converter returns a target file with two team labels.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Team",
+              "Source count",
+              "Target count"
+            ],
+            "rows": [
+              [
+                "Support",
+                "7",
+                "7"
+              ],
+              [
+                "Operations",
+                "4",
+                "0"
+              ]
+            ]
+          }
+        ],
+        "steps": [],
+        "result": "The handler produced a file, but the second group lost four tickets. Inspect its filter and field mapping before accepting the conversion."
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Tool calls and migration execution",
+        "caption": "Locating the operation that actually changes a workbook helps you decide where to implement validation.",
+        "edges": [
+          [
+            "Inspect the tool contract",
+            "then",
+            "Invoke the migration handler"
+          ],
+          [
+            "Invoke the migration handler",
+            "then",
+            "Validate the target report"
+          ]
+        ]
+      },
+      "exercises": [
+        "Which check would catch a successful conversion that silently lost a category?"
+      ],
+      "takeaway": "The handler produced a file, but the second group lost four tickets. Inspect its filter and field mapping before accepting the conversion."
+    },
+    "coverage_cue": "\\bmcp\\b"
+  },
+  {
+    "title": "Identify migration phases from execution logs",
+    "cue": "(?:phase|stage)s?.{0,30}(?:tool|migration|log|process)|(?:tool|migration|log).{0,30}phases?|core phases|each phase|phases of a migration",
+    "source": "",
+    "lesson": {
+      "meaning": "A phase groups operations with a shared purpose and a recognizable output.",
+      "importance": "Phase boundaries let a team locate the earliest incorrect intermediate result before rerunning a migration.",
+      "mechanism": "Trace one input from source discovery through transformation and target validation. Group repeated messages by the artifact they produce, then compare a second run to distinguish recurring phases from source-specific branches.",
+      "subtopics": [
+        "A message counts an event. Several messages can belong to a single phase.",
+        "A conditional branch appears only for some sources. Preserve its entry condition when documenting the process."
+      ],
+      "steps": [
+        "Trace one source",
+        "Group events by output",
+        "Compare an alternate run"
+      ],
+      "example": {
+        "scenario": "Two jobs discover a workbook. One resolves an external source before conversion.",
+        "tables": [
+          {
+            "title": "Worked example",
+            "columns": [
+              "Input",
+              "Discovery result",
+              "Next action"
+            ],
+            "rows": [
+              [
+                "Embedded",
+                "Connection available",
+                "Convert"
+              ],
+              [
+                "Published",
+                "External reference",
+                "Resolve source"
+              ]
+            ]
+          }
+        ],
+        "steps": [],
+        "result": "Both jobs share discovery. Only the published-source run needs a separate lookup. Counting log lines would misidentify repeated lookups as new phases."
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Identify migration phases from execution logs",
+        "caption": "Phase boundaries let a team locate the earliest incorrect intermediate result before rerunning a migration.",
+        "edges": [
+          [
+            "Trace one source",
+            "then",
+            "Group events by output"
+          ],
+          [
+            "Group events by output",
+            "then",
+            "Compare an alternate run"
+          ]
+        ]
+      },
+      "exercises": [
+        "How would you distinguish an extra phase from a retried operation?"
+      ],
+      "takeaway": "Both jobs share discovery. Only the published-source run needs a separate lookup. Counting log lines would misidentify repeated lookups as new phases."
+    },
+    "coverage_cue": "core phases|each phase|phases of a migration"
+  },
+  {
+    "title": "Combine a date and a time into a timestamp",
+    "cue": "combine.{0,20}dat(?:e|ing).{0,10}time|date column.{0,30}time column",
+    "source": "https://learn.microsoft.com/en-us/powerquery-m/datetime-from",
+    "lesson": {
+      "meaning": "A date identifies the calendar day and a time identifies a position within that day. A timestamp combines both into a single typed value.",
+      "importance": "A typed timestamp preserves chronological ordering across days and supports elapsed-time calculations.",
+      "mechanism": "In Power Query set the source columns to Date and Time. In a custom column use [EventDate] & [EventTime] to combine the typed values. Set the result to Date/Time and inspect a value with nonzero minutes.",
+      "subtopics": [
+        "A text join produces characters. Parse text fields using the source culture before combining them.",
+        "A local date/time carries no time-zone offset. Establish a common zone before comparing events recorded in different locations."
+      ],
+      "steps": [
+        "Set the source types",
+        "Combine the date and clock",
+        "Check chronological order"
+      ],
+      "example": {
+        "scenario": "A depot logs a package just before midnight and again ten minutes later.",
+        "steps": [],
+        "result": "April 4 at 00:05 follows April 3 at 23:55 by ten minutes, even though its clock time alone sorts first.",
+        "tables": [
+          {
+            "title": "Depot scans",
+            "columns": [
+              "Date",
+              "Time",
+              "Combined timestamp"
+            ],
+            "rows": [
+              [
+                "2026-04-03",
+                "23:55",
+                "2026-04-03 23:55"
+              ],
+              [
+                "2026-04-04",
+                "00:05",
+                "2026-04-04 00:05"
+              ]
+            ]
+          }
+        ]
+      },
+      "diagram": {
+        "kind": "process",
+        "title": "Combine a date and a time into a timestamp",
+        "caption": "A typed timestamp preserves chronological ordering across days and supports elapsed-time calculations.",
+        "edges": [
+          [
+            "Set the source types",
+            "then",
+            "Combine the date and clock"
+          ],
+          [
+            "Combine the date and clock",
+            "then",
+            "Check chronological order"
+          ]
+        ]
+      },
+      "exercises": [
+        "Which row would sort first if the calendar day were discarded?"
+      ],
+      "takeaway": "April 4 at 00:05 follows April 3 at 23:55 by ten minutes, even though its clock time alone sorts first."
+    },
+    "coverage_cue": "combine.{0,20}dat(?:e|ing).{0,10}time|date column.{0,30}time column",
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-query/add-custom-column",
+      "asset": "media/add-custom-column/add-custom-column-icon.png",
+      "filename": "add-custom-column-icon.png",
+      "caption": "Open Custom Column on the Add Column tab to combine the typed date and time fields."
+    }
+  },
+  {
+    "title": "Validate imported headers and field types",
+    "cue": "duplicate header|header promotion|fields are imported as texts?",
+    "coverage_cue": "duplicate header|header promotion|fields are imported as texts?",
+    "source": "https://learn.microsoft.com/en-us/power-query/table-promote-demote-headers",
+    "lesson": {
+      "meaning": "A tabular import needs one header row and a type for each field. Promoting headers uses the first row as field names and removes it from the records.",
+      "importance": "A repeated promotion can silently drop a record. Numbers stored as text can sort lexically or fail arithmetic.",
+      "mechanism": "Inspect the source immediately before each header step. If names are already correct, remove the redundant promotion. Then convert each field using its source format and check row counts and errors.",
+      "subtopics": [
+        "Header detection and type conversion are separate. Repairing names does not turn digit strings into numbers.",
+        "Identifiers can contain leading zeroes. Convert quantities to numbers while preserving identifiers as text."
+      ],
+      "steps": [
+        "Inspect the raw schema",
+        "Promote only if needed",
+        "Set types and reconcile counts"
+      ],
+      "example": {
+        "scenario": "A table already has Parcel and Units headers. Two parcels have identifiers 003 and 011 and quantities stored as text.",
+        "tables": [
+          {
+            "title": "Verification example",
+            "columns": [
+              "Parcel (text)",
+              "Units (text)",
+              "Units (integer)"
+            ],
+            "rows": [
+              [
+                "003",
+                "12",
+                "12"
+              ],
+              [
+                "011",
+                "4",
+                "4"
+              ]
+            ]
+          }
+        ],
+        "result": "Two rows remain and the total is 16. A second promotion would turn 003 and 12 into headers, leaving only one record.",
+        "steps": []
+      },
+      "takeaway": "Two rows remain and the total is 16. A second promotion would turn 003 and 12 into headers, leaving only one record.",
+      "diagram": {
+        "title": "Validate imported headers and field types",
+        "kind": "process",
+        "caption": "A repeated promotion can silently drop a record. Numbers stored as text can sort lexically or fail arithmetic.",
+        "edges": [
+          [
+            "Inspect the raw schema",
+            "then",
+            "Promote only if needed"
+          ],
+          [
+            "Promote only if needed",
+            "then",
+            "Set types and reconcile counts"
+          ]
+        ]
+      }
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-query/table-promote-demote-headers",
+      "asset": "media/table-promote-demote-headers/promote-transform-tab.png",
+      "filename": "promote-transform-tab.png",
+      "caption": "The Transform tab offers Use First Row as Headers. Check the first row before applying this step."
+    }
+  },
+  {
+    "title": "Refresh a published model against its source",
+    "cue": "refresh all queries|refresh (?:the )?data source|refresh in power bi|source file cannot be found",
+    "coverage_cue": "refresh all queries|refresh (?:the )?data source|refresh in power bi|source file cannot be found",
+    "source": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data",
+    "lesson": {
+      "meaning": "Refresh re-executes the model's source queries in the environment that hosts the model.",
+      "importance": "A workbook on an author's laptop may load in Desktop while the published model cannot reach the same file.",
+      "mechanism": "Configure an accessible shared source or a gateway connection with appropriate credentials. Trigger a refresh and inspect its history. Compare a known new source row with the resulting model.",
+      "subtopics": [
+        "A file path describes a location in one environment. The service needs its own route and permission to read it.",
+        "Refreshing a visual queries the model. It does not prove that an imported model has ingested a source change."
+      ],
+      "steps": [
+        "Resolve the source path",
+        "Configure access",
+        "Refresh and verify"
+      ],
+      "example": {
+        "scenario": "An inventory import has 18 records. A clerk adds a new carton and the dashboard still shows 18.",
+        "tables": [
+          {
+            "title": "Verification example",
+            "columns": [
+              "Checkpoint",
+              "Expected record count"
+            ],
+            "rows": [
+              [
+                "Before refresh",
+                "18"
+              ],
+              [
+                "Accessible source",
+                "19"
+              ],
+              [
+                "Model after refresh",
+                "19"
+              ]
+            ]
+          }
+        ],
+        "result": "Confirm the new carton's identifier appears after the refresh. If the job fails to open the source, diagnose its connection before changing the report.",
+        "steps": []
+      },
+      "takeaway": "Confirm the new carton's identifier appears after the refresh. If the job fails to open the source, diagnose its connection before changing the report.",
+      "diagram": {
+        "title": "Refresh a published model against its source",
+        "kind": "process",
+        "caption": "A workbook on an author's laptop may load in Desktop while the published model cannot reach the same file.",
+        "edges": [
+          [
+            "Resolve the source path",
+            "then",
+            "Configure access"
+          ],
+          [
+            "Configure access",
+            "then",
+            "Refresh and verify"
+          ]
+        ]
+      }
+    },
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data",
+      "asset": "media/refresh-data/refresh-history.png",
+      "filename": "refresh-history.png",
+      "caption": "Refresh history records the outcome of a service refresh. Check the latest attempt before comparing model rows."
+    }
+  },
+  {
+    "title": "FIFO queue order",
+    "domain": "queue",
+    "cue": "first.in.{0,8}first.out|\\bfifo\\b|arrival order|relative order|oldest waiting",
+    "coverage_cue": "first.in.{0,8}first.out|\\bfifo\\b|arrival order|relative order|oldest waiting",
+    "source": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions",
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions",
+      "asset": "media/service-bus-messaging-overview/about-service-bus-queue.png",
+      "filename": "about-service-bus-queue.png",
+      "caption": "A producer places work in a queue and a consumer receives it. The worked table traces individual items."
+    },
+    "lesson": {
+      "meaning": "A first-in, first-out queue holds items in arrival order. The front is the next item available for removal.",
+      "importance": "FIFO is useful when earlier arrivals should receive service first.",
+      "mechanism": "Append each arrival at the back. Remove only the front on a successful dequeue. Removing one item leaves the relative order of all remaining items intact.",
+      "subtopics": [
+        "Enqueuing extends the waiting line at its tail.",
+        "Dequeuing returns the oldest waiting item. Parallel workers can finish their jobs in a different order."
+      ],
+      "steps": [
+        "Append at the back",
+        "Inspect the front",
+        "Remove the oldest item"
+      ],
+      "example": {
+        "scenario": "A label printer receives requests P7, P4 and P9, then accepts one request for processing.",
+        "steps": [],
+        "result": "The printer takes P7. P4 remains ahead of P9 even though its identifier has a smaller number.",
+        "tables": [
+          {
+            "title": "Queue after each operation",
+            "columns": [
+              "Request",
+              "Outcome",
+              "Front to back"
+            ],
+            "rows": [
+              [
+                "enqueue P7",
+                "Accepted",
+                "P7"
+              ],
+              [
+                "enqueue P4",
+                "Accepted",
+                "P7, P4"
+              ],
+              [
+                "enqueue P9",
+                "Accepted",
+                "P7, P4, P9"
+              ],
+              [
+                "dequeue",
+                "Returned P7",
+                "P4, P9"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "The printer takes P7. P4 remains ahead of P9 even though its identifier has a smaller number.",
+      "diagram": {
+        "kind": "process",
+        "title": "FIFO queue order",
+        "caption": "Follow the requests in order and compare each resulting state with the worked table.",
+        "edges": [
+          [
+            "Append at the back",
+            "then",
+            "Inspect the front"
+          ],
+          [
+            "Inspect the front",
+            "then",
+            "Remove the oldest item"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "title": "Capacity limits and empty queues",
+    "domain": "queue",
+    "cue": "fixed capacity|bounded queue|full state|slots are occupied|empty (?:queue|rack)|queue is full",
+    "coverage_cue": "fixed capacity|bounded queue|full state|slots are occupied|empty (?:queue|rack)|queue is full",
+    "source": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling",
+    "figure": {
+      "page": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling",
+      "asset": "_images/queue-based-load-leveling-pattern.png",
+      "filename": "queue-based-load-leveling-pattern.png",
+      "caption": "A queue separates arriving work from processing. The worked example specifies its own one-slot limit and refusal policy."
+    },
+    "lesson": {
+      "meaning": "A bounded queue can hold at most its capacity. An empty queue has no item to return.",
+      "importance": "A capacity check prevents an arrival from overwriting work that is already waiting.",
+      "mechanism": "For a queue that refuses arrivals when full, check the count before appending. A refused item remains with the caller. The caller may retry once a removal frees a slot. Check for an empty queue before removing.",
+      "subtopics": [
+        "A full queue can still serve its front item. Removing that item frees exactly one slot.",
+        "An empty removal returns an empty indication and leaves the count at zero. Other queue APIs can block the caller instead."
+      ],
+      "steps": [
+        "Check available slots",
+        "Accept or defer the arrival",
+        "Remove from the front",
+        "Retry after space opens"
+      ],
+      "example": {
+        "scenario": "A scan station has one waiting slot. Job B arrives while job A occupies it. The caller retries B after A is taken.",
+        "steps": [],
+        "result": "B stays outside on its first attempt and enters on retry. The station returns A and then B. The last request finds the queue empty.",
+        "tables": [
+          {
+            "title": "Queue after each operation",
+            "columns": [
+              "Request",
+              "Outcome",
+              "Front to back"
+            ],
+            "rows": [
+              [
+                "enqueue A",
+                "Accepted",
+                "A"
+              ],
+              [
+                "enqueue B",
+                "Full; caller retains B",
+                "A"
+              ],
+              [
+                "dequeue",
+                "Returned A",
+                "Empty"
+              ],
+              [
+                "enqueue B",
+                "Accepted",
+                "B"
+              ],
+              [
+                "dequeue",
+                "Returned B",
+                "Empty"
+              ],
+              [
+                "dequeue",
+                "Empty; no item returned",
+                "Empty"
+              ]
+            ]
+          }
+        ]
+      },
+      "takeaway": "B stays outside on its first attempt and enters on retry. The station returns A and then B. The last request finds the queue empty.",
+      "diagram": {
+        "kind": "process",
+        "title": "Capacity limits and empty queues",
+        "caption": "Follow the requests in order and compare each resulting state with the worked table.",
+        "edges": [
+          [
+            "Check available slots",
+            "then",
+            "Accept or defer the arrival"
+          ],
+          [
+            "Accept or defer the arrival",
+            "then",
+            "Remove from the front"
+          ],
+          [
+            "Remove from the front",
+            "then",
+            "Retry after space opens"
+          ]
+        ]
+      }
     }
   }
 ]

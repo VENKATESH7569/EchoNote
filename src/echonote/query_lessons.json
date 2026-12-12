@@ -1978,5 +1978,75 @@
         ]
       }
     }
+  },
+  {
+    "title": "Streaming and blocking table operations",
+    "cue": "scan(?:ning)? the entire table|reverse the rows|(?:sort|revers\\w*).{0,35}entire table|entire table.{0,45}(?:sort|revers)",
+    "coverage_cue": "scan(?:ning)? the entire table|reverse the rows|(?:sort|revers\\w*).{0,35}entire table|entire table.{0,45}(?:sort|revers)",
+    "cross_domain": true,
+    "lesson": {
+      "meaning": "Some transformations can emit a result after reading one row. A global sort generally needs information about the entire input before it can emit the first sorted row.",
+      "mechanism": "A type conversion can parse each incoming value independently. Sorting an unordered source must account for later rows that could precede earlier ones. Reversing an incoming sequence likewise requires its end before its first output.",
+      "importance": "Ordering a large intermediate result can increase memory use and delay the preview. Check whether the data source can supply the required order or perform the transformation through query folding.",
+      "subtopics": [
+        "Filter early when the filter is independent of ordering. Moving a filter across a top-N operation can change which rows qualify.",
+        "Reverse Rows changes the current sequence. A source with no guaranteed order needs an explicit sort with a tie-breaker for repeatable results."
+      ],
+      "steps": [
+        "Identify the required ordering",
+        "Reduce rows and columns safely",
+        "Check ordering and output"
+      ],
+      "example": {
+        "scenario": "A sensor emits readings 17, 22 and 9. Convert each to text, then compare that with returning the smallest reading first.",
+        "steps": [],
+        "tables": [
+          {
+            "title": "When the first result is known",
+            "columns": [
+              "Operation",
+              "First output",
+              "Input required"
+            ],
+            "rows": [
+              [
+                "Convert to text",
+                "17",
+                "First reading"
+              ],
+              [
+                "Sort ascending",
+                "9",
+                "All three readings"
+              ],
+              [
+                "Reverse sequence",
+                "9",
+                "End of sequence"
+              ]
+            ]
+          }
+        ],
+        "result": "Sorting yields 9, 17, 22. Reversing yields 9, 22, 17. The same first result does not imply the same operation."
+      },
+      "takeaway": "Use a global ordering operation when the output actually depends on that order.",
+      "diagram": {
+        "kind": "process",
+        "title": "Streaming and blocking table operations",
+        "caption": "Check what must be known before the first result can be produced.",
+        "edges": [
+          [
+            "Identify the required ordering",
+            "then",
+            "Reduce rows and columns safely"
+          ],
+          [
+            "Reduce rows and columns safely",
+            "then",
+            "Check ordering and output"
+          ]
+        ]
+      }
+    }
   }
 ]

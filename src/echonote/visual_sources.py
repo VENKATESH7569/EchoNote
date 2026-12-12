@@ -84,7 +84,7 @@ def _native_illustration(prompt, path, check_cancel):
         output = Path(working) / "illustration.png"
         cmd = [str(exe), "-m", str(model), "-p", prompt, "--steps", "4", "--prediction", "eps",
                "--cfg-scale", "1", "--sampling-method", "euler_a", "--scheduler", "discrete",
-               "-W", "512", "-H", "512", "--seed", "42", "-t", "4", "-o", str(output)]
+               "-W", "384", "-H", "384", "--seed", "42", "-t", "4", "-o", str(output)]
         proc = subprocess.Popen(cmd, cwd=exe.parent, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

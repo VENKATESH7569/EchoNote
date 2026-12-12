@@ -740,13 +740,14 @@ Return ONLY valid JSON matching:
     final topics = evidence.keys.toList();
     final referenceTopics = <TopicExplanation>[];
     final combination = isCombinationClass(transcript);
-    final modeling = RegExp(r"\b(?:tableau|power\s*bi|verti\s*paq)\b", caseSensitive: false).hasMatch(transcript);
-    if (combination || modeling) {
+    final modeling = RegExp(r"\b(?:tableau|power\s*(?:query|bi)|verti\s*paq)\b", caseSensitive: false).hasMatch(transcript);
+    final queue = RegExp(r'\b(?:queues?|fifo)\b|first.in.{0,8}first.out', caseSensitive: false).hasMatch(transcript);
+    if (combination || modeling || queue) {
       final catalog = await loadStudyReferences();
       final covered = <Map<String, dynamic>>[];
       final confirmed = <String>{};
       for (final entry in catalog) {
-        final eligible = (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
+        final eligible = entry['domain'] == 'queue' ? queue : (modeling && (entry['modeling'] == true || entry['cross_domain'] == true)) ||
             (combination && entry['modeling'] != true);
         if (!eligible) continue;
         final cue = RegExp(entry['cue'] as String, caseSensitive: false);

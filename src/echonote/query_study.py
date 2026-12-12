@@ -23,13 +23,23 @@ def modeling_catalog():
     return json.loads(Path(__file__).with_name("modeling_lessons.json").read_text(encoding="utf8"))
 
 
+def is_queue_class(passage):
+    return bool(re.search(r"\b(?:queues?|fifo)\b|first.in.{0,8}first.out", passage, re.I)
+                and any(re.search(entry["cue"], passage, re.I) for entry in modeling_catalog()
+                        if entry.get("domain") == "queue"))
+
+
 def modeling_lessons(passage):
     """Retrieve grounded modeling lessons only for a relevant technical discussion."""
-    if not re.search(r"\b(?:tableau|power\s*bi|verti\s*paq)\b", passage, re.I):
+    modeling = re.search(r"\b(?:tableau|power\s*(?:query|bi)|verti\s*paq)\b", passage, re.I)
+    queue = is_queue_class(passage)
+    if not modeling and not queue:
         return []
     selected = []
     migration = [entry for entry in _catalog() if entry.get("cross_domain")]
     for entry in modeling_catalog() + migration:
+        if not (queue if entry.get("domain") == "queue" else modeling):
+            continue
         cue = re.compile(entry["cue"], re.I)
         turns = [line for line in passage.splitlines() if cue.search(line)]
         if not turns:

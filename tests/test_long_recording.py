@@ -259,3 +259,64 @@ def test_corrected_saved_transcript_keeps_explanation_only_route(monkeypatch, tm
         assert "corrected term" in result and "uncorrected term" not in result
     finally:
         service.shutdown()
+
+def test_repeated_subject_survives_classifier_selecting_neighbor():
+    lines = {"1": "[01:00] A migration client discovers tools through MCP.",
+             "2": "[01:05] An MCP tool calls the migration engine for the Tableau workbook.",
+             "3": "[01:10] Read the logs to identify the core phases."}
+    topic = TopicExplanation("Migration workflow", "", "", "", "", source_lines=lines)
+    analysis = MeetingAnalysis("Migration", "", "", [], [], [], [], [], "local", topic_explanations=[topic])
+    settings = SimpleNamespace(guide_token_limit=400, guide_request_limit=3)
+
+    def choose_neighbor(prompt, payload, check):
+        choices = json.loads(payload)["choices"]
+        phase = next(int(n) for n, title in choices.items() if "execution logs" in title)
+        return json.dumps(dict(primary_lesson=phase, additional_subject="", other_lessons=[]))
+
+    guide = teach_recording(analysis, DocGenOptions(), settings, "local", None, lambda _: None,
+                            None, None, classify=choose_neighbor)
+    titles = {lesson.topic for lesson in guide.topic_explanations}
+    assert {"Tool calls and migration execution", "Identify migration phases from execution logs"} <= titles
+
+
+def test_example_cannot_reverse_numeric_table_columns():
+    from echonote.long_recording import ChapterDraft
+    from pydantic import ValidationError
+
+    example = dict(title="Equipment counts", definition="Reconcile a physical count.",
+                   purpose="Find discrepancies.", mechanism="Compare each observation with the ledger.",
+                   example_input="Inspect two recorded counts.",
+                   example_result="The observed count (100) differs from the register (95).",
+                   limitation="A count alone cannot identify an individual object.",
+                   workflow=["Read the register", "Check the count"],
+                   subtopics=[dict(name="Counts", explanation="Compare quantities from the same snapshot.")],
+                   example_tables=[dict(title="Inventory", columns=["Observed", "Register"],
+                                        rows=[["100", "100"], ["95", "100"]])])
+    with pytest.raises(ValidationError, match="same displayed row"):
+        ChapterDraft.model_validate(example)
+    example["example_result"] = "The observed count (95) differs from the register (100)."
+    ChapterDraft.model_validate(example)
+
+
+def test_queue_reference_examples_replay_and_respect_capacity():
+    from collections import deque
+    from echonote.query_study import modeling_lessons
+    passage = "First in, first out: a queue keeps arrival order. A bounded queue has a full state."
+    lessons = modeling_lessons(passage)
+    assert len(lessons) == 2
+    for subject, lesson in lessons:
+        waiting = deque()
+        bounded = "Capacity" in subject.title
+        for request, outcome, state in lesson.example.tables[0].rows:
+            if request.startswith("enqueue "):
+                item = request.split()[1]
+                if bounded and waiting:
+                    assert outcome == "Full; caller retains " + item
+                else:
+                    assert outcome == "Accepted"
+                    waiting.append(item)
+            else:
+                assert request == "dequeue"
+                assert outcome == ("Returned " + waiting.popleft() if waiting else "Empty; no item returned")
+            assert state == (", ".join(waiting) or "Empty")
+    assert not modeling_lessons("The storage rack was at fixed capacity.")

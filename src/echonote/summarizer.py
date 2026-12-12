@@ -151,7 +151,6 @@ class SummarizerService:
                         local_completion.timed_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, planner, system, user, check_cancel=check)
                         local_completion.chapter_engine = LLM_PRESETS[LocalLlmPreset.QWEN25_15B].display_name
-                # Keep fast topic indexing separate from educational writing and review.
                 if chosen_preset == LocalLlmPreset.NEMOTRON_BOLT_E4B:
                     planner = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN25_15B)
                     if planner:
@@ -159,15 +158,16 @@ class SummarizerService:
                             srv, planner, system, user, check_cancel=check)
                         local_completion.plan_topics = lambda system, user: local_completion.classify_chapter(
                             system, user, check_cancel)
-                        reviewer = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN3_4B) or gguf
+                        # Keep the compact model resident through selection and first draft.
+                        local_completion.timed_chapter = local_completion.classify_chapter
+                        reviewer = self._model_manager.resolve_llm_model(LocalLlmPreset.QWEN3_4B) or planner
                         local_completion.review_chapter = lambda system, user, check: self._local_llm.complete(
                             srv, reviewer, system, user, check_cancel=check)
-                        local_completion.chapter_engine = (
-                            f"{spec_name} writing / {Path(reviewer).stem} review")
+                        local_completion.chapter_engine = f'{Path(planner).stem} writing / {Path(reviewer).stem} review'
                 models = [Path(gguf)]
                 if hasattr(local_completion, "plan_topics") or hasattr(local_completion, "classify_chapter"):
                     models.append(Path(planner))
-                if hasattr(local_completion, "review_chapter"):
+                if hasattr(local_completion, "review_chapter") and reviewer != planner:
                     models.append(Path(reviewer))
                 local_completion.weights_id = repr([(str(p), p.stat().st_size, p.stat().st_mtime_ns)
                                                     for p in models if p.is_file()])
@@ -250,7 +250,8 @@ class SummarizerService:
                     fn.plan_topics.disk_stages = getattr(fn, "disk_stages", None)
                     fn.plan_topics.checked_responses = fn.checked_responses
                     fn.plan_topics.local_planner = True
-                    if ((len(transcript) >= 24000 or explanation_only_import) and opts.style in
+                    from .query_study import is_queue_class
+                    if ((len(transcript) >= 24000 or explanation_only_import or is_queue_class(transcript)) and opts.style in
                             (DocxStylePreset.VISUAL_GUIDE, DocxStylePreset.TECHNICAL_GUIDE)):
                         from .long_recording import teach_recording
                         indexed = run_offline_5stage_pipeline(corrected, video_mode=is_video, title_hint=title_hint,
@@ -261,7 +262,8 @@ class SummarizerService:
                         return teach_recording(indexed, opts, settings, getattr(raw, "chapter_engine", label), raw.timed_chapter,
                                                emit_stage, check_cancel, getattr(fn, "disk_stages", None), transcript=transcript,
                                                classify=getattr(raw, "classify_chapter", None),
-                                               review=getattr(raw, "review_chapter", raw.timed_chapter))
+                                               review=getattr(raw, "review_chapter", raw.timed_chapter),
+                                               revise=getattr(raw, "review_chapter", raw.timed_chapter))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
                 failures.append(str(exc))

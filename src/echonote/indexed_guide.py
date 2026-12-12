@@ -148,9 +148,9 @@ def reference_candidates(region):
 
 @lru_cache(maxsize=1)
 def coverage_material():
-    path = Path(__file__).with_name("query_lessons.json")
+    from .query_study import _catalog, modeling_catalog
     return [(re.compile(e["coverage_cue"], re.I), e["title"], e["lesson"])
-            for e in json.loads(path.read_text(encoding="utf8")) if e.get("coverage_cue")]
+            for e in _catalog() + modeling_catalog() if e.get("coverage_cue")]
 
 
 def explicit_reference_matches(region):

@@ -33,7 +33,7 @@ def render_pdf(out_path, title, blocks, on_progress=None):
             url = QUrl(f"illustration:{index}")
             doc.addResource(QTextDocument.ResourceType.ImageResource, url, image)
             max_height = 340 if has_topic_image else 270
-            scale = min(630/image.width(), max_height/image.height(), 1)
+            scale = min(520/image.width(), max_height/image.height(), 1)
             has_topic_image = True
             parts.append(f'<p align="center"><img src="{url.toString()}" width="{int(image.width()*scale)}" height="{int(image.height()*scale)}"></p>')
         elif kind == "table":
