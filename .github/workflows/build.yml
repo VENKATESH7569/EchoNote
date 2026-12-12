@@ -56,8 +56,7 @@ jobs:
           cache: true
       - run: |
           flutter pub get
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
+          VER="v1.0.3"
           CLEAN_VER="${VER#v}"
           set -o pipefail
           for attempt in 1 2 3; do
@@ -71,12 +70,12 @@ jobs:
           done
       - name: Package versioned Android APKs
         run: |
-          VER="${GITHUB_REF_NAME}"
-          if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
+          VER="v1.0.3"
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/EchoNote-${VER}-Android-arm64.apk"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: EchoNote-Android-APKs
           path: dist/*.apk
 
@@ -96,6 +95,7 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File scripts\build_windows_py_exe.ps1 -VersionTag v1.0.3
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: EchoNote-Windows-x64
           path: |
             dist/EchoNote-v*-Windows-x64.exe
@@ -117,6 +117,7 @@ jobs:
         run: bash scripts/package_macos.sh dist v1.0.3
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: EchoNote-macOS
           path: |
             dist/EchoNote-v*-macOS.dmg
@@ -144,5 +145,6 @@ jobs:
           (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/dist/EchoNote-v1.0.3-iOS-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: EchoNote-iOS
           path: dist/EchoNote-v*-iOS-unsigned.ipa

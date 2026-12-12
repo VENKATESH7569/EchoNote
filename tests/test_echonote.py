@@ -339,14 +339,10 @@ def test_real_neural_wespeaker_and_parakeet_scenarios(tmp_path: Path) -> None:
     distinct_five = {r.speaker_id for r in five_res if r.speaker_id != UNCERTAIN_SPEAKER_ID}
     assert len(distinct_five) >= 4, f"Expected >=4 distinct neural speakers, got {distinct_five}"
 
-    # 5) Check previously saved 3-minute meeting WAV if available in scratch
-    scratch_3m = (
-        Path(
-            r"C:\Users\venka\.gemini\antigravity\brain\fa7299ae-30e4-482d-834a-c66f0bf0d130\scratch\meeting_3min.wav"
-        )
-    )
-    if scratch_3m.exists():
-        res_3m = engine.transcribe_wav_file(str(scratch_3m))
+    # Optional recording supplied by the developer, outside the repository.
+    scratch_3m = os.environ.get("ECHONOTE_TEST_WAV")
+    if scratch_3m:
+        res_3m = engine.transcribe_wav_file(scratch_3m)
         assert len(res_3m) >= 5
         joined = " ".join(r.text.lower() for r in res_3m)
         assert "echonote" in joined or "meeting" in joined or "dashboard" in joined

@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Split-Path -Parent $scriptDir
 
-if (Test-Path "D:\dev\flutter\bin") {
-  $env:PATH = "D:\dev\flutter\bin;D:\dev\git\cmd;" + $env:PATH
+if (!(Get-Command flutter -ErrorAction SilentlyContinue)) {
+  throw "Install Flutter and add its bin directory to PATH before building."
 }
 
 Push-Location $rootDir

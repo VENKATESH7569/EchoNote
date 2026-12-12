@@ -54,3 +54,25 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local work and packaging
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+/IMPLEMENTATION_PROGRESS.md
+/echonote_py/dist/
+
+# Credentials, signing files and local model downloads
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.mobileprovision
+*.gguf
+*.onnx
+*.ipa
+*.dmg

@@ -85,6 +85,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 14
           name: EchoNote-Android
           path: release-assets/*.apk
 
@@ -139,6 +140,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 14
           name: EchoNote-Windows
           path: |
             dist/EchoNote-v*-Windows-x64.exe
@@ -171,6 +173,7 @@ jobs:
           bash scripts/package_macos.sh release-assets "$VER"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 14
           name: EchoNote-macOS
           path: release-assets/*
 
@@ -199,6 +202,7 @@ jobs:
           (cd /tmp/ipa && zip -r "${GITHUB_WORKSPACE}/release-assets/EchoNote-${VER}-iOS-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 14
           name: EchoNote-iOS
           path: release-assets/*.ipa
 
@@ -262,6 +266,7 @@ jobs:
       - name: Save verified release manifest
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 14
           name: EchoNote-release-manifest
           path: |
             final-release/*-SHA256SUMS.txt
