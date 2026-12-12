@@ -59,7 +59,16 @@ jobs:
           VER="${GITHUB_REF_NAME}"
           if [ "$VER" = "main" ]; then VER="v1.0.3"; fi
           CLEAN_VER="${VER#v}"
-          flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=6
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if flutter build apk --release --split-per-abi --build-name="$CLEAN_VER" --build-number=6 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -q 'Received status code 429' "$RUNNER_TEMP/android-build.log"; then
+              exit 1
+            fi
+            sleep "$((30 * attempt))"
+          done
       - name: Package versioned Android APKs
         run: |
           VER="${GITHUB_REF_NAME}"
