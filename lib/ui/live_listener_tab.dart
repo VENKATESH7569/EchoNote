@@ -140,6 +140,8 @@ class _LiveListenerTabState extends State<LiveListenerTab> {
               TextButton(onPressed: c.cancelDocumentGeneration, child: const Text("Cancel document generation")),
             ],
           ])),
+        if (c.retryLabel case final label?)
+          OutlinedButton(onPressed: c.retryFailed, child: Text(label)),
         if (c.statusBanner.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

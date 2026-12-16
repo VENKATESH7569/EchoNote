@@ -14,6 +14,12 @@ import 'meeting_storage_service.dart';
 import 'model_manager_service.dart';
 import 'security_service.dart';
 
+class _DocumentAttempt {
+  Directory? folder;
+  MeetingAnalysisResult? analysis;
+  MeetingRecord? saved;
+}
+
 class MeetingCoordinator extends ChangeNotifier {
   MeetingCoordinator({
     AudioPlatformService? platform,
@@ -518,6 +524,25 @@ class MeetingCoordinator extends ChangeNotifier {
   }
 
   Future<void> startListening({bool standbyAutoDetect = false}) async {
+    if (_starting || _status != ListenerStatus.idle || _retrySave != null) return;
+    _starting = true;
+    _retryStandby = null;
+    try {
+      await _startCapture(standbyAutoDetect);
+    } catch (error) {
+      _statusBanner = 'Could not start audio capture. $error';
+      _status = ListenerStatus.idle;
+      await _audioSub?.cancel();
+      _audioSub = null;
+      await _platform.stopCapture();
+    } finally {
+      _starting = false;
+      if (_status == ListenerStatus.idle) _retryStandby = standbyAutoDetect;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _startCapture(bool standbyAutoDetect) async {
     if (_status != ListenerStatus.idle) {
       return;
     }
@@ -558,11 +583,9 @@ class MeetingCoordinator extends ChangeNotifier {
       _status = ListenerStatus.standbyAutoDetect;
       _sessionStart = null;
       _draftFolder = null;
-    } else {
-      await _beginActiveSession();
     }
 
-    _audioSub?.cancel();
+    await _audioSub?.cancel();
     _audioSub = _platform.audioChunks.listen(_onAudioChunk);
 
     final ok = await _platform.startCapture(
@@ -575,6 +598,7 @@ class MeetingCoordinator extends ChangeNotifier {
       await _audioSub?.cancel();
       _audioSub = null;
     } else {
+      if (!standbyAutoDetect) await _beginActiveSession();
       _durationTimer?.cancel();
       _durationTimer = Timer.periodic(
         const Duration(seconds: 1),
@@ -692,6 +716,9 @@ class MeetingCoordinator extends ChangeNotifier {
           _liveSegments.isNotEmpty) {
         unawaited(stopAndGenerateNotes(restartStandbyAfter: true));
       }
+    }).catchError((Object error) {
+      _statusBanner = 'An audio chunk could not be processed. Capture is continuing. $error';
+      notifyListeners();
     });
   }
 
@@ -750,17 +777,64 @@ class MeetingCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<MeetingRecord> _generateDocuments(Future<MeetingRecord> Function() work) {
+  final _failedDocuments = Queue<Future<MeetingRecord> Function()>();
+  bool _starting = false;
+  bool _retrying = false;
+  bool? _retryStandby;
+  Future<MeetingRecord?> Function()? _retrySave;
+  Future<MeetingRecord> Function()? _retryImport;
+
+  String? get retryLabel {
+    if (_starting || _retrying || _status != ListenerStatus.idle) return null;
+    if (_retrySave != null) return 'Retry saving recording';
+    if (_retryStandby != null) return 'Retry audio capture';
+    if (_retryImport != null) return 'Retry import';
+    if (_failedDocuments.isNotEmpty && (documentPercent < 0 || documentPercent == 100)) {
+      return 'Retry failed notes';
+    }
+    return null;
+  }
+
+  Future<void> retryFailed() async {
+    if (retryLabel == null) return;
+    _retrying = true;
+    notifyListeners();
+    try {
+      if (_retrySave != null) {
+        await _retrySave!();
+      } else if (_retryStandby != null) {
+        await startListening(standbyAutoDetect: _retryStandby!);
+      } else if (_retryImport != null) {
+        await _retryImport!();
+      } else {
+        await _failedDocuments.removeFirst()();
+      }
+    } catch (error) {
+      _statusBanner = 'Retry interrupted. $error';
+    } finally {
+      _retrying = false;
+      notifyListeners();
+    }
+  }
+
+  Future<MeetingRecord> _generateDocuments(
+    Future<MeetingRecord> Function(_DocumentAttempt) work, {
+    _DocumentAttempt? previous,
+  }) {
+    final attempt = previous ?? _DocumentAttempt();
     final result = _documentQueue.then((_) async {
       _documentCancelled = false;
       documentPercent = 0;
       _documentProgress('Generating meeting documents…');
       try {
-        final record = await work();
+        final record = await work(attempt);
         documentPercent = 100;
         _documentProgress('Saved "${record.title}" in Meetings.');
         return record;
       } catch (error) {
+        if (error is! GuideCancelled && !_documentCancelled) {
+          _failedDocuments.add(() => _generateDocuments(work, previous: attempt));
+        }
         _documentCancelled = false;
         documentPercent = -1;
         _documentProgress('Document generation interrupted. $error');
@@ -786,6 +860,26 @@ class MeetingCoordinator extends ChangeNotifier {
     _durationTimer = null;
     notifyListeners();
 
+    Future<MeetingRecord?> finalize() async {
+      _status = ListenerStatus.processingNotes;
+      _retrySave = null;
+      try {
+        return await _finishRecording(wasStandbyOnly, restartStandbyAfter);
+      } catch (error) {
+        if (_status == ListenerStatus.processingNotes) {
+          _drainingCapture = false;
+          _status = ListenerStatus.idle;
+          _retrySave = finalize;
+          _statusBanner = 'Could not finish recording. $error';
+          notifyListeners();
+        }
+        rethrow;
+      }
+    }
+    return finalize();
+  }
+
+  Future<MeetingRecord?> _finishRecording(bool wasStandbyOnly, bool restartStandbyAfter) async {
     await _platform.stopCapture();
     await _audioSub?.cancel();
     _audioSub = null;
@@ -856,55 +950,65 @@ class MeetingCoordinator extends ChangeNotifier {
 
     final settings = _settings;
     final opts = settings.buildDocOptions();
-    final draft = _draftFolder ??= await _storage.createDraftFolder(
-      startedAt, customRoot: settings.customMeetingsRoot,
-    );
-    late final String markdown;
-    try {
-      await _storage.writeIncrementalNotes(
-        draft, startedAt: startedAt, segments: segmentsCopy,
-        noteMode: settings.noteMode.name,
-      );
-      markdown = await File(
-        '${draft.path}${Platform.pathSeparator}${MeetingStorageService.fileFullNotes}',
-      ).readAsString();
-    } catch (error) {
-      _status = ListenerStatus.idle;
-      _statusBanner = 'Could not save the transcript in ${draft.path}. $error';
-      notifyListeners();
-      rethrow;
-    }
-    _draftFolder = null;
-    _sessionStart = null;
-    _activeSegmentStart = null;
-    _accumulatedElapsed = Duration.zero;
-    _currentRms = 0;
-    _status = ListenerStatus.idle;
-    _statusBanner = 'Transcript saved. Ready for another meeting.';
-    notifyListeners();
-    final documents = _generateDocuments(() async {
-      final analysis = await _llm.analyzeMeeting(
-        segmentsCopy, settings, videoMode: isVideo, sourceMarkdown: markdown,
-        requireReview: segmentsCopy.isNotEmpty && settings.llmBackend == LlmBackendMode.onDeviceLlm,
-        docOptions: opts, onStageProgress: _documentProgress,
-      );
-      final record = await _storage.saveFinalMeeting(
-        outputs: settings.outputs,
-        draftFolder: draft, startedAt: startedAt, endedAt: endedAt,
-        segments: segmentsCopy, analysis: analysis, speakers: speakers,
-        audioWavPath: wavPath, customRoot: settings.customMeetingsRoot,
-        noteMode: settings.noteMode.name, docOptions: opts, onStageProgress: _documentProgress,
-      );
-      if (_status == ListenerStatus.idle && !isVideo && record.speakers.isNotEmpty) {
-        _pendingSpeakerReview = record;
+    Future<MeetingRecord?> save() async {
+      _status = ListenerStatus.processingNotes;
+      late final Directory draft;
+      late final String markdown;
+      try {
+        draft = _draftFolder ??= await _storage.createDraftFolder(
+          startedAt, customRoot: settings.customMeetingsRoot,
+        );
+        await _storage.writeIncrementalNotes(
+          draft, startedAt: startedAt, segments: segmentsCopy,
+          noteMode: settings.noteMode.name,
+        );
+        markdown = await File(
+          '${draft.path}${Platform.pathSeparator}${MeetingStorageService.fileFullNotes}',
+        ).readAsString();
+      } catch (error) {
+        _status = ListenerStatus.idle;
+        _retrySave = save;
+        _statusBanner = 'Could not save the transcript. $error';
+        notifyListeners();
+        rethrow;
       }
-      await refreshMeetings();
-      return record;
-    });
-    if (restartStandbyAfter && settings.autoDetectMeetings) {
-      unawaited(startListening(standbyAutoDetect: true));
+      _retrySave = null;
+      _draftFolder = null;
+      _sessionStart = null;
+      _activeSegmentStart = null;
+      _accumulatedElapsed = Duration.zero;
+      _currentRms = 0;
+      _status = ListenerStatus.idle;
+      _statusBanner = 'Transcript saved. Ready for another meeting.';
+      notifyListeners();
+      final documents = _generateDocuments((attempt) async {
+        final analysis = attempt.analysis ??= await _llm.analyzeMeeting(
+          segmentsCopy, settings, videoMode: isVideo, sourceMarkdown: markdown,
+          requireReview: segmentsCopy.isNotEmpty && settings.llmBackend == LlmBackendMode.onDeviceLlm,
+          docOptions: opts, onStageProgress: _documentProgress,
+        );
+        final record = attempt.saved ??= await _storage.saveFinalMeeting(
+          resumeFolder: attempt.folder,
+          onTarget: (folder) => attempt.folder = folder,
+          outputs: settings.outputs,
+          draftFolder: draft, startedAt: startedAt, endedAt: endedAt,
+          segments: segmentsCopy, analysis: analysis, speakers: speakers,
+          audioWavPath: wavPath, customRoot: settings.customMeetingsRoot,
+          noteMode: settings.noteMode.name, docOptions: opts, onStageProgress: _documentProgress,
+        );
+        if (_status == ListenerStatus.idle && !isVideo && record.speakers.isNotEmpty) {
+          _pendingSpeakerReview = record;
+        }
+        await refreshMeetings();
+        return record;
+      });
+      if (restartStandbyAfter && settings.autoDetectMeetings) {
+        unawaited(startListening(standbyAutoDetect: true));
+      }
+      return documents;
     }
-    return documents;
+
+    return save();
   }
 
   /// Imports an existing .wav recording (with voice speaker ID or speaker-free Video Mode).
@@ -912,10 +1016,14 @@ class MeetingCoordinator extends ChangeNotifier {
     String wavPath, {
     DocGenOptions? docOptions,
   }) async {
+    _retryImport = null;
+    Future<MeetingRecord> retry() => importWavRecording(wavPath, docOptions: docOptions);
     if (!_asr.isReady) {
       await loadSavedAsrModelIfAvailable();
     }
     if (!_asr.isReady) {
+      _retryImport = retry;
+      notifyListeners();
       throw StateError(
         'Please download the free speech model in "AI & Models" first.',
       );
@@ -968,15 +1076,17 @@ class MeetingCoordinator extends ChangeNotifier {
           : _asr.diarizer.reclusterSegments(segments);
       final settings = _settings;
       final opts = docOptions ?? settings.buildDocOptions();
-      documents = _generateDocuments(() async {
-        final analysis = await _llm.analyzeMeeting(
+      documents = _generateDocuments((attempt) async {
+        final analysis = attempt.analysis ??= await _llm.analyzeMeeting(
           segments,
           settings,
           videoMode: isVideo,
           docOptions: opts,
           onStageProgress: _documentProgress,
         );
-        final record = await _storage.saveFinalMeeting(
+        final record = attempt.saved ??= await _storage.saveFinalMeeting(
+          resumeFolder: attempt.folder,
+          onTarget: (folder) => attempt.folder = folder,
           outputs: settings.outputs,
           draftFolder: null,
           startedAt: now,
@@ -995,6 +1105,9 @@ class MeetingCoordinator extends ChangeNotifier {
         await refreshMeetings();
         return record;
       });
+    } catch (_) {
+      _retryImport = retry;
+      rethrow;
     } finally {
       _status = ListenerStatus.idle;
       _statusBanner = 'Ready for another meeting.';
@@ -1009,7 +1122,7 @@ class MeetingCoordinator extends ChangeNotifier {
     DocGenOptions? docOptions,
   }) async {
     final settings = _settings;
-    return _generateDocuments(() async {
+    return _generateDocuments((attempt) async {
       final now = DateTime.now();
       final lines = rawText
           .split('\n')
@@ -1023,13 +1136,15 @@ class MeetingCoordinator extends ChangeNotifier {
       final opts = docOptions ?? settings.buildDocOptions();
 
 
-      final analysis = await _llm.analyzeMeeting(
+      final analysis = attempt.analysis ??= await _llm.analyzeMeeting(
         segments,
         settings,
         docOptions: opts,
         onStageProgress: _documentProgress,
       );
-      final record = await _storage.saveFinalMeeting(
+      final record = attempt.saved ??= await _storage.saveFinalMeeting(
+        resumeFolder: attempt.folder,
+        onTarget: (folder) => attempt.folder = folder,
         outputs: settings.outputs,
         draftFolder: null,
         startedAt: now,
@@ -1056,7 +1171,7 @@ class MeetingCoordinator extends ChangeNotifier {
     final settings = guideRequested && !_settings.outputs.contains('explanation')
         ? _settings.copyWith(outputs: [..._settings.outputs, 'explanation'])
         : _settings;
-    return _generateDocuments(() async {
+    return _generateDocuments((attempt) async {
       final now = DateTime.now();
       final raw = rawOverride ?? await File(filePath).readAsString();
       final parsed = MeetingStorageService.parseNotesMarkdownSegments(
@@ -1071,7 +1186,7 @@ class MeetingCoordinator extends ChangeNotifier {
       final opts = docOptions ?? settings.buildDocOptions();
 
 
-      final finalAnalysis = await _llm.analyzeMeeting(
+      final finalAnalysis = attempt.analysis ??= await _llm.analyzeMeeting(
         parsed.segments,
         settings,
         videoMode: isVideo,
@@ -1088,7 +1203,9 @@ class MeetingCoordinator extends ChangeNotifier {
             : prev,
       );
 
-      final record = await _storage.saveFinalMeeting(
+      final record = attempt.saved ??= await _storage.saveFinalMeeting(
+        resumeFolder: attempt.folder,
+        onTarget: (folder) => attempt.folder = folder,
         outputs: settings.outputs,
         draftFolder: null,
         startedAt: now,

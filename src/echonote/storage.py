@@ -157,6 +157,8 @@ class MeetingStorage:
         outputs: tuple[str, ...] | list[str] = ("full", "explanation", "summary", "tasks"),
         doc_options: DocGenOptions | None = None,
         on_stage_progress: Callable[[str], None] | None = None,
+        resume_folder: Path | None = None,
+        on_target: Callable[[Path], None] | None = None,
     ) -> MeetingRecord:
         segments = correct_transcript_turns(segments, analysis.transcript_spellings)
         root = self.resolve_root(custom_root)
@@ -165,7 +167,10 @@ class MeetingStorage:
             {} if is_video else self.ensure_speaker_profiles(segments, speakers)
         )
 
-        if draft_folder and (draft_folder / FILE_META).exists():
+        if resume_folder is not None:
+            target_dir = resume_folder
+            draft_folder = resume_folder
+        elif draft_folder and (draft_folder / FILE_META).exists():
             # Preserve existing folder when updating an already finalized meeting
             target_dir = draft_folder
         else:
@@ -188,6 +193,8 @@ class MeetingStorage:
         else:
             target_dir.mkdir(parents=True, exist_ok=True)
 
+        if on_target:
+            on_target(target_dir)
         wav_final = target_dir / "meeting_audio.wav"
         resolved_wav = str(wav_final) if wav_final.exists() else audio_wav_path
 

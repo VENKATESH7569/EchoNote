@@ -160,6 +160,8 @@ class MeetingStorageService {
   /// the entire meeting content, containing the 3 requested Markdown files.
   Future<MeetingRecord> saveFinalMeeting({
     required Directory? draftFolder,
+    Directory? resumeFolder,
+    void Function(Directory)? onTarget,
     required DateTime startedAt,
     required DateTime endedAt,
     required List<TranscriptSegment> segments,
@@ -187,7 +189,10 @@ class MeetingStorageService {
         : ensureSpeakerProfiles(segments, existing: speakers);
 
     Directory targetDir;
-    if (draftFolder != null &&
+    if (resumeFolder != null) {
+      targetDir = resumeFolder;
+      draftFolder = resumeFolder;
+    } else if (draftFolder != null &&
         await File('${draftFolder.path}${Platform.pathSeparator}$fileMeta')
             .exists()) {
       targetDir = draftFolder;
@@ -229,6 +234,7 @@ class MeetingStorageService {
       }
     }
 
+    onTarget?.call(targetDir);
     final durationSeconds = maxInt(0, endedAt.difference(startedAt).inSeconds);
 
     // 1) 01_Full_Meeting_Notes.md

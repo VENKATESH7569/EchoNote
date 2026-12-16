@@ -1632,3 +1632,51 @@ def test_contextual_full_notes_repair_keeps_originals_and_topic_boundaries():
     assert [s.segment_id for s in result] == [s.segment_id for s in raw]
     assert [s.offset_seconds for s in result] == list(range(len(lines)))
     assert correct_transcript_turns(result) == result
+
+def test_retry_capture_and_export_keeps_one_meeting(tmp_path, monkeypatch, qapp):
+    from unittest.mock import Mock
+    import echonote.storage as storage
+
+    ctrl = EchoNoteController(auto_download_missing=False)
+    ctrl.settings = EchoNoteSettings(custom_meetings_root=str(tmp_path),
+                                    llm_backend=LlmBackendMode.OFFLINE_ML,
+                                    save_audio_backup=False, outputs=["full", "explanation"])
+    monkeypatch.setattr(ctrl, "asr", Mock(is_ready=True))
+    monkeypatch.setattr(ctrl.capture, "start", Mock(side_effect=[False, True]))
+    try:
+        ctrl.start_listening()
+        assert ctrl.retry_label == "Retry audio capture"
+        assert not list(tmp_path.iterdir())
+        ctrl.retry_failed()
+        assert ctrl.status == ListenerStatus.LISTENING
+        ctrl.asr.flush_all.return_value = []
+        ctrl.asr.get_detected_speakers.return_value = {}
+        ctrl.settings.enable_speaker_diarization = False
+        ctrl.segments.append(TranscriptSegment(datetime.now().isoformat(), "system",
+            "Query folding sends supported transformations to the database."))
+        analyze = Mock(wraps=ctrl.summarizer._nlp.analyze)
+        def offline(segments, settings, **kwargs):
+            return analyze(segments, doc_options=kwargs["doc_options"])
+        monkeypatch.setattr(ctrl.summarizer, "analyze", offline)
+        monkeypatch.setattr(storage, "generate_topic_visuals", lambda **kw: [])
+        from threading import Event
+        failed = Event()
+        def interrupt(*args):
+            failed.set()
+            raise PermissionError("PDF locked")
+        monkeypatch.setattr(storage, "render_pdf", interrupt)
+        ctrl.stop_and_save_async()
+        assert failed.wait(6), (ctrl.background_message, ctrl.status_banner)
+        ctrl._generation_pool.submit(lambda: None).result(timeout=15)
+        assert ctrl.retry_label.startswith("Retry:")
+        def export(path, *args):
+            path.write_bytes(b"completed export")
+        monkeypatch.setattr(storage, "render_pdf", export)
+        monkeypatch.setattr(storage, "inspect_pdf", lambda path, blocks: None)
+        ctrl.retry_failed().result(timeout=30)
+        assert not ctrl.retry_label, ctrl.background_message
+        assert analyze.call_count == 1
+        assert len(list(tmp_path.glob("*/explanation.pdf"))) == 1
+        assert len([p for p in tmp_path.iterdir() if p.is_dir()]) == 1
+    finally:
+        ctrl.shutdown()

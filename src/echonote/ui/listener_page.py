@@ -110,6 +110,9 @@ class ListenerPage(QWidget):
         self.cancel_documents = PushButton("Cancel document generation", self.hero_card)
         self.cancel_documents.clicked.connect(self.ctrl.cancel_document_generation)
         status_col.addWidget(self.cancel_documents)
+        self.retry_button = PushButton("Retry", self.hero_card)
+        self.retry_button.clicked.connect(self.ctrl.retry_failed)
+        status_col.addWidget(self.retry_button)
         top_row.addLayout(status_col)
         top_row.addStretch(1)
         self.timer_label = TitleLabel("00:00:00", self.hero_card)
@@ -338,6 +341,8 @@ class ListenerPage(QWidget):
 
     def refresh(self) -> None:
         self._show_job(self.ctrl.background_message, self.ctrl.document_percent)
+        self.retry_button.setText(self.ctrl.retry_label)
+        self.retry_button.setVisible(bool(self.ctrl.retry_label))
         s = self.ctrl.settings
         st = self.ctrl.status
         is_video = s.note_mode == AppMode.VIDEO

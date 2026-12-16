@@ -74,6 +74,9 @@ class EchoNoteController(QObject):
         self._generation_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="EchoNote-Documents")
         self._generation_lock = threading.Lock()
         self._generation_count = 0
+        self._failed_documents = []
+        self._retry_capture = None
+        self._retry_save = None
         self._active_document_cancel = None
         self.background_message = ""
         self.document_percent = -1
@@ -318,6 +321,26 @@ class EchoNoteController(QObject):
     def start_listening(self, standby: bool = False) -> None:
         if self.status != ListenerStatus.IDLE:
             return
+        if self._retry_save:
+            self._set_banner("Retry saving the previous recording before starting another.")
+            return
+        self._retry_capture = None
+        try:
+            self._start_capture(standby)
+        except Exception as exc:
+            self.capture.stop()
+            self._capture_failed(standby, str(exc))
+
+    def _capture_failed(self, standby, error):
+        self.status = ListenerStatus.IDLE
+        self._retry_capture = standby
+        if self._wav_writer is not None:
+            self._wav_writer.close()
+            self._wav_writer = None
+        self._set_banner(f"Recording could not start. {error} Check the device and retry.")
+        self.state_changed.emit()
+
+    def _start_capture(self, standby):
         if not self.asr.is_ready:
             resolved = self.model_manager.resolve_preset(self.settings.asr_preset)
             if resolved is not None:
@@ -335,17 +358,17 @@ class EchoNoteController(QObject):
             self._active_segment_start = None
             self._accumulated_elapsed_s = 0.0
             self._draft_folder = None
-        else:
-            self._begin_active_session()
 
         ok = self.capture.start(
             capture_mic=self.settings.capture_mic,
             capture_system=self.settings.capture_system,
         )
         if not ok:
-            self.status = ListenerStatus.IDLE
-            self._set_banner("Unable to start Windows audio capture device.")
+            self._capture_failed(standby, "Windows audio capture is unavailable.")
+            return
         else:
+            if not standby:
+                self._begin_active_session()
             self._ui_timer.start()
             mode_txt = (
                 "System Audio Only (Mic OFF)"
@@ -400,6 +423,49 @@ class EchoNoteController(QObject):
             if self._active_document_cancel is not None:
                 self._active_document_cancel.set()
 
+    @property
+    def retry_label(self):
+        if self.status in (ListenerStatus.STANDBY, ListenerStatus.LISTENING, ListenerStatus.PAUSED) and self.capture.needs_retry:
+            return "Reconnect audio"
+        if self.status != ListenerStatus.IDLE:
+            return ""
+        if self._retry_save:
+            return "Retry saving recording"
+        if self._retry_capture is not None:
+            return "Retry audio capture"
+        if self._failed_documents and not self._generation_count:
+            return "Retry: " + self._failed_documents[0][0]
+        return ""
+
+    def retry_failed(self):
+        if not self.retry_label:
+            return
+        if self.capture.needs_retry:
+            self.capture.refresh_output()
+            self.state_changed.emit()
+        elif self._retry_save:
+            retry = self._retry_save
+            self._retry_save = None
+            self.status = ListenerStatus.PROCESSING
+            self.state_changed.emit()
+            threading.Thread(target=retry, daemon=True).start()
+        elif self._retry_capture is not None:
+            self.start_listening(self._retry_capture)
+        else:
+            label, work, open_document = self._failed_documents.pop(0)
+            return self._enqueue_documents(label, work, open_document=open_document)
+
+    def _save_documents(self, progress, **kwargs):
+        # Preserve the analysis and exact destination across export failures.
+        def save(report):
+            if hasattr(report, "retry"):
+                report.retry = save
+            return self.storage.save_final_meeting(
+                **kwargs, on_stage_progress=report,
+                on_target=lambda folder: kwargs.update(resume_folder=folder),
+            )
+        return save(progress)
+
     def _enqueue_documents(self, label, work, *, open_document=False):
         with self._generation_lock:
             self._generation_count += 1
@@ -442,6 +508,7 @@ class EchoNoteController(QObject):
                 self.document_progress.emit(safe, percent)
 
         progress.check_cancel = check_cancel
+        progress.retry = work
 
         def run():
             with self._generation_lock:
@@ -453,6 +520,7 @@ class EchoNoteController(QObject):
                 self.document_progress.emit(label, 0)
                 progress(label)
                 record = work(progress)
+                progress.retry = lambda _: record
                 if open_document:
                     self._open_explanation_id = record.id
                 self.refresh_library()
@@ -464,6 +532,8 @@ class EchoNoteController(QObject):
             except CancelledError:
                 result = "Document generation cancelled."
             except Exception as exc:
+                with self._generation_lock:
+                    self._failed_documents.append((label, progress.retry, open_document))
                 result = redact_sensitive_text(f"{label}: {exc}")
                 self.error_occurred.emit(result)
             finally:
@@ -561,7 +631,7 @@ class EchoNoteController(QObject):
                     doc_options=opts,
                     on_stage_progress=progress,
                 )
-                return self.storage.save_final_meeting(
+                return self._save_documents(progress,
                     outputs=settings.outputs,
                     draft_folder=folder,
                     started_at=started_at,
@@ -573,7 +643,6 @@ class EchoNoteController(QObject):
                     custom_root=settings.custom_meetings_root,
                     note_mode=settings.note_mode.value,
                     doc_options=opts,
-                    on_stage_progress=progress,
                 )
 
             self._draft_folder = None
@@ -595,6 +664,7 @@ class EchoNoteController(QObject):
                 self.status = ListenerStatus.IDLE
                 self.current_rms = 0.0
                 self.rms_changed.emit(0.0)
+                self._retry_save = save_with_feedback
                 message = f"Save interrupted: {exc}"
                 if self._draft_folder and (self._draft_folder / FILE_FULL).is_file():
                     message += f" Open the saved notes to retry: {self._draft_folder / FILE_FULL}"
@@ -676,32 +746,34 @@ class EchoNoteController(QObject):
                     # transcribe_samples already assigns and reclusters every recognized turn.
                     speakers = asr.get_detected_speakers() if diarize else {}
                 del asr
-                progress("Generating selected notes and explanations...")
-                opts = settings.build_doc_options()
-                analysis = self.summarizer.analyze(
-                    segs,
-                    settings,
-                    title_hint=title_hint,
-                    video_mode=is_video,
-                    prefer_local_review=True,
-                    doc_options=opts,
-                    on_stage_progress=progress,
-                )
-                record = self.storage.save_final_meeting(
-                    outputs=settings.outputs,
-                    draft_folder=None,
-                    started_at=now,
-                    ended_at=now + timedelta(seconds=media_duration_s),
-                    segments=segs,
-                    analysis=analysis,
-                    speakers=speakers,
-                    audio_wav_path=media_path if Path(media_path).suffix.lower() == ".wav" else None,
-                    custom_root=settings.custom_meetings_root,
-                    note_mode=AppMode.VIDEO.value if is_video else AppMode.MEETING.value,
-                    doc_options=opts,
-                    on_stage_progress=progress,
-                )
-                return record
+                def generate(progress):
+                    progress.retry = generate
+                    progress("Generating selected notes and explanations...")
+                    opts = settings.build_doc_options()
+                    analysis = self.summarizer.analyze(
+                        segs,
+                        settings,
+                        title_hint=title_hint,
+                        video_mode=is_video,
+                        prefer_local_review=True,
+                        doc_options=opts,
+                        on_stage_progress=progress,
+                    )
+                    record = self._save_documents(progress,
+                        outputs=settings.outputs,
+                        draft_folder=None,
+                        started_at=now,
+                        ended_at=now + timedelta(seconds=media_duration_s),
+                        segments=segs,
+                        analysis=analysis,
+                        speakers=speakers,
+                        audio_wav_path=media_path if not is_url and Path(media_path).suffix.lower() == ".wav" else None,
+                        custom_root=settings.custom_meetings_root,
+                        note_mode=AppMode.VIDEO.value if is_video else AppMode.MEETING.value,
+                        doc_options=opts,
+                    )
+                    return record
+                return generate(progress)
             finally:
                 if temp_dl is not None:
                     shutil.rmtree(temp_dl.parent, ignore_errors=True)
@@ -741,7 +813,7 @@ class EchoNoteController(QObject):
             doc_options=opts,
             on_stage_progress=progress,
         )
-        record = self.storage.save_final_meeting(
+        record = self._save_documents(progress,
             outputs=settings.outputs,
             draft_folder=None,
             started_at=now,
@@ -752,7 +824,6 @@ class EchoNoteController(QObject):
             custom_root=settings.custom_meetings_root,
             note_mode=detected_mode,
             doc_options=opts,
-            on_stage_progress=progress,
         )
         return record
 

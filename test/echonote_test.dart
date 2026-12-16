@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeAudioPlatform extends AudioPlatformService {
   bool paused = false;
   bool capturing = false;
+  bool failStart = false;
   bool? lastPermissionMic;
   bool? lastStartMic;
   bool? lastStartSystem;
@@ -50,6 +51,7 @@ class _FakeAudioPlatform extends AudioPlatformService {
     required bool captureMic,
     required bool captureSystem,
   }) async {
+    if (failStart) return false;
     capturing = true;
     paused = false;
     lastStartMic = captureMic;
@@ -417,7 +419,12 @@ void main() {
       );
 
       expect(find.text('Start Meeting Listener'), findsOneWidget);
+      fakePlatform.failStart = true;
       await tester.runAsync(() => coordinator.startListening());
+      await tester.pump();
+      expect(find.text('Retry audio capture'), findsOneWidget);
+      fakePlatform.failStart = false;
+      await tester.runAsync(() => coordinator.retryFailed());
       await tester.pump();
 
       expect(coordinator.status, ListenerStatus.listening);

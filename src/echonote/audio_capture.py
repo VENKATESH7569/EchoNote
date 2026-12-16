@@ -276,10 +276,21 @@ class WindowsAudioCapture:
             self._on_event("started")
         return True
 
+    @property
+    def needs_retry(self):
+        return self.is_running and any(not runner.is_active() for runner in self._runners)
+
     def refresh_output(self) -> None:
         """Called on the Qt thread while recording, including standby and pause."""
         with self._route_lock:
-            if not self.is_running or self._output_devices is None:
+            if not self.is_running:
+                return
+            if self._output_devices is None:
+                mic = self._runners[0]
+                if not mic.is_active():
+                    mic.stop()
+                    if mic.start() and self._on_event:
+                        self._on_event("Microphone reconnected.")
                 return
             endpoint = bytes(self._output_devices.defaultAudioOutput().id())
             system = next(r for r in self._runners if r.is_loopback)
