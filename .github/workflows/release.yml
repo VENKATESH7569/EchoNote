@@ -124,7 +124,12 @@ jobs:
           $marker = Join-Path $target "_internal/update-build.txt"
           Set-Content -LiteralPath $marker -Value 7300 -Encoding ascii
           $closing = Start-Process pwsh -ArgumentList "-NoProfile -Command Start-Sleep -Seconds 3" -WindowStyle Hidden -PassThru
-          $repair = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /NORESTART /ECHONOTEPID=$($closing.Id) /DIR=`"$target`"" -PassThru -Wait
+          $runtime = [IO.File]::OpenRead((Join-Path $target "_internal/VCRUNTIME140.dll"))
+          try {
+            $repair = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NOCLOSEAPPLICATIONS /NORESTART /ECHONOTEPID=$($closing.Id) /DIR=`"$target`"" -PassThru -Wait
+          } finally {
+            $runtime.Dispose()
+          }
           if ($repair.ExitCode -ne 0 -or (Get-Content -Raw $marker).Trim() -ne $env:ECHONOTE_BUILD -or (Get-Content -Raw (Join-Path $target "installed-build.txt")).Trim() -ne $env:ECHONOTE_BUILD) {
             throw "In-place update failed to restore the installed build"
           }

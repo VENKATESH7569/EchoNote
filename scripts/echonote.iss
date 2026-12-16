@@ -13,7 +13,10 @@ SetupLogging=yes
 RestartApplications=no
 DisableProgramGroupPage=yes
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\_internal\update-build.txt"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\_internal\update-build.txt,\_internal\VCRUNTIME140*.dll"; Flags: recursesubdirs createallsubdirs ignoreversion
+; A still-exiting inference process can hold these libraries open. For equal
+; versions, replace only if the file contents differ.
+Source: "{#SourceDir}\_internal\VCRUNTIME140*.dll"; DestDir: "{app}\_internal"; Flags: replacesameversion
 Source: "{#SourceDir}\_internal\update-build.txt"; DestDir: "{app}\_internal"; Flags: ignoreversion
 [Icons]
 Name: "{userprograms}\EchoNote"; Filename: "{app}\EchoNote.exe"; AppUserModelID: "EchoNote.Desktop"
