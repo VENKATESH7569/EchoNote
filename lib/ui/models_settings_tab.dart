@@ -8,9 +8,10 @@ import '../services/meeting_coordinator.dart';
 import '../services/model_manager_service.dart';
 
 class ModelsSettingsTab extends StatefulWidget {
-  const ModelsSettingsTab({super.key, required this.coordinator});
+  const ModelsSettingsTab({super.key, required this.coordinator, this.onCheckUpdate});
 
   final MeetingCoordinator coordinator;
+  final VoidCallback? onCheckUpdate;
 
   @override
   State<ModelsSettingsTab> createState() => _ModelsSettingsTabState();
@@ -53,6 +54,11 @@ class _ModelsSettingsTabState extends State<ModelsSettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.onCheckUpdate != null && (Platform.isAndroid || Platform.isMacOS || Platform.isIOS))
+          ListTile(
+            title: const Text('App updates'),
+            trailing: TextButton(onPressed: widget.onCheckUpdate, child: const Text('Check for updates')),
+          ),
         Text(
           '1. Free On-Device Speech-to-Text (Deep Learning)',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(

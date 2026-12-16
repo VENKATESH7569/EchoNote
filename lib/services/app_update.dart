@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -41,10 +42,11 @@ Future<void> _clearInstalledApks(Directory cache, int installed) async {
 
 Future<void> checkForAppUpdate(
   GlobalKey<NavigatorState> navigator,
-  bool Function() busy,
-) async {
+  bool Function() busy, {
+  bool manual = false,
+}) async {
   if (!Platform.isAndroid && !Platform.isMacOS && !Platform.isIOS) return;
-  if (Platform.isIOS && _iosChannel.isEmpty) return;
+
   final client = http.Client();
   try {
     final version = await PackageInfo.fromPlatform();
@@ -55,7 +57,8 @@ Future<void> checkForAppUpdate(
     final res = await client
         .get(Uri.https('api.github.com', '/repos/$_repo/releases/latest'))
         .timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200) return;
+    if (res.statusCode != 200)
+      throw HttpException('Update check failed (HTTP ${res.statusCode}).');
     final release = jsonDecode(res.body) as Map;
     final build = int.tryParse(
       RegExp(r'<!-- echonote-build:(\d+) -->')
@@ -64,9 +67,39 @@ Future<void> checkForAppUpdate(
           '',
     );
     final tag = release['tag_name'] as String;
-    if (build == null ||
-        build <= installed ||
-        !RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) {
+    if (build == null || !RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) {
+      throw const FormatException('Invalid update information');
+    }
+    Future<void> details(String message) async {
+      final ctx = navigator.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      await showDialog<void>(
+        context: ctx,
+        builder: (c) => AlertDialog(
+          title: const Text('App details'),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final info =
+        'EchoNote for ${Platform.operatingSystem}\nInstalled: v${version.version} (build $installed)\nAvailable: $tag (build $build)';
+    if (build <= installed) {
+      if (manual) await details(info);
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (!manual && prefs.getInt('ignoredUpdateBuild') == build) return;
+    if (manual && busy()) {
+      await details(
+        '$info\nFinish recording or generating notes before installing.',
+      );
       return;
     }
     final suffix = Platform.isAndroid ? 'Android-universal.apk' : 'macOS.zip';
@@ -82,32 +115,59 @@ Future<void> checkForAppUpdate(
         (asset == null ||
             !RegExp(r'^sha256:[0-9a-f]{64}$')
                 .hasMatch(asset['digest'] ?? ''))) {
-      return;
+      throw const FormatException(
+        'No verified package is available for this device.',
+      );
     }
     while (busy()) {
       await Future<void>.delayed(const Duration(seconds: 10));
     }
     final context = navigator.currentContext;
     if (context == null || !context.mounted) return;
-    final approved = await showDialog<bool>(
+    final approved = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('EchoNote update'),
-        content: Text('Install $tag (build $build)?'),
+        content: Text('$info\nInstall this update?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Later'),
+            onPressed: () => Navigator.pop(c, 'ignore'),
+            child: const Text('Ignore'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, 'no'),
+            child: const Text('No'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Update'),
+            onPressed: () => Navigator.pop(c, 'yes'),
+            child: const Text('Yes'),
           ),
         ],
       ),
     );
-    if (approved != true) return;
+    if (approved == 'ignore') {
+      await prefs.setInt('ignoredUpdateBuild', build);
+      return;
+    }
+    if (approved != 'yes') {
+      if (approved == 'no')
+        await details('$info\nYou can install from Settings at any time.');
+      return;
+    }
+    await prefs.remove('ignoredUpdateBuild');
     if (Platform.isIOS) {
+      if (_iosChannel.isEmpty) {
+        await details(
+          '$info\nDownload the unsigned IPA and use your original signing and sideloading method to update this installation.',
+        );
+        if (!await launchUrl(
+          Uri.https('github.com', '/$_repo/releases/tag/$tag'),
+          mode: LaunchMode.externalApplication,
+        )) {
+          throw const FileSystemException('Could not open the release page');
+        }
+        return;
+      }
       final channel = Uri.parse(_iosChannel);
       if (channel.scheme != 'https' ||
           !{'apps.apple.com', 'testflight.apple.com'}.contains(channel.host)) {
@@ -237,8 +297,7 @@ fi''',
     final ctx = navigator.currentContext;
     if (ctx != null &&
         ctx.mounted &&
-        error is! SocketException &&
-        error is! TimeoutException) {
+        (manual || (error is! SocketException && error is! TimeoutException))) {
       await showDialog<void>(
         context: ctx,
         builder: (c) => AlertDialog(

@@ -72,3 +72,37 @@ def test_runtime_upgrade_preserves_modified_and_untracked_files(tmp_path):
     assert not stale.exists()
     assert modified.read_bytes() == b"local changes"
     assert keep.exists() and notes.exists()
+
+def test_ignore_is_per_build_and_settings_can_retry(monkeypatch):
+    from echonote import updater
+    from PySide6.QtWidgets import QMessageBox
+
+    buttons = QMessageBox.StandardButton
+    dialog = Mock()
+    dialog.StandardButton = buttons
+    monkeypatch.setattr(updater, "QMessageBox", dialog)
+    thread = Mock()
+    monkeypatch.setattr(updater, "Thread", thread)
+    state = {}
+    controller = Mock(build=7400, manual=False)
+    controller.busy.return_value = False
+    controller.settings.value.side_effect = lambda name, default, **kw: state.get(name, default)
+    controller.settings.setValue.side_effect = state.__setitem__
+    controller.settings.remove.side_effect = lambda name: state.pop(name, None)
+    update = ("v1.0.3", 7500, "unused", "digest")
+    dialog.return_value.exec.return_value = buttons.Ignore
+    WindowsUpdater.offer(controller, update)
+    WindowsUpdater.offer(controller, update)
+    assert state == {"ignoredBuild": 7500}
+    assert dialog.call_count == 1
+    dialog.return_value.exec.return_value = buttons.No
+    WindowsUpdater.offer(controller, ("v1.0.3", 7600, "unused", "digest"))
+    assert "build 7600" in dialog.information.call_args.args[-1]
+    controller.manual = True
+    dialog.return_value.exec.return_value = buttons.Yes
+    WindowsUpdater.offer(controller, update)
+    thread.return_value.start.assert_called_once()
+    assert not state
+    controller.build = 7500
+    WindowsUpdater.offer(controller, update)
+    assert "Repair" in dialog.return_value.setInformativeText.call_args.args[0]

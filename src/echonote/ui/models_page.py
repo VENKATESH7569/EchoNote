@@ -51,6 +51,10 @@ class ModelsPage(QWidget):
         root.setSpacing(14)
         root.addWidget(TitleLabel("AI Models, Speaker ID & Settings", body))
 
+        self.update_button = PushButton("Check for updates", body)
+        root.addWidget(self.update_button)
+        self.update_button.hide()  # The installed Windows updater enables this action.
+
         # Section 1: Offline Speech-to-Text + Voice Speaker ID
         stt_card = CardWidget(body)
         st = QVBoxLayout(stt_card)

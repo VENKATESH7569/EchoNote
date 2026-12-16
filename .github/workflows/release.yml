@@ -121,6 +121,13 @@ jobs:
           $installer = (Get-ChildItem dist/*-Windows-x64.exe).FullName
           $setup = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$target`"" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          $marker = Join-Path $target "_internal/update-build.txt"
+          Set-Content -LiteralPath $marker -Value 7300 -Encoding ascii
+          $closing = Start-Process pwsh -ArgumentList "-NoProfile -Command Start-Sleep -Seconds 3" -WindowStyle Hidden -PassThru
+          $repair = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT /NORESTART /ECHONOTEPID=$($closing.Id) /DIR=`"$target`"" -PassThru -Wait
+          if ($repair.ExitCode -ne 0 -or (Get-Content -Raw $marker).Trim() -ne $env:ECHONOTE_BUILD -or (Get-Content -Raw (Join-Path $target "installed-build.txt")).Trim() -ne $env:ECHONOTE_BUILD) {
+            throw "In-place update failed to restore the installed build"
+          }
           $exe = Join-Path $target "EchoNote.exe"
           python -c "import pefile,sys; pe=pefile.PE(sys.argv[1]); assert any(e.id==14 for e in pe.DIRECTORY_ENTRY_RESOURCE.entries)" $exe
           if ($LASTEXITCODE) { throw "Missing Windows icon resource" }

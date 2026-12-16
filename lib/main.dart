@@ -128,6 +128,7 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
   final MeetingCoordinator _coordinator = MeetingCoordinator();
   int _selectedIndex = 0;
   Timer? _updateTimer;
+  bool _checkingUpdate = false;
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -139,13 +140,19 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
     }
   }
 
-  Future<void> _checkForUpdates() async {
-    if (!mounted) return;
-    await checkForAppUpdate(_navigator, () =>
-      ![ListenerStatus.idle, ListenerStatus.standbyAutoDetect].contains(_coordinator.status) ||
-      (_coordinator.documentPercent >= 0 && _coordinator.documentPercent < 100));
-    if (mounted) {
-      _updateTimer = Timer(const Duration(hours: 6), _checkForUpdates);
+  Future<void> _checkForUpdates({bool manual = false}) async {
+    if (!mounted || _checkingUpdate) return;
+    _checkingUpdate = true;
+    _updateTimer?.cancel();
+    try {
+      await checkForAppUpdate(_navigator, () =>
+        ![ListenerStatus.idle, ListenerStatus.standbyAutoDetect].contains(_coordinator.status) ||
+        (_coordinator.documentPercent >= 0 && _coordinator.documentPercent < 100), manual: manual);
+    } finally {
+      _checkingUpdate = false;
+      if (mounted && kReleaseMode) {
+        _updateTimer = Timer(const Duration(hours: 6), () => _checkForUpdates());
+      }
     }
   }
 
@@ -183,7 +190,7 @@ class _EchoNoteAppState extends State<EchoNoteApp> {
               onNavigateToModels: () => setState(() => _selectedIndex = 2),
             ),
             MeetingsLibraryTab(coordinator: _coordinator),
-            ModelsSettingsTab(coordinator: _coordinator),
+            ModelsSettingsTab(coordinator: _coordinator, onCheckUpdate: () => _checkForUpdates(manual: true)),
           ];
 
           return Scaffold(
