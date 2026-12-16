@@ -1633,7 +1633,8 @@ def test_contextual_full_notes_repair_keeps_originals_and_topic_boundaries():
     assert [s.offset_seconds for s in result] == list(range(len(lines)))
     assert correct_transcript_turns(result) == result
 
-def test_retry_capture_and_export_keeps_one_meeting(tmp_path, monkeypatch, qapp):
+@pytest.mark.parametrize("unfinished", [True, False])
+def test_retry_capture_and_export_keeps_one_meeting(tmp_path, monkeypatch, qapp, unfinished):
     from unittest.mock import Mock
     import echonote.storage as storage
 
@@ -1656,7 +1657,11 @@ def test_retry_capture_and_export_keeps_one_meeting(tmp_path, monkeypatch, qapp)
             "Query folding sends supported transformations to the database."))
         analyze = Mock(wraps=ctrl.summarizer._nlp.analyze)
         def offline(segments, settings, **kwargs):
-            return analyze(segments, doc_options=kwargs["doc_options"])
+            result = analyze(segments, doc_options=kwargs["doc_options"])
+            if unfinished and analyze.call_count == 1:
+                result.unfinished_lessons = ["Missing lesson"]
+                failed.set()
+            return result
         monkeypatch.setattr(ctrl.summarizer, "analyze", offline)
         monkeypatch.setattr(storage, "generate_topic_visuals", lambda **kw: [])
         from threading import Event
@@ -1669,13 +1674,17 @@ def test_retry_capture_and_export_keeps_one_meeting(tmp_path, monkeypatch, qapp)
         assert failed.wait(6), (ctrl.background_message, ctrl.status_banner)
         ctrl._generation_pool.submit(lambda: None).result(timeout=15)
         assert ctrl.retry_label.startswith("Retry:")
+        if unfinished:
+            assert "still needs lessons" in ctrl.background_message
+            ctrl.retry_failed().result(timeout=30)
+            assert "PDF locked" in ctrl.background_message
         def export(path, *args):
             path.write_bytes(b"completed export")
         monkeypatch.setattr(storage, "render_pdf", export)
         monkeypatch.setattr(storage, "inspect_pdf", lambda path, blocks: None)
         ctrl.retry_failed().result(timeout=30)
         assert not ctrl.retry_label, ctrl.background_message
-        assert analyze.call_count == 1
+        assert analyze.call_count == (2 if unfinished else 1)
         assert len(list(tmp_path.glob("*/explanation.pdf"))) == 1
         assert len([p for p in tmp_path.iterdir() if p.is_dir()]) == 1
     finally:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QIcon
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QMessageBox
 from qfluentwidgets import (
     FluentIcon as FIF,
     FluentWindow,
@@ -163,7 +163,17 @@ class EchoNoteMainWindow(FluentWindow):
         self.raise_()
         self.activateWindow()
 
+    def _saving(self):
+        if self.ctrl._generation_count or self.ctrl.status == ListenerStatus.PROCESSING:
+            self.restore_from_tray()
+            QMessageBox.information(self, "EchoNote is saving",
+                "Wait for saving to finish or cancel document generation before quitting.")
+            return True
+        return False
+
     def quit_app(self) -> None:
+        if self._force_quit or self._saving():
+            return
         self._force_quit = True
         self.ctrl.shutdown()
         self.tray.hide()
@@ -174,6 +184,12 @@ class EchoNoteMainWindow(FluentWindow):
             event.ignore()
             self.hide_to_tray()
             return
-        self.ctrl.shutdown()
-        self.tray.hide()
+        if not self._force_quit:
+            if self._saving():
+                event.ignore()
+                return
+            self._force_quit = True
+            self.ctrl.shutdown()
+            self.tray.hide()
+            QApplication.quit()
         super().closeEvent(event)

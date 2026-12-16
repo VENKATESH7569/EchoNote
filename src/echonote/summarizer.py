@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .diagnostics import failure, log
+
 from concurrent.futures import CancelledError
 from dataclasses import replace
 from functools import lru_cache
@@ -265,10 +267,12 @@ class SummarizerService:
                                                review=getattr(raw, "review_chapter", raw.timed_chapter),
                                                revise=getattr(raw, "review_chapter", raw.timed_chapter))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
-            except GuideError as exc:
+            except (GuideError, TimeoutError) as exc:
+                failure("analysis", exc)
                 failures.append(exc)
         if (settings.llm_backend == LlmBackendMode.AUTO and not require_review and failures
-                and all(isinstance(error, InvalidModelResponse) for error in failures)):
+                and all(isinstance(error, (InvalidModelResponse, TimeoutError)) for error in failures)):
+            log.info("analysis.offline_fallback")
             emit_stage("Generating offline notes from the transcript after AI validation failed")
             return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint,
                                      doc_options=opts, on_stage_progress=emit_stage)
@@ -293,8 +297,11 @@ class SummarizerService:
                 timeout=90,
                 verify=True,
             )
+            if not r.ok:
+                log.warning("provider.ollama http=%s", r.status_code)
             return r.json().get("message", {}).get("content") if r.ok else None
-        except Exception:
+        except Exception as exc:
+            failure("provider.ollama", exc)
             return None
 
     @staticmethod
@@ -311,9 +318,12 @@ class SummarizerService:
                 timeout=60,
                 verify=True,
             )
+            if not r.ok:
+                log.warning("provider.gemini http=%s", r.status_code)
             cands = r.json().get("candidates", []) if r.ok else []
             return cands[0]["content"]["parts"][0]["text"] if cands else None
-        except Exception:
+        except Exception as exc:
+            failure("provider.gemini", exc)
             return None
 
     @staticmethod
@@ -331,9 +341,12 @@ class SummarizerService:
                 timeout=60,
                 verify=True,
             )
+            if not r.ok:
+                log.warning("provider.groq http=%s", r.status_code)
             choices = r.json().get("choices", []) if r.ok else []
             return choices[0]["message"]["content"] if choices else None
-        except Exception:
+        except Exception as exc:
+            failure("provider.groq", exc)
             return None
 
     @staticmethod
@@ -354,7 +367,10 @@ class SummarizerService:
                 timeout=90,
                 verify=True,
             )
+            if not r.ok:
+                log.warning("provider.nvidia_nim http=%s", r.status_code)
             choices = r.json().get("choices", []) if r.ok else []
             return choices[0]["message"]["content"] if choices else None
-        except Exception:
+        except Exception as exc:
+            failure("provider.nvidia_nim", exc)
             return None

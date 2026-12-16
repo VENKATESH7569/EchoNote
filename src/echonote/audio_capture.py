@@ -128,6 +128,8 @@ class _WasapiStreamRunner:
             self._stream.start_stream()
             return True
         except Exception as exc:
+            from .diagnostics import failure
+            failure('capture.open', exc)
             if self._on_event:
                 self._on_event(f"{self.source_name}_capture_unavailable: {exc}")
             self.stop()

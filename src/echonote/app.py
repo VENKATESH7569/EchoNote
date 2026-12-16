@@ -42,6 +42,8 @@ def main() -> int:
     server = QLocalServer()
     server.listen(_IPC_KEY)
 
+    from .diagnostics import start
+    start(app)
     from .controller import EchoNoteController
     from .ui.main_window import EchoNoteMainWindow
 

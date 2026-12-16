@@ -160,6 +160,34 @@ class MeetingStorage:
         resume_folder: Path | None = None,
         on_target: Callable[[Path], None] | None = None,
     ) -> MeetingRecord:
+        # Validate before renaming the draft or committing to an export-only retry.
+        opts = (
+            doc_options
+            if doc_options is not None
+            else DocGenOptions.restore(analysis.guide_settings) if analysis.guide_settings
+            else DocGenOptions(
+                style=DocxStylePreset(analysis.doc_style)
+                if analysis.doc_style in {e.value for e in DocxStylePreset}
+                else DocxStylePreset.VISUAL_GUIDE,
+                depth=ExplanationDepth(analysis.explanation_depth)
+                if analysis.explanation_depth in {e.value for e in ExplanationDepth}
+                else ExplanationDepth.BEGINNER,
+            )
+        ).with_preset_defaults()
+
+        if "explanation" in outputs:
+            analysis.guide_settings = opts.public_settings()
+            unfinished = analysis.unfinished_lessons or [topic.topic for topic in analysis.topic_explanations
+                          if topic.simple_meaning.startswith("Source outline. The local model did not finish")]
+            if unfinished:
+                raise ValueError("Explanation still needs lessons on " + ", ".join(unfinished)
+                                 + ". Retry generation to reuse completed local chapters.")
+            if opts.validate_content and opts.style == DocxStylePreset.COMPLETE:
+                from .manuscript import validate_lessons
+                if on_stage_progress:
+                    on_stage_progress("Checking lesson coverage and worked examples")
+                validate_lessons(analysis, opts)
+
         segments = correct_transcript_turns(segments, analysis.transcript_spellings)
         root = self.resolve_root(custom_root)
         is_video = note_mode == "video"
@@ -205,20 +233,6 @@ class MeetingStorage:
         explanation_pdf_file = target_dir / FILE_EXPLANATION
         explanation_md_file = target_dir / FILE_EXPLANATION_MD
 
-        opts = (
-            doc_options
-            if doc_options is not None
-            else DocGenOptions.restore(analysis.guide_settings) if analysis.guide_settings
-            else DocGenOptions(
-                style=DocxStylePreset(analysis.doc_style)
-                if analysis.doc_style in {e.value for e in DocxStylePreset}
-                else DocxStylePreset.VISUAL_GUIDE,
-                depth=ExplanationDepth(analysis.explanation_depth)
-                if analysis.explanation_depth in {e.value for e in ExplanationDepth}
-                else ExplanationDepth.BEGINNER,
-            )
-        ).with_preset_defaults()
-
         if "full" in outputs:
             full_file.write_text(
                 self._build_full_md(
@@ -234,17 +248,6 @@ class MeetingStorage:
                 encoding="utf-8",
             )
         if "explanation" in outputs:
-            analysis.guide_settings = opts.public_settings()
-            unfinished = analysis.unfinished_lessons or [topic.topic for topic in analysis.topic_explanations
-                          if topic.simple_meaning.startswith("Source outline. The local model did not finish")]
-            if unfinished:
-                raise ValueError("Explanation still needs lessons on " + ", ".join(unfinished)
-                                 + ". Retry generation to reuse completed local chapters.")
-            if opts.validate_content and opts.style == DocxStylePreset.COMPLETE:
-                from .manuscript import validate_lessons
-                if on_stage_progress:
-                    on_stage_progress("Checking lesson coverage and worked examples")
-                validate_lessons(analysis, opts)
             supplemental = {}
             topic_visuals = generate_topic_visuals(
                 supplemental=supplemental,

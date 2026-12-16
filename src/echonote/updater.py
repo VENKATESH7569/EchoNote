@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from . import __version__
+from .diagnostics import failure
 
 REPOSITORY = "VENKATESH7569/EchoNote"
 
@@ -98,6 +99,7 @@ class WindowsUpdater(QObject):
                 raise ValueError("The latest release has no verified Windows installer.")
             self.found.emit(update)
         except (OSError, KeyError, ValueError, requests.RequestException) as error:
+            failure('update.check', error)
             if self.manual:
                 self.failed.emit(str(error))
             else:
@@ -167,6 +169,7 @@ class WindowsUpdater(QObject):
             target.replace(installer)
             self.downloaded.emit(str(installer))
         except (OSError, ValueError, requests.RequestException) as error:
+            failure('update.download', error)
             if target:
                 target.unlink(missing_ok=True)
             self.failed.emit(str(error))
@@ -179,6 +182,7 @@ class WindowsUpdater(QObject):
             subprocess.Popen([path,"/SILENT","/NORESTART","/ECHONOTEUPDATE=1",
                               f"/DIR={Path(sys.executable).parent}", f"/ECHONOTEPID={os.getpid()}"],cwd=os.path.dirname(path))
         except OSError as error:
+            failure('update.install', error)
             clear_update_cache()
             self.failed.emit(str(error))
             return

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import requests
+from .diagnostics import failure
 
 
 class IncompleteStructuredResponse(RuntimeError):
@@ -186,9 +187,13 @@ class LocalLlamaServer:
                 if structured is not None:
                     raise IncompleteStructuredResponse("stream ended before the JSON object was complete")
                 return None
-        except (CancelledError, IncompleteStructuredResponse, TimeoutError):
+        except (CancelledError, TimeoutError):
             raise
-        except Exception:
+        except IncompleteStructuredResponse as exc:
+            failure("model.truncated", exc)
+            raise
+        except Exception as exc:
+            failure("model.request", exc)
             return None
 
     def _stop_locked(self) -> None:

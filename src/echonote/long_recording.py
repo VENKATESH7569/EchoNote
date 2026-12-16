@@ -10,6 +10,7 @@ from pydantic_core import PydanticCustomError
 
 from .indexed_guide import explicit_reference_matches, index_turns, reference_candidates
 from .learning_guide import Code, Calculation, Diagram, JoinCheck, Record, Review, StructuredPrompt, Table, TableOperation, Text
+from .diagnostics import failure, log
 from .local_llm import IncompleteStructuredResponse
 from .models import CodeExampleSpec, DiagramEdge, DiagramNode, DiagramSpec, TopicExplanation
 
@@ -407,6 +408,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                         "one small concrete input and its exact output, and a limitation. Do not re-teach "
                         "the other subjects. If speech is unclear, do not invent terms.", base_schema)
             except (ValidationError, ChapterTimeLimit, IncompleteStructuredResponse) as exc:
+                failure("chapter.index", exc)
                 progress(f"Chapter {index + 1} needs an independent draft ({type(exc).__name__})")
         schema = writing_schema(" ".join(samples), options.include_code)
         guidance = {
@@ -605,9 +607,11 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                 draft = candidate
                 if cache:
                     cache.put(key, draft.model_dump_json())
-            except ChapterTimeLimit:
+            except ChapterTimeLimit as exc:
+                failure("chapter.timeout", exc)
                 break
             except ValidationError as exc:
+                failure("chapter.validation", exc)
                 if candidate is None:
                     try:
                         previous_fields = json.loads(raw or "")
@@ -627,7 +631,8 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                 if structure_failures >= attempt_limit:
                     break
                 continue
-            except IncompleteStructuredResponse:
+            except IncompleteStructuredResponse as exc:
+                failure("chapter.truncated", exc)
                 corrections = "Use a shorter example and concise complete sentences. Close the entire JSON object."
                 progress(f"Checking lesson {position+1}: retrying an incomplete response")
                 structure_failures += 1
@@ -635,6 +640,7 @@ def teach_recording(analysis, options, settings, engine, complete, progress, can
                     break
                 continue
         if draft is None:
+            log.warning("chapter.incomplete position=%d requests=%d", position + 1, requests)
             analysis.unfinished_lessons.append(original.topic)
             # Preserve evidence and distinguish it from independently written teaching.
             topics.append(TopicExplanation(original.topic, original.timestamp_range,

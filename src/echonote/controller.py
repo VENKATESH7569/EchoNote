@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .diagnostics import failure, log
+
 import os
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from copy import deepcopy
@@ -438,6 +440,7 @@ class EchoNoteController(QObject):
         return ""
 
     def retry_failed(self):
+        log.info('retry.requested')
         if not self.retry_label:
             return
         if self.capture.needs_retry:
@@ -458,11 +461,15 @@ class EchoNoteController(QObject):
     def _save_documents(self, progress, **kwargs):
         # Preserve the analysis and exact destination across export failures.
         def save(report):
-            if hasattr(report, "retry"):
-                report.retry = save
+            def ready(folder):
+                kwargs["resume_folder"] = folder
+                if hasattr(report, "retry"):
+                    report.retry = save
+                log.info("export.start")
+
+            log.info("documents.validate")
             return self.storage.save_final_meeting(
-                **kwargs, on_stage_progress=report,
-                on_target=lambda folder: kwargs.update(resume_folder=folder),
+                **kwargs, on_stage_progress=report, on_target=ready,
             )
         return save(progress)
 
@@ -517,9 +524,11 @@ class EchoNoteController(QObject):
             result = label
             finished = False
             try:
+                log.info('documents.start')
                 self.document_progress.emit(label, 0)
                 progress(label)
                 record = work(progress)
+                log.info('documents.saved')
                 progress.retry = lambda _: record
                 if open_document:
                     self._open_explanation_id = record.id
@@ -532,6 +541,7 @@ class EchoNoteController(QObject):
             except CancelledError:
                 result = "Document generation cancelled."
             except Exception as exc:
+                failure('documents', exc)
                 with self._generation_lock:
                     self._failed_documents.append((label, progress.retry, open_document))
                 result = redact_sensitive_text(f"{label}: {exc}")
@@ -664,6 +674,7 @@ class EchoNoteController(QObject):
                 self.status = ListenerStatus.IDLE
                 self.current_rms = 0.0
                 self.rms_changed.emit(0.0)
+                failure('transcript.save', exc)
                 self._retry_save = save_with_feedback
                 message = f"Save interrupted: {exc}"
                 if self._draft_folder and (self._draft_folder / FILE_FULL).is_file():
@@ -960,6 +971,7 @@ class EchoNoteController(QObject):
                     break
                 self._process_chunk(chunk)
             except Exception as exc:
+                failure('transcription', exc)
                 self.error_occurred.emit(str(exc))
             finally:
                 self._chunk_queue.task_done()

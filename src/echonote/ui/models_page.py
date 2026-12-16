@@ -55,6 +55,13 @@ class ModelsPage(QWidget):
         root.addWidget(self.update_button)
         self.update_button.hide()  # The installed Windows updater enables this action.
 
+        from ..diagnostics import directory
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        logs = PushButton("Open diagnostic logs", body)
+        logs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory()))))
+        root.addWidget(logs)
+
         # Section 1: Offline Speech-to-Text + Voice Speaker ID
         stt_card = CardWidget(body)
         st = QVBoxLayout(stt_card)

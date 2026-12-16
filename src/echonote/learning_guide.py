@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .diagnostics import failure, log
+
 import ast
 import json
 import re
@@ -1014,16 +1016,19 @@ def ask(complete, schema, instruction, payload, check=None, *, split_on_truncati
                 cache.pop(key, None)
     feedback = ""
     reason = "incomplete response"
-    for _ in range(getattr(complete, "attempts", 2)):
+    for attempt in range(getattr(complete, "attempts", 2)):
+        log.info("model.start schema=%s attempt=%d", schema.__name__, attempt + 1)
         try:
             raw = complete(StructuredPrompt(system + feedback, grammar), data)
         except IncompleteStructuredResponse as error:
+            failure("truncated." + schema.__name__, error)
             if split_on_truncation:
                 raise
             reason = str(error)
             feedback = "\nThe previous response was cut off. Omit empty optional fields and use concise values."
             continue
         if not raw:
+            log.warning("model.empty schema=%s", schema.__name__)
             reason = "incomplete response"
             feedback = "\nReturn concise JSON directly."
             continue
@@ -1043,8 +1048,10 @@ def ask(complete, schema, instruction, payload, check=None, *, split_on_truncati
                 cache[key] = result.model_dump_json()
                 if disk:
                     disk.put(key, cache[key])
+            log.info("model.ok schema=%s", schema.__name__)
             return result
         except (ValidationError, ValueError) as exc:
+            failure("validation." + schema.__name__, exc)
             reason = "response did not satisfy the evidence or structure checks"
             feedback = "\nCorrect the previous response: " + str(exc)[:600]
     raise InvalidModelResponse(f"The AI response failed {schema.__name__} validation ({reason}).")
@@ -1096,6 +1103,30 @@ def check_evidence(notes, source):
             value = getattr(item, field)
             if value and value.casefold() not in item.evidence.casefold():
                 setattr(item, field, None)
+
+
+def index_turns(planner, turns, *, split=True):
+    """Retry a failed index in smaller batches with the original evidence IDs."""
+    def valid(indexed):
+        numbers = indexed.concepts + indexed.decisions + indexed.actions
+        if any(n not in turns for n in numbers):
+            raise ValueError("Use only numbered nonempty lines in this section.")
+
+    try:
+        return [ask(planner, SourceIndex,
+            "Return integer line IDs only. Select up to 16 distinct concepts, qualifications "
+            "or demonstrations. Select up to 4 explicit decisions and 4 future commitments. "
+            "Use empty arrays where appropriate.",
+            {"lines": turns}, valid, split_on_truncation=split and len(turns) > 1)]
+    except (InvalidModelResponse, IncompleteStructuredResponse):
+        if not split or len(turns) < 2:
+            raise
+        log.info("index.split turns=%d", len(turns))
+        entries = list(turns.items())
+        middle = len(entries) // 2
+        left = index_turns(planner, dict(entries[:middle]), split=False)
+        right = index_turns(planner, dict(entries[middle:]), split=False)
+        return left + right
 
 
 def initial_outline_evidence(part):
@@ -1274,30 +1305,24 @@ def build_guide(
         planner = getattr(complete, "plan_topics", complete)
         if getattr(planner, "local_planner", False) and len(parts) > 1:
             lines = part.splitlines()
-            def valid(indexed):
-                numbers = indexed.concepts + indexed.decisions + indexed.actions
-                if any(n < 1 or n > len(lines) or not lines[n-1].strip() for n in numbers):
-                    raise ValueError("Use only numbered nonempty lines in this section.")
             # Restoration uses the original line, including speaker and timestamp.
             # The indexer only needs the turn number and words when selecting IDs.
             turns = {}
             for n, line in enumerate(lines, 1):
                 if line.strip():
                     turns[n] = re.sub(r"^\s*-?\s*\*\*\[\d{1,2}(?::\d{2}){1,2}\]\s*", "", line).replace("**", "")
-            index_map = ask(planner, SourceIndex,
-                "Return integer line IDs only. Select lines that introduce distinct concepts, "
-                "qualifications or worked demonstrations. Combine repeated mentions. Select decisions "
-                "only when someone explicitly agrees, and actions only when someone commits to a future task. "
-                "Use empty arrays where appropriate.",
-                {"lines": turns}, valid)
+            batches = index_turns(planner, turns)
+
+            def selected(field):
+                return dict.fromkeys(n for batch in batches for n in getattr(batch, field))
             note = Notes(concepts=[Concept(fact=lines[n-1], source_line=n)
-                                   for n in dict.fromkeys(index_map.concepts)],
+                                   for n in selected("concepts")],
                          decisions=[], actions=[], uncertainties=[])
             # Keep the exact attributed turn; review candidates together after extraction.
-            for n in dict.fromkeys(index_map.actions):
+            for n in selected("actions"):
                 turn = lines[n-1].strip()
                 note.actions.append(Commitment(task=turn, evidence=turn))
-            for n in dict.fromkeys(index_map.decisions):
+            for n in selected("decisions"):
                 turn = lines[n-1].strip()
                 note.decisions.append(Decision(decision=turn, evidence=turn))
             check_evidence(note, part)
