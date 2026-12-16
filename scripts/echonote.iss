@@ -14,6 +14,8 @@ DisableProgramGroupPage=yes
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
 Name: "{userprograms}\EchoNote"; Filename: "{app}\EchoNote.exe"; AppUserModelID: "EchoNote.Desktop"
+[UninstallDelete]
+Type: files; Name: "{app}\echonote-runtime.json"
 [Run]
 Filename: "{app}\EchoNote.exe"; Description: "Open EchoNote"; Flags: postinstall nowait skipifsilent
 

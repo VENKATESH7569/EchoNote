@@ -60,8 +60,11 @@ def main() -> int:
 
     server.newConnection.connect(_on_new_instance)
     win.show()
-    if sys.platform == "win32" and getattr(sys, "frozen", False):
+    if (sys.platform == "win32" and getattr(sys, "frozen", False)
+            and any(Path(sys.executable).parent.glob("unins*.dat"))):
         from .updater import WindowsUpdater
+        from .runtime_files import prune_runtime
+        prune_runtime(Path(sys.executable).parent)
         win.updater = WindowsUpdater(win)
     return app.exec()
 

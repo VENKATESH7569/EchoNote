@@ -819,6 +819,7 @@ class MeetingStorage:
                     "AI Engine:**",
                     "Speakers Detected:**",
                     "Total Segments:**",
+                    "Segments Captured:**",
                     "Mode:**",
                     "Date:**",
                 )
@@ -828,8 +829,11 @@ class MeetingStorage:
                 low_h = line.lower()
                 if any(
                     h in low_h
-                    for h in ("continuous video notes", "continuous notes", "speaker breakdown")
+                    for h in ("continuous video notes", "continuous notes", "speaker breakdown", "full unbroken notes")
                 ):
+                    if low_h == "## continuous video notes" and not segments:
+                        note_mode = "video"
+                        continue
                     break
                 if any(
                     h in low_h

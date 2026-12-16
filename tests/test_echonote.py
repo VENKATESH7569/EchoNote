@@ -49,6 +49,85 @@ def pdf_text(path):
     return " ".join(" ".join(document.getAllText(i).text().split()) for i in range(document.pageCount()))
 
 
+@pytest.mark.parametrize("mode", ["meeting", "video"])
+def test_import_live_draft_reads_only_spoken_turns(tmp_path, mode):
+    from echonote.guide_adapter import transcript_for_lessons
+    from echonote.storage import FILE_FULL
+
+    start = datetime.now()
+    turn = TranscriptSegment(start.isoformat(), "system", "Filter the rows first.",
+                             speaker_label="Alex", offset_seconds=10)
+    store = MeetingStorage()
+    store.write_incremental_notes(tmp_path, start, [turn], mode)
+    source = (tmp_path / FILE_FULL).read_text(encoding="utf-8")
+    _, recovered, _, detected = store.parse_notes_markdown_segments(source, start)
+    assert detected == mode
+    assert [(s.text, s.offset_seconds) for s in recovered] == [(turn.text, 10)]
+    assert transcript_for_lessons(source) == source.splitlines()[-1]
+
+
+@pytest.mark.parametrize("require_review", [True, False])
+def test_auto_invalid_model_keeps_review_policy(monkeypatch, require_review):
+    from echonote.learning_guide import GuideError, InvalidModelResponse
+    import echonote.summarizer as summarizer
+
+    service = SummarizerService()
+    monkeypatch.setattr(service, "fetch_ollama_models", lambda url: ["fixture"])
+    monkeypatch.setattr(service._model_manager, "resolve_llama_server", lambda: None)
+
+    def fail_validation(*args):
+        raise InvalidModelResponse("Unverified source citations")
+
+    monkeypatch.setattr(summarizer, "reviewed_analysis", fail_validation)
+    settings = EchoNoteSettings(llm_backend=LlmBackendMode.AUTO, outputs=["full", "explanation"])
+    turns = [TranscriptSegment(datetime.now().isoformat(), "system",
+                               "Query folding sends supported filters to the data source.")]
+    if require_review:
+        with pytest.raises(GuideError, match="Unverified source citations"):
+            service.analyze(turns, settings, require_review=True)
+    else:
+        analysis = service.analyze(turns, settings)
+        assert analysis.engine_used and analysis.topic_explanations
+
+
+@pytest.mark.parametrize("with_mic", [False, True])
+def test_recording_follows_new_output_without_restarting_session(monkeypatch, with_mic):
+    from unittest.mock import Mock
+    from PySide6 import QtMultimedia
+    from echonote import audio_capture as audio
+
+    devices = Mock()
+    devices.defaultAudioOutput.return_value.id.return_value = b"wired"
+    monkeypatch.setattr(QtMultimedia, "QMediaDevices", lambda: devices)
+    monkeypatch.setattr(audio, "pyaudio", Mock())
+    opened = []
+
+    def start(runner):
+        opened.append(runner.source_name)
+        runner._stream = Mock()
+        runner._stream.is_active.return_value = True
+        return True
+
+    monkeypatch.setattr(audio._WasapiStreamRunner, "start", start)
+    capture = audio.WindowsAudioCapture(lambda chunk: None)
+    assert capture.start(capture_mic=with_mic, capture_system=True)
+    expected = ["system", "mic"] if with_mic else ["system"]
+    streams = [r._stream for r in capture._runners]
+    capture.set_paused(True)
+    devices.defaultAudioOutput.return_value.id.return_value = b""
+    capture.refresh_output()
+    devices.defaultAudioOutput.return_value.id.return_value = b"bluetooth"
+    capture.refresh_output()
+    capture.refresh_output()
+    assert opened == expected * 2
+    assert capture.is_running and capture.is_paused
+    for stream in streams:
+        stream.close.assert_called_once()
+    capture.stop()
+    capture.refresh_output()
+    assert opened == expected * 2
+
+
 def test_stop_preserves_final_turn_before_model_failure(tmp_path, qapp, monkeypatch):
     from unittest.mock import Mock
     from echonote.storage import FILE_FULL

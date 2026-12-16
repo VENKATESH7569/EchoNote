@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from threading import Thread
 
@@ -13,6 +12,20 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
 REPOSITORY = "VENKATESH7569/EchoNote"
+
+
+def update_cache():
+    return Path(os.environ["LOCALAPPDATA"]) / "EchoNotePy" / "updates"
+
+
+def clear_update_cache():
+    cache = update_cache()
+    if cache.is_dir() and cache.resolve() == cache:
+        for name in ("installer.exe", "installer.part"):
+            try:
+                (cache / name).unlink(missing_ok=True)
+            except OSError:
+                pass  # Setup may still be exiting when it relaunches EchoNote.
 
 
 def available_update(release, installed):
@@ -38,6 +51,7 @@ class WindowsUpdater(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
+        clear_update_cache()
         self.found.connect(self.offer)
         self.downloaded.connect(self.install)
         self.failed.connect(self.show_failure)
@@ -55,6 +69,7 @@ class WindowsUpdater(QObject):
         self.schedule_check()
 
     def check(self):
+        clear_update_cache()
         try:
             build = int((Path(sys._MEIPASS) / "update-build.txt").read_text().strip())
             response = requests.get(f"https://api.github.com/repos/{REPOSITORY}/releases/latest", timeout=10)
@@ -83,8 +98,13 @@ class WindowsUpdater(QObject):
         target = None
         try:
             digest = hashlib.sha256()
-            with tempfile.NamedTemporaryFile(prefix="EchoNote-update-",suffix=".exe",delete=False) as output:
-                target = Path(output.name)
+            cache = update_cache()
+            cache.mkdir(parents=True, exist_ok=True)
+            if cache.resolve() != cache:
+                raise OSError("Update cache is redirected")
+            target = cache / "installer.part"
+            target.unlink(missing_ok=True)
+            with target.open("xb") as output:
                 with requests.get(update[2],stream=True,timeout=(10,60)) as response:
                     response.raise_for_status()
                     for block in response.iter_content(262144):
@@ -92,7 +112,9 @@ class WindowsUpdater(QObject):
                         digest.update(block)
             if digest.hexdigest() != update[3]:
                 raise ValueError("The downloaded installer failed its integrity check.")
-            self.downloaded.emit(str(target))
+            installer = target.with_name("installer.exe")
+            target.replace(installer)
+            self.downloaded.emit(str(installer))
         except (OSError, ValueError, requests.RequestException) as error:
             if target:
                 target.unlink(missing_ok=True)
@@ -103,8 +125,10 @@ class WindowsUpdater(QObject):
             QTimer.singleShot(30000,lambda: self.install(path))
             return
         try:
-            subprocess.Popen([path,"/SILENT","/NORESTART","/ECHONOTEUPDATE=1"],cwd=os.path.dirname(path))
+            subprocess.Popen([path,"/SILENT","/NORESTART","/ECHONOTEUPDATE=1",
+                              f"/DIR={Path(sys.executable).parent}"],cwd=os.path.dirname(path))
         except OSError as error:
+            clear_update_cache()
             self.failed.emit(str(error))
             return
         self.window.quit_app()

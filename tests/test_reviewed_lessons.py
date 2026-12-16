@@ -261,7 +261,7 @@ def test_invalid_responses_never_export_as_lessons():
 
 
 @pytest.mark.parametrize(
-    "verdict", ["consistent", "contradicted", "insufficient_evidence"]
+    "verdict", ["consistent", "contradicted", "insufficient_evidence", "malformed"]
 )
 def test_repeated_outline_dispute_requires_factual_support(verdict):
     source = "A refresh reads the source data again."
@@ -287,6 +287,8 @@ def test_repeated_outline_dispute_requires_factual_support(verdict):
                 )
             )
         if kind == "OutlineAudit":
+            if verdict == "malformed":
+                return json.dumps({"corrections": [{"field": "summary"}]})
             title = json.loads(payload)["outline"]["title"]
             return json.dumps(
                 dict(
@@ -303,7 +305,11 @@ def test_repeated_outline_dispute_requires_factual_support(verdict):
         assert kind == "FactVerdict"
         return json.dumps(dict(verdict=verdict))
 
-    if verdict == "consistent":
+    if verdict == "malformed":
+        outline = build_guide(source, GuideOptions(format="Executive Summary"), complete).outline
+        assert outline.title == "Meeting notes"
+        assert outline.overview == outline.summary == source
+    elif verdict == "consistent":
         assert (
             build_guide(
                 source, GuideOptions(format="Executive Summary"), complete

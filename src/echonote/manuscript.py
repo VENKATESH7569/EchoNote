@@ -25,6 +25,19 @@ def build_manuscript(title, overview, analysis, topic_images, options, *, supple
     setup = set()
     seen = set()
     add("h1", title)
+    if options.style in (DocxStylePreset.EXECUTIVE_SUMMARY, DocxStylePreset.ACTIONS_AND_DECISIONS):
+        paragraph(analysis.executive_summary or overview)
+        section("Decisions", analysis.decisions_made)
+        if analysis.action_item_entries:
+            add("h2", "Action items")
+            table(["Task", "Owner", "Deadline"], [
+                [entry.task, entry.owner, entry.deadline] for entry in analysis.action_item_entries
+            ])
+        else:
+            section("Action items", analysis.action_items)
+        section("Risks and blockers", analysis.risks_and_blockers)
+        section("Uncertain interpretations", analysis.uncertain_interpretations)
+        return blocks
     if not overview.startswith("Topics covered: " + ", ".join(analysis.topics_discussed) + "."):
         paragraph(overview)
     add("h2", "Topics Covered & Visual Explanations")

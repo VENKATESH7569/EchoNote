@@ -20,6 +20,10 @@ from .models import (
 
 def transcript_for_lessons(source):
     """Read each turn once when an EchoNote export also contains its verbatim joined copy."""
+    if source.startswith(("# Full Meeting Notes (Live Recording)", "# Complete Video Notes (Live)")):
+        header = re.search(r"(?m)^## (?:Chronological Transcript|Continuous Video Notes)\s*$", source)
+        if header and source[header.end():].strip():
+            return source[header.end():].strip()
     split = re.split(
         r"(?m)^## (?:Continuous (?:Video )?Notes|Full Unbroken Notes)[ \t]*\r?$", source
     )

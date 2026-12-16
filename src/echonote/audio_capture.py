@@ -166,11 +166,20 @@ class _WasapiStreamRunner:
 
         return (None, pyaudio.paContinue)
 
+    def is_active(self) -> bool:
+        try:
+            return self._stream is not None and self._stream.is_active()
+        except OSError:
+            return False
+
     def stop(self) -> None:
         if self._stream is not None:
             try:
                 if self._stream.is_active():
                     self._stream.stop_stream()
+            except Exception:
+                pass
+            try:
                 self._stream.close()
             except Exception:
                 pass
@@ -196,6 +205,9 @@ class WindowsAudioCapture:
         self._running = threading.Event()
         self._paused = threading.Event()
         self._runners: list[_WasapiStreamRunner] = []
+        self._output_devices = None
+        self._output_id = None
+        self._route_lock = threading.RLock()
 
     @property
     def is_running(self) -> bool:
@@ -223,6 +235,11 @@ class WindowsAudioCapture:
         if self._running.is_set():
             return True
 
+        if capture_system:
+            from PySide6.QtMultimedia import QMediaDevices
+            self._output_devices = QMediaDevices()
+            self._output_id = bytes(self._output_devices.defaultAudioOutput().id())
+
         self._paused.clear()
         runners: list[_WasapiStreamRunner] = []
         any_ok = False
@@ -234,8 +251,8 @@ class WindowsAudioCapture:
                 on_event=self._on_event,
                 paused_flag=self._paused,
             )
+            runners.append(sys_runner)
             if sys_runner.start():
-                runners.append(sys_runner)
                 any_ok = True
 
         if capture_mic:
@@ -245,11 +262,12 @@ class WindowsAudioCapture:
                 on_event=self._on_event,
                 paused_flag=self._paused,
             )
+            runners.append(mic_runner)
             if mic_runner.start():
-                runners.append(mic_runner)
                 any_ok = True
 
         if not any_ok:
+            self._output_devices = None
             return False
 
         self._runners = runners
@@ -258,16 +276,45 @@ class WindowsAudioCapture:
             self._on_event("started")
         return True
 
+    def refresh_output(self) -> None:
+        """Called on the Qt thread while recording, including standby and pause."""
+        with self._route_lock:
+            if not self.is_running or self._output_devices is None:
+                return
+            endpoint = bytes(self._output_devices.defaultAudioOutput().id())
+            system = next(r for r in self._runners if r.is_loopback)
+            if not endpoint:
+                if self._output_id:
+                    system.stop()
+                self._output_id = endpoint
+                return
+            if endpoint == self._output_id and system.is_active():
+                for runner in self._runners:
+                    if not runner.is_loopback and not runner.is_active():
+                        runner.stop()
+                        runner.start()
+                return
+            # PortAudio caches the device list until its last client terminates.
+            # Release both clients before looking up the new default loopback.
+            for runner in self._runners:
+                runner.stop()
+            self._output_id = endpoint
+            for runner in self._runners:
+                if runner.start() and runner.is_loopback and self._on_event:
+                    self._on_event("Connected to the current Windows audio output.")
+
     def stop(self) -> None:
-        if not self._running.is_set():
-            return
-        self._running.clear()
-        self._paused.clear()
-        for r in self._runners:
-            r.stop()
-        self._runners.clear()
-        if self._on_event:
-            self._on_event("stopped")
+        with self._route_lock:
+            if not self._running.is_set():
+                return
+            self._running.clear()
+            self._paused.clear()
+            for r in self._runners:
+                r.stop()
+            self._runners.clear()
+            if self._on_event:
+                self._on_event("stopped")
+            self._output_devices = None
 
 
 def read_wav_16k_mono(wav_path: str) -> np.ndarray:

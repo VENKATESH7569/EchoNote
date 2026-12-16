@@ -14,6 +14,31 @@ import 'package:url_launcher/url_launcher.dart';
 const _repo = 'VENKATESH7569/EchoNote';
 const _iosChannel = String.fromEnvironment('ECHONOTE_IOS_UPDATE_URL');
 
+Future<void> _clearInstalledApks(Directory cache, int installed) async {
+  await for (final entry in cache.list(followLinks: false)) {
+    // Earlier releases used a fresh directory for every installation attempt.
+    if (entry is Directory &&
+        entry.path
+            .split(Platform.pathSeparator)
+            .last
+            .startsWith('echonote-update-')) {
+      await for (final item in entry.list(followLinks: false)) {
+        if (item is File &&
+            RegExp(r'^EchoNote-v\d+\.\d+\.\d+-Android-universal\.apk$')
+                .hasMatch(item.uri.pathSegments.last)) {
+          await item.delete();
+        }
+      }
+      if (await entry.list().isEmpty) await entry.delete();
+    }
+    final match = RegExp(r'^echonote-apk-(\d+)\.apk$')
+        .firstMatch(entry.uri.pathSegments.last);
+    if (entry is File && match != null && int.parse(match[1]!) <= installed) {
+      await entry.delete();
+    }
+  }
+}
+
 Future<void> checkForAppUpdate(
   GlobalKey<NavigatorState> navigator,
   bool Function() busy,
@@ -22,6 +47,11 @@ Future<void> checkForAppUpdate(
   if (Platform.isIOS && _iosChannel.isEmpty) return;
   final client = http.Client();
   try {
+    final version = await PackageInfo.fromPlatform();
+    final installed = int.tryParse(version.buildNumber) ?? 0;
+    if (Platform.isAndroid) {
+      await _clearInstalledApks(await getTemporaryDirectory(), installed);
+    }
     final res = await client
         .get(Uri.https('api.github.com', '/repos/$_repo/releases/latest'))
         .timeout(const Duration(seconds: 12));
@@ -33,10 +63,9 @@ Future<void> checkForAppUpdate(
               ?.group(1) ??
           '',
     );
-    final version = await PackageInfo.fromPlatform();
     final tag = release['tag_name'] as String;
     if (build == null ||
-        build <= (int.tryParse(version.buildNumber) ?? 0) ||
+        build <= installed ||
         !RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) {
       return;
     }
@@ -97,20 +126,29 @@ Future<void> checkForAppUpdate(
         'Allow EchoNote to install this update in Android Settings and reopen the app.',
       );
     }
-    final dir = await (await getTemporaryDirectory()).createTemp(
-      'echonote-update-',
+    final cache = await getTemporaryDirectory();
+    final file = File(
+      Platform.isAndroid
+          ? '${cache.path}/echonote-apk-$build.apk'
+          : '${cache.path}/$name',
     );
-    final file = File('${dir.path}/$name');
-    final download = await client
-        .send(http.Request('GET', uri))
-        .timeout(const Duration(seconds: 20));
-    if (download.statusCode != 200) {
-      throw const HttpException('Download failed');
-    }
+    Directory? staging;
     try {
-      await download.stream
-          .timeout(const Duration(seconds: 60))
-          .pipe(file.openWrite());
+      final cached =
+          await file.exists() &&
+          'sha256:${await sha256.bind(file.openRead()).first}' ==
+              asset['digest'];
+      if (!cached) {
+        final download = await client
+            .send(http.Request('GET', uri))
+            .timeout(const Duration(seconds: 20));
+        if (download.statusCode != 200) {
+          throw const HttpException('Download failed');
+        }
+        await download.stream
+            .timeout(const Duration(seconds: 60))
+            .pipe(file.openWrite());
+      }
       if ('sha256:${await sha256.bind(file.openRead()).first}' !=
           asset['digest']) {
         throw const FormatException('Installer integrity check failed');
@@ -133,7 +171,7 @@ Future<void> checkForAppUpdate(
             'Move EchoNote to Applications before updating',
           );
         }
-        final staging = await current.parent.createTemp('.echonote-update-');
+        staging = await current.parent.createTemp('.echonote-update-');
         final unpack = await Process.run('/usr/bin/ditto', [
           '-x',
           '-k',
@@ -176,10 +214,10 @@ Future<void> checkForAppUpdate(
           r'''while kill -0 "$1" 2>/dev/null; do sleep 1; done
 mv "$2" "$3/previous.app" || exit 1
 if mv "$3/EchoNote.app" "$2" && open "$2"; then
-  rm -rf "$3/previous.app"
+  rm -rf "$3"
 else
-  if [ -d "$2" ]; then mv "$2" "$3/failed.app"; fi
-  mv "$3/previous.app" "$2" && open "$2"
+  if [ -d "$2" ]; then mv "$2" "$3/failed.app" || exit 1; fi
+  if mv "$3/previous.app" "$2"; then rm -rf "$3"; open "$2"; fi
 fi''',
           'echonote',
           pid.toString(),
@@ -189,6 +227,9 @@ fi''',
         exit(0);
       }
     } catch (_) {
+      if (staging != null && await staging.exists()) {
+        await staging.delete(recursive: true);
+      }
       if (await file.exists()) await file.delete();
       rethrow;
     }

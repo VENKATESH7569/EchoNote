@@ -930,6 +930,10 @@ class GuideError(ValueError):
     pass
 
 
+class InvalidModelResponse(GuideError):
+    """The backend exhausted retries for one structured response."""
+
+
 class StructuredPrompt(str):
     """A text prompt for every backend, with grammar metadata for llama.cpp."""
 
@@ -1043,7 +1047,7 @@ def ask(complete, schema, instruction, payload, check=None, *, split_on_truncati
         except (ValidationError, ValueError) as exc:
             reason = "response did not satisfy the evidence or structure checks"
             feedback = "\nCorrect the previous response: " + str(exc)[:600]
-    raise GuideError(f"The AI response failed {schema.__name__} validation ({reason}).")
+    raise InvalidModelResponse(f"The AI response failed {schema.__name__} validation ({reason}).")
 
 
 def check_evidence(notes, source):
@@ -1317,6 +1321,7 @@ def build_guide(
         )
 
     planner = getattr(complete, "plan_topics", complete)
+    survey = None
     if len(source) <= 2000 and getattr(planner, "local_planner", False):
         lines = source.splitlines()
         def check_survey(survey):
@@ -1326,11 +1331,15 @@ def build_guide(
                 support = " ".join(lines[n-1] for n in entry.source_lines).casefold()
                 if entry.topic.casefold() not in support:
                     raise ValueError("Use the exact name of the concept taught from its cited lines. Do not substitute a prerequisite.")
-        survey = ask(planner, ShortSurvey,
-            "Read all evidence. Name each distinct topic once; fold steps or failure cases of the same operation "
-            "into one topic. Use the exact subject name from the cited text. A prerequisite does not become the subject. Cite the supporting numbered lines. Write a short factual overview. "
-            "Only record literal decisions and commitments, with verbatim evidence. Omit absent optional fields.",
-            dict(enumerate(lines, 1)), check_survey)
+        try:
+            survey = ask(planner, ShortSurvey,
+                "Read all evidence. Name each distinct topic once; fold steps or failure cases of the same operation "
+                "into one topic. Use the exact subject name from the cited text. A prerequisite does not become the subject. Cite the supporting numbered lines. Write a short factual overview. "
+                "Only record literal decisions and commitments, with verbatim evidence. Omit absent optional fields.",
+                dict(enumerate(lines, 1)), check_survey)
+        except InvalidModelResponse:
+            progress("Analyzing individual transcript turns")
+    if survey is not None:
         note = Notes(concepts=[], actions=survey.actions, decisions=survey.decisions,
                      uncertainties=survey.uncertainties, spellings=survey.spellings)
         check_evidence(note, source)
@@ -1445,7 +1454,17 @@ def build_guide(
                         "Do not add background facts or infer decisions.", items)
             outline = Outline(**intro.model_dump(), subjects=subjects)
         else:
-            outline = plan(items)
+            try:
+                outline = plan(items)
+            except InvalidModelResponse:
+                if options.format not in (FORMATS[4], FORMATS[5]):
+                    raise
+                # These formats render a summary and supported follow-ups without lessons.
+                cited = list(dict.fromkeys(row["source"] for section in grounded for row in section))
+                if not cited:
+                    cited = [line.strip() for line in source.splitlines() if line.strip()]
+                outline = Outline(title="Meeting notes", overview=cited[0],
+                                  summary=" ".join(cited[:3]), subjects=[])
         progress("Validating meeting overview")
 
         def audit_outline(draft):
@@ -1465,17 +1484,37 @@ def build_guide(
                             "Cite the exact source words that contradict the claim."
                         )
 
-            return ask(
-                getattr(complete, "plan_topics", complete),
-                OutlineAudit,
-                "Fact-check the title, overview and summary. Only correct material factual contradictions. "
-                "For each correction quote the contradicted draft text and the source words that establish "
-                "the error, then supply the shortest accurate replacement. Ignore stylistic preferences and "
-                "synonymous descriptions. Do not infer why a product was designed a certain way. "
-                "If the key facts agree, return an empty corrections list.",
-                {"evidence": items, "outline": draft.model_dump()},
-                check,
-            )
+            # Give the reviewer verbatim evidence, including on the indexed path
+            # where the planner saw topic labels and paraphrases.
+            excerpts = list(dict.fromkeys(
+                row["source"].strip() for section in grounded for row in section
+                if row["source"].strip()
+            ))
+            if not excerpts:
+                excerpts = [line.strip() for line in source.splitlines() if line.strip()]
+            # Sample throughout long transcripts within the reviewer's context.
+            stride = max(1, (len(excerpts) + 19) // 20)
+            excerpts = [line[:450] for line in excerpts[::stride][:20]]
+            try:
+                return ask(
+                    getattr(complete, "plan_topics", complete),
+                    OutlineAudit,
+                    "Fact-check the title, overview and summary. Only correct material factual contradictions. "
+                    "For each correction quote the contradicted draft text and the source words that establish "
+                    "the error, then supply the shortest accurate replacement. Ignore stylistic preferences and "
+                    "synonymous descriptions. Do not infer why a product was designed a certain way. "
+                    "If the key facts agree, return an empty corrections list.",
+                    {"evidence": excerpts, "outline": {key: getattr(draft, key) for key in ("title", "overview", "summary")}},
+                    check,
+                )
+            except InvalidModelResponse:
+                # Discard all unaudited prose. Keep independently reviewed lessons.
+                progress("Using transcript excerpts for the meeting overview")
+                draft.title = "Meeting notes"
+                draft.overview = excerpts[0]
+                draft.summary = " ".join(dict.fromkeys(excerpts[::max(1, len(excerpts) // 3)][:3]))
+                return OutlineAudit(corrections=[])
+
 
         audit = audit_outline(outline)
         if audit.corrections:
@@ -1593,7 +1632,7 @@ def build_guide(
                             "Rewrite copied speech as an independent explanation."
                         )
 
-            if len(source) <= 2000 and getattr(planner, "local_planner", False):
+            if survey is not None:
                 brief_instruction = (
                     "Teach the named concept accurately in fresh language. Give a worked input, up to five concrete "
                     "operations, exact output, a verification and a changed-input case. Name the limitation. "

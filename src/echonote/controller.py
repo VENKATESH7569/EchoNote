@@ -117,6 +117,7 @@ class EchoNoteController(QObject):
         self._settings_timer.timeout.connect(lambda: self.settings.save())
         self._ui_timer = QTimer(self)
         self._ui_timer.setInterval(1000)
+        self._ui_timer.timeout.connect(self.capture.refresh_output)
         self._ui_timer.timeout.connect(lambda: self.state_changed.emit())
 
     def initialize(self) -> None:

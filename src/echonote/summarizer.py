@@ -13,7 +13,7 @@ import requests
 
 from .educational_pipeline import correct_transcript_turns, run_offline_5stage_pipeline
 from .guide_adapter import reviewed_analysis
-from .learning_guide import GuideError
+from .learning_guide import GuideError, InvalidModelResponse
 from .local_llm import LocalLlamaServer
 from .model_manager import LLM_PRESETS, ModelManager
 from .models import (
@@ -266,9 +266,14 @@ class SummarizerService:
                                                revise=getattr(raw, "review_chapter", raw.timed_chapter))
                 return reviewed_analysis(source, opts, label, fn, emit_stage)
             except GuideError as exc:
-                failures.append(str(exc))
+                failures.append(exc)
+        if (settings.llm_backend == LlmBackendMode.AUTO and not require_review and failures
+                and all(isinstance(error, InvalidModelResponse) for error in failures)):
+            emit_stage("Generating offline notes from the transcript after AI validation failed")
+            return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint,
+                                     doc_options=opts, on_stage_progress=emit_stage)
         if failures or require_review or settings.llm_backend in (LlmBackendMode.ON_DEVICE_LLM, LlmBackendMode.AUTO):
-            raise GuideError(failures[-1] if failures else
+            raise GuideError(str(failures[-1]) if failures else
                              "Install an on-device language model or select a configured AI provider to generate lessons.")
         return self._nlp.analyze(segments, video_mode=is_video, title_hint=title_hint,
                                  doc_options=opts, on_stage_progress=emit_stage)

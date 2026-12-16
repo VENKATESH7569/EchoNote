@@ -105,6 +105,8 @@ if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path (Join-Path $PortableDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
 
 Write-Host "==> [2/2] Packaging per-user Windows installer..."
+& $PythonCmd (Join-Path $RepoRoot "src/echonote/runtime_files.py") (Join-Path $PortableDir "_internal")
+if ($LASTEXITCODE -ne 0) { throw "Windows runtime manifest generation failed" }
 $ExeName = "EchoNote-$VersionTag-Windows-x64"
 $Compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
 if (!(Test-Path $Compiler)) { $Compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source }

@@ -17,8 +17,7 @@ def test_same_version_replacement_uses_build_number_and_expected_asset():
 
 
 def test_corrupt_installer_never_reaches_install(monkeypatch,tmp_path):
-    import tempfile
-    monkeypatch.setattr(tempfile,"tempdir",str(tmp_path))
+    monkeypatch.setattr("echonote.updater.update_cache", lambda: tmp_path)
     response = Mock()
     response.iter_content.return_value = [b"damaged installer"]
     from contextlib import nullcontext
@@ -28,3 +27,48 @@ def test_corrupt_installer_never_reaches_install(monkeypatch,tmp_path):
     signals.downloaded.emit.assert_not_called()
     signals.failed.emit.assert_called_once()
     assert not list(Path(tmp_path).iterdir())
+
+
+def test_repeated_download_and_cleanup(monkeypatch, tmp_path):
+    import hashlib
+    from contextlib import nullcontext
+    from echonote.updater import clear_update_cache
+
+    monkeypatch.setattr("echonote.updater.update_cache", lambda: tmp_path)
+    response = Mock()
+    response.iter_content.return_value = [b"installer"]
+    monkeypatch.setattr("echonote.updater.requests.get", lambda *a, **kw: nullcontext(response))
+    update = ("v1.0.3", 51, "unused", hashlib.sha256(b"installer").hexdigest())
+    for _ in range(2):
+        WindowsUpdater.download(Mock(), update)
+    assert [file.name for file in tmp_path.iterdir()] == ["installer.exe"]
+    notes = tmp_path / "notes.txt"
+    notes.write_text("keep")
+    clear_update_cache()
+    assert list(tmp_path.iterdir()) == [notes]
+
+
+def test_runtime_upgrade_preserves_modified_and_untracked_files(tmp_path):
+    from echonote.runtime_files import prune_runtime, write_manifest
+
+    runtime = tmp_path / "_internal"
+    runtime.mkdir()
+    stale = runtime / "obsolete.dll"
+    modified = runtime / "customized.ini"
+    keep = runtime / "current.dll"
+    for file in (stale, modified, keep):
+        file.write_bytes(b"original")
+    write_manifest(runtime)
+    prune_runtime(tmp_path)
+    stale.unlink()
+    modified.unlink()
+    write_manifest(runtime)
+    stale.write_bytes(b"original")
+    modified.write_bytes(b"local changes")
+    notes = runtime / "meeting.md"
+    notes.write_text("meeting")
+    prune_runtime(tmp_path)
+    prune_runtime(tmp_path)
+    assert not stale.exists()
+    assert modified.read_bytes() == b"local changes"
+    assert keep.exists() and notes.exists()
