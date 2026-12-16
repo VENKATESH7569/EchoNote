@@ -57,8 +57,9 @@ Future<void> checkForAppUpdate(
     final res = await client
         .get(Uri.https('api.github.com', '/repos/$_repo/releases/latest'))
         .timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200)
+    if (res.statusCode != 200) {
       throw HttpException('Update check failed (HTTP ${res.statusCode}).');
+    }
     final release = jsonDecode(res.body) as Map;
     final build = int.tryParse(
       RegExp(r'<!-- echonote-build:(\d+) -->')
@@ -150,8 +151,9 @@ Future<void> checkForAppUpdate(
       return;
     }
     if (approved != 'yes') {
-      if (approved == 'no')
+      if (approved == 'no') {
         await details('$info\nYou can install from Settings at any time.');
+      }
       return;
     }
     await prefs.remove('ignoredUpdateBuild');
